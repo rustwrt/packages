@@ -2,7 +2,7 @@
 
 [Tiếng Việt](README_VI.md)
 
-Packages for OpenWrt.
+Packages for OpenWrt 24.x and newer.
 
 [Website](https://rustwrt.pages.dev/) · [Packages](https://rustwrt.pages.dev/packages/) · [Package feeds](https://rustwrt.pages.dev/feeds/) · [Installation](https://rustwrt.pages.dev/docs/customfeeds/)
 

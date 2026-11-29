@@ -11,7 +11,7 @@ case "$major" in
   ''|*[!0-9]*) echo 'error: invalid OpenWrt release' >&2; exit 1 ;;
 esac
 if [ "$major" -lt 24 ]; then
-  echo 'error: OpenWrt versions below 24 are unsupported' >&2
+  echo 'error: OpenWrt versions below 24.x are unsupported' >&2
   exit 1
 fi
 if command -v apk >/dev/null 2>&1; then
