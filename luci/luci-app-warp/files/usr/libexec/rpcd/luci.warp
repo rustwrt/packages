@@ -52,7 +52,7 @@ function status_for(c,b,iface) {
         i.state=i.up?'up':i.pending?'pending':'down';
         if (type(net.errors)=='array'&&length(net.errors)) {
             let code=net.errors[0].code;
-            let known=split('INVALID_NAME INVALID_ACCOUNT INVALID_ACCOUNT_MODE INVALID_MTU IPV6_MTU_TOO_SMALL INVALID_KEEPALIVE INVALID_METRIC DEFAULT_ROUTE_METRIC_CONFLICT TRANSPORT_FAILED IPV6_ROUTE_FAILED UNDERLAY_UNAVAILABLE UNDERLAY_REQUIRED INVALID_UNDERLAY UNDERLAY_LOOP INVALID_ENDPOINT DEVICE_EXISTS SESSION_FAILED BAD_SESSION NO_IPV6_ADDRESS CREATE_FAILED SETUP_FAILED ENDPOINT_UNREACHABLE UPDATE_FAILED DEVICE_OWNERSHIP_LOST TOS_REQUIRED',' ');
+            let known=split('INVALID_NAME INVALID_ACCOUNT INVALID_ACCOUNT_MODE INVALID_MTU IPV6_MTU_TOO_SMALL INVALID_KEEPALIVE INVALID_METRIC DEFAULT_ROUTE_METRIC_CONFLICT TRANSPORT_FAILED IPV6_ROUTE_FAILED UNDERLAY_UNAVAILABLE NO_DEVICE UNDERLAY_REQUIRED INVALID_UNDERLAY UNDERLAY_LOOP INVALID_ENDPOINT DEVICE_EXISTS SESSION_FAILED BAD_SESSION NO_IPV6_ADDRESS CREATE_FAILED SETUP_FAILED ENDPOINT_UNREACHABLE UPDATE_FAILED DEVICE_OWNERSHIP_LOST TOS_REQUIRED',' ');
             i.error_code=index(known,code)>=0?code:'NETIFD_ERROR';
             i.error=i.error_code;
             if (!i.up&&!i.pending) i.state='error';
@@ -77,6 +77,9 @@ function status_for(c,b,iface) {
             if(type(actual)=='array') for(let entry in actual) if(entry.address==address) i[family]=address;
         }
     }
+    // Down interfaces have no live tunnel or verified Internet connectivity.
+    // Avoid four wg subprocesses per down interface on every dashboard poll.
+    if (!i.up) { i.public_ipv4=null; i.public_ipv6=null; return i; }
     let h=match(line('/usr/bin/wg show '+iface+' latest-handshakes')||'',/^[^[:space:]]+[[:space:]]+([0-9]+)[[:space:]]*$/);
     if(h) i.latest_handshake=int(h[1]);
     let t=match(line('/usr/bin/wg show '+iface+' transfer')||'',/^[^[:space:]]+[[:space:]]+([0-9]+)[[:space:]]+([0-9]+)[[:space:]]*$/);

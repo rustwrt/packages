@@ -124,7 +124,8 @@ function DeviceListener(api_helper, config, device, debug, controller_id) {
 			if(self._seek_abort)self._seek_abort();
             self._seek_pending=false;self._seek_dispatched=false;self._seek_generation++;
             self._seek_latency_samples=[];
-			self.command_pending=false;self.command_action=null;self.command_status='failed';
+            if(self.command_pending){self.command_status='failed';self.command_timing=null;}
+			self.command_pending=false;self.command_action=null;
 			self.command_generation=(self.command_generation||0)+1;
 			if (self._skip_timer) { self._skip_timer.cancel(); self._skip_timer = null; }
             let fast=util.monotonic_ms()-established_at>=5000;

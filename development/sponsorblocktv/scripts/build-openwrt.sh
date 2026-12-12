@@ -127,7 +127,7 @@ fi
 # --- build -------------------------------------------------------------------
 info "building:$BUILD_TARGETS"
 FLAGS=""
-[ -n "${V:-}" ] && FLAGS="-V=$V"
+[ -n "${V:-}" ] && FLAGS="V=$V"
 # shellcheck disable=SC2086
 make -j"$JOBS" $BUILD_TARGETS $FLAGS
 

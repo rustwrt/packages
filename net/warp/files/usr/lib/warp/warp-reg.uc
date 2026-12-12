@@ -3,7 +3,7 @@ import * as fs from 'fs';
 
 const root = '/tmp/warp', accounts = '/etc/warp-reg/accounts';
 let bind_config = '';
-function die(s) { warn('warp-reg: ' + s + '\n'); exit(1); }
+function die(s, code) { warn('warp-reg: ' + s + '\n'); exit(code == null ? 1 : code); }
 function str(s) { return type(s) == 'string'; }
 function obj(s) { return type(s) == 'object'; }
 function name_ok(s) { return str(s) && length(s) <= 32 && match(s, /^[A-Za-z0-9_][A-Za-z0-9_-]*$/); }
@@ -54,7 +54,7 @@ function remove_request(dir) {
 function api(a, method, payload) {
     let dir=new_temp();
     if (!dir) return ['000',null,null];
-    let cmd='umask 077; curl -q --silent --connect-timeout 10 --max-time 25 --config - --output '+shell(dir+'/response')+
+    let cmd='umask 077; curl -q --silent --connect-timeout 5 --max-time 15 --config - --output '+shell(dir+'/response')+
         ' --write-out "%{http_code}" > '+shell(dir+'/status')+' 2>/dev/null; printf " %s" "$?" >> '+shell(dir+'/status');
     let p=fs.popen(cmd,'w');
     if (!p) { remove_request(dir); return ['000',null,null]; }
@@ -72,10 +72,14 @@ function api(a, method, payload) {
     return status ? [status[1],response,int(status[2])] : ['000',null,null];
 }
 function suffix(r) { return r[0]=='000' && r[2]!=null ? ' (curl '+r[2]+')' : ' (HTTP '+r[0]+')'; }
+// Temporary transport/API failures may recover without changing saved accounts.
+function http_exit(r) {
+    return r[0]=='000'||r[0]=='408'||r[0]=='429'||match(r[0], /^5[0-9][0-9]$/) ? 75 : 1;
+}
 function check_http(r,op) {
     if (r[0]=='200'||r[0]=='204') return;
-    if (r[0]=='429') die(op+': API rate limit; retry later');
-    die(op+suffix(r));
+    if (r[0]=='429') die(op+': API rate limit; retry later',75);
+    die(op+suffix(r),http_exit(r));
 }
 function valid_key(s) { return str(s) && match(s,/^[A-Za-z0-9+\/]{42}[AEIMQUYcgkosw048]=$/); }
 function generate(dir) {
@@ -155,7 +159,7 @@ function register_account(path,options,retain) {
     if (!valid_account(a)) die('invalid registration response');
     if (retain && !save_json(path,a)) die('cannot store registered account');
     let v=api(a,'GET');
-    if (v[0]!='200'||!obj(v[1])||v[1].id!=a.device_id||v[1].key!=key||!session_data(v[1],'')) die('registered account could not be verified');
+    if (v[0]!='200'||!obj(v[1])||v[1].id!=a.device_id||v[1].key!=key||!session_data(v[1],'')) die('registered account could not be verified'+suffix(v),http_exit(v));
     if (!retain && !save_json(path,a)) die('cannot store registered account');
     return a;
 }
@@ -170,10 +174,8 @@ function reserve_fresh() {
         if (entry.at>last) last=entry.at;
     }
     if (last && now-last<60) {
-        let delay=60-(now-last);
-        warn('warp-reg: registration cooldown; waiting '+delay+' seconds\n');
-        if (system('sleep '+delay)!=0||time()-last<60) die('registration cooldown interrupted');
-        now=time();
+        // Never hold the global lock while waiting for another registration.
+        die('registration cooldown; retry later',75);
     }
     let reference='auto-'+now+'-'+(length(ledger.entries)+1);
     let accountPath=accounts+'/'+reference+'.json';
@@ -280,16 +282,15 @@ function main(args) {
         let dest=root+'/session-'+extra,lease=root+'/account-'+name+'.lease';
         if (fs.stat(lease)) die('account is already in use by another session');
         if (!fs.mkdir(dest)) die('session exists or cannot be created');
-        function fail(msg) { cleanup(dest); fs.unlink(lease); die(msg); }
+        function fail(msg,code) { cleanup(dest); fs.unlink(lease); die(msg,code); }
         if (owner&&!write_file(dest+'/owner',owner)) { cleanup(dest); die('cannot reserve session'); }
         if (!write_file(lease,extra)) fail('cannot reserve account');
-        let before=api(a,'GET');
-        if (before[0]!='200'||!obj(before[1])||before[1].id!=a.device_id) fail('cannot read account'+suffix(before));
+        // PATCH followed by verified GET establishes identity and key ownership.
         let pub=generate(dest); if (!pub) fail('key generation failed');
         let r=api(a,'PATCH',{key:pub});
-        if (r[0]!='200'&&r[0]!='204') fail('key update failed'+suffix(r));
+        if (r[0]!='200'&&r[0]!='204') fail('key update failed'+suffix(r),http_exit(r));
         let after=api(a,'GET');
-        if (after[0]!='200'||!obj(after[1])||after[1].id!=a.device_id||after[1].key!=pub) fail('new key could not be verified'+suffix(after));
+        if (after[0]!='200'||!obj(after[1])||after[1].id!=a.device_id||after[1].key!=pub) fail('new key could not be verified'+suffix(after),http_exit(after));
         let data=session_data(after[1],dest+'/private.key'); if (!data) fail('incomplete or invalid WARP config');
         data.account=name; data.account_mode=freshMode?'fresh':randomMode?'random':'custom';
         data.device_id_masked=mask_id(a.device_id); data.started_at=time();

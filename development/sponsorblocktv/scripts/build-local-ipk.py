@@ -24,8 +24,8 @@ APP_FILES = REPO / "../../utils/sponsorblocktv" / "files"
 LUCI = REPO / "../../luci/luci-app-sponsorblocktv"
 
 VERSION = (REPO / "../../utils/sponsorblocktv/VERSION").read_text(encoding="utf-8").strip()
-RELEASE = "r1"
-LUCI_RELEASE = "r1"
+RELEASE = "r2"
+LUCI_RELEASE = "r2"
 EPOCH = int(os.environ.get("SOURCE_DATE_EPOCH", time.time()))
 
 
@@ -151,7 +151,7 @@ def luci_ipk(out):
         "Package: luci-app-sponsorblocktv",
         "Conflicts: luci-app-sponsorblock, luci-app-isponsorblocktv",
         f"Version: 0.1.0-{LUCI_RELEASE}",
-        "Depends: libc, luci-base, sponsorblocktv (>= 0.1.0-r1), flock",
+        "Depends: libc, luci-base, sponsorblocktv (>= 0.1.0-r2), flock",
         "Source: sponsorblocktv",
         "SourceName: luci-app-sponsorblocktv",
         "License: GPL-3.0-or-later",
@@ -177,7 +177,7 @@ def vietnamese_ipk(out):
         "Package: luci-i18n-sponsorblocktv-vi",
         "Conflicts: luci-i18n-sponsorblock-vi, luci-i18n-isponsorblocktv-vi",
         f"Version: 0.1.0-{LUCI_RELEASE}",
-        "Depends: luci-app-sponsorblocktv (>= 0.1.0-r1)",
+        "Depends: luci-app-sponsorblocktv (>= 0.1.0-r2)",
         "Architecture: all",
         "Section: luci",
         "Maintainer: Khải Phan",

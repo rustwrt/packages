@@ -61,7 +61,7 @@ try:
             if not re.fullmatch(r'/tmp/sponsorblocktv/test\.[A-Za-z0-9]+',store):
                 raise RuntimeError('Invalid store')
             stores.append(store)
-            prefix += 'export SB_TEST_STATS_DIR='+shlex.quote(store)+'; '
+            prefix += 'export SBTV_TEST_STATS_DIR='+shlex.quote(store)+'; '
             arg = ' '+shlex.quote(store)
         check('Router '+name,SSH+[prefix+'ucode -g 1000 '+shlex.quote(name)+arg],60)
     if args.discovery:

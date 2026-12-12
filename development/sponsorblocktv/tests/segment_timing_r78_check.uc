@@ -17,40 +17,51 @@ h.mark_viewed_segments=()=>marks++;
 a.get_now_playing=(cb,guard)=>{if(!guard || guard())reads++;if(cb)cb(true);};
 a.seek_to=(pos,cb,guard)=>{check(guard(),'dispatch guard');push(sent,pos);push(completions,cb);};
 function position(p){a._process_event('nowPlaying',[{videoId:id,state:1,currentTime:p,duration:100}]);}
+// Slow CPUs can make two absolute timers expire in one uloop iteration.
+// Advance each stage only after the preceding queued seek actually dispatches.
+function await_seek(count,done){
+    let deadline=util.monotonic_ms()+3000;
+    function poll(){
+        check(length(sent)<=count,'no duplicate seek');
+        if(length(sent)==count){done();return;}
+        check(util.monotonic_ms()<deadline,'seek dispatch deadline');
+        u.timer(10,poll);
+    }
+    u.timer(10,poll);
+}
 position(12);
-u.timer(60,()=>{
- check(length(sent)==1 && l._seek_pending,'first seek dispatched');
- position(20);check(marks==1 && !l._seek_pending && reads==0,'screen confirmation before HTTP; no poll');
- completions[0](true);check(marks==1,'HTTP completion no duplicate');
- position(32);
-});
-u.timer(150,()=>{
- check(length(sent)==2,'second seek');
- completions[1](true);
- check(marks==1 && reads==0 && l._seek_pending,'HTTP ack alone not confirmation');
- position(40);check(marks==2 && !l._seek_pending,'second confirmed');
- position(52);
-});
-u.timer(260,()=>{
- check(length(sent)==3,'third seek');
- position(60);completions[2](true);
- check(marks==3 && length(l._seek_latency_samples)==3 && l._seek_lead()>=0 && l._seek_lead()<=0.15,'bounded learning');
- l._seek_latency_samples=[800,900,1000];
- check(l._seek_lead()==0.15,'adaptive lead cap');
- l.offset=-0.25;check(l._seek_lead()==-0.25,'manual negative offset preserved');
- l.offset=0;
- h._segment_cache.set(id,[{start:70,end:80,UUID:['d']}],false);
- position(72);
-});
-u.timer(330,()=>{
- check(length(sent)==4 && l._seek_pending,'fourth seek pending');
- a._process_event('adPlaying',[{adVideoId:'ad',isSkipEnabled:false}]);
- check(!l._seek_pending && l._seek_verify==null,'ad invalidates verification');
- completions[3](true);check(marks==3,'stale completion ignored');
- a._connection_lost();
-});
-u.timer(700,()=>{
- check(reads==0,'no delayed redundant polls after confirmation or cancellation');
- print('PASS: five-character hash, event-first confirmation, bounded adaptive lead and ad isolation\n');u.end();
+await_seek(1,()=>{
+    check(l._seek_pending,'first seek dispatched');
+    position(20);check(marks==1 && !l._seek_pending && reads==0,'screen confirmation before HTTP; no poll');
+    completions[0](true);check(marks==1,'HTTP completion no duplicate');
+    position(32);
+    await_seek(2,()=>{
+        completions[1](true);
+        check(marks==1 && reads==0 && l._seek_pending,'HTTP ack alone not confirmation');
+        position(40);check(marks==2 && !l._seek_pending,'second confirmed');
+        position(52);
+        await_seek(3,()=>{
+            position(60);completions[2](true);
+            check(marks==3 && length(l._seek_latency_samples)==3 && l._seek_lead()>=0 && l._seek_lead()<=0.15,'bounded learning');
+            l._seek_latency_samples=[800,900,1000];
+            check(l._seek_lead()==0.15,'adaptive lead cap');
+            l.offset=-0.25;check(l._seek_lead()==-0.25,'manual negative offset preserved');
+            l.offset=0;
+            h._segment_cache.set(id,[{start:70,end:80,UUID:['d']}],false);
+            position(72);
+            await_seek(4,()=>{
+                check(l._seek_pending,'fourth seek pending');
+                a._process_event('adPlaying',[{adVideoId:'ad',isSkipEnabled:false}]);
+                check(!l._seek_pending && l._seek_verify==null,'ad invalidates verification');
+                completions[3](true);check(marks==3,'stale completion ignored');
+                a._connection_lost();
+                u.timer(450,()=>{
+                    check(reads==0,'no delayed redundant polls after confirmation or cancellation');
+                    print('PASS: five-character hash, event-first confirmation, bounded adaptive lead and ad isolation\n');
+                    u.end();
+                });
+            });
+        });
+    });
 });
 u.run();

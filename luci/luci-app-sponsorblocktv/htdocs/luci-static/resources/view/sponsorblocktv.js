@@ -1654,7 +1654,31 @@ return view.extend({
                     }
                     var scanRequest=fs.exec('/usr/sbin/sponsorblocktv-discover',['--scan',scanId]);
                     pollTimer=window.setTimeout(readProgress,400);
-                    return scanRequest.then(function(res) {
+                    // An aborted browser request does not cancel the router-side scan.
+                    // Recover the same scan from its atomic snapshots; never start a second one.
+                    function recoverAbortedScan(err) {
+                        if (!/XHR request aborted by browser|Request timeout/i.test(err.message || ''))
+                            throw err;
+                        polling = false;
+                        window.clearTimeout(pollTimer);
+                        var deadline = Date.now() + 45000;
+                        function readResult() {
+                            return fs.exec('/usr/sbin/sponsorblocktv-discover', ['--status', scanId]).then(function(res) {
+                                var data;
+                                try { data = JSON.parse(res.stdout || '{}'); } catch (e) { throw err; }
+                                if (res.code !== 0 || data.error || data.scan_id !== scanId || !Array.isArray(data.devices))
+                                    throw err;
+                                renderResults(data);
+                                if (data.pending === false) return res;
+                                if (Date.now() >= deadline) throw err;
+                                return new Promise(function(resolve) {
+                                    pollTimer = window.setTimeout(resolve, 900);
+                                }).then(readResult);
+                            });
+                        }
+                        return readResult();
+                    }
+                    return scanRequest.catch(recoverAbortedScan).then(function(res) {
                         polling=false; window.clearTimeout(pollTimer);
                         var data;
                         try { data = JSON.parse(res.stdout || '{}'); } catch (e) { throw new Error(tr('Invalid discovery response')); }

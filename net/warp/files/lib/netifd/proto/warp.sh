@@ -3,7 +3,8 @@
 [ -n "$INCLUDE_ONLY" ] || {
  . /lib/functions.sh
  . /lib/netifd/netifd-proto.sh
- init_proto "$@"
+ # no-device setup may omit the optional ifname argument on some netifd builds.
+ init_proto "$@" ""
 }
 proto_warp_init_config() {
  proto_config_add_string 'endpoint' 'tunlink'
@@ -194,6 +195,23 @@ warpRetryUnderlay() {
  proto_setup_failed "$1"
  return 1
 }
+# Bounded per-interface backoff, outside the registration lock. No polling daemon.
+warpRetrySession() {
+ local config="$1" count delay retryChild
+ count="$(cat "/tmp/warp/retry-$config" 2>/dev/null)"
+ case "$count" in 1|2|3|4|5) ;; *) count=0;; esac
+ count=$((count+1)); [ "$count" -le 5 ] || count=5
+ case "$count" in 1) delay=30;; 2) delay=60;; 3) delay=120;; 4) delay=240;; *) delay=300;; esac
+ printf '%s\n' "$count" > "/tmp/warp/retry-$config"
+ proto_notify_error "$config" SESSION_FAILED
+ logger -t warp "$config temporary session failure; retry in $delay seconds"
+ sleep "$delay" & retryChild=$!
+ trap 'kill "$retryChild" 2>/dev/null || :; wait "$retryChild" 2>/dev/null || :; exit 1' HUP INT TERM
+ wait "$retryChild" || :
+ trap - HUP INT TERM
+ proto_setup_failed "$config"
+ return 1
+}
 warpIPv6Setup() {
  local config="$1" id="$2" dir="/tmp/warp/transport-$2"
  [ -f "$dir/owner" ] || return 1
@@ -248,7 +266,7 @@ warp_abort_setup() {
 }
 proto_warp_setup() {
  local config="$1" account endpoint_override tunlink underlay_dev underlay_proto mtu keepalive defaultroute ipv6_enabled dns
- local sessionCommand transportId routeMetric preferredMetric
+ local sessionCommand transportId routeMetric preferredMetric sessionResult
  local ipv4 ipv6 peer endpoint private_key_file destination metadata allowed created warp_child
  underlay_dev=''; created=0; warp_child=''
  warp_name_ok "$config" || { proto_notify_error "$config" INVALID_NAME; proto_block_restart "$config"; return 1; }
@@ -312,10 +330,12 @@ proto_warp_setup() {
  trap 'warp_abort_setup "$config" "$account" "$created" "$warp_child"' HUP INT TERM
  /usr/sbin/warp-reg "$sessionCommand" "$account" "$config" "$underlay_dev" "$$" >/dev/null &
  warp_child=$!
- if ! wait "$warp_child"; then
+ if wait "$warp_child"; then sessionResult=0; else sessionResult=$?; fi
+ if [ "$sessionResult" != 0 ]; then
   warp_child=''
   trap - HUP INT TERM
   warp_purge_owned "$config" "$account" "$$" || :
+  if [ "$sessionResult" = 75 ]; then warpRetrySession "$config"; return 1; fi
    proto_notify_error "$config" SESSION_FAILED
    proto_block_restart "$config"
    return 1
@@ -370,6 +390,7 @@ proto_warp_setup() {
   proto_block_restart "$config"
   return 1
  fi
+ rm -f "/tmp/warp/retry-$config"
  trap - HUP INT TERM
 }
 proto_warp_teardown() {

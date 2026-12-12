@@ -5,7 +5,7 @@ import {DeviceListener} from './lib/runtime.uc';
 import {SponsorBlockClient} from './lib/sponsorblock.uc';
 function check(ok,msg){if(!ok)die(msg);}
 function rejects(fn){try{fn();return false;}catch(e){return true;}}
-let dir=ARGV[0],cfg={skip_ads:true,mute_ads:true,auto_play:true,devices:[]};
+let dir=ARGV[0],cfg={skip_ads:true,mute_ads:true,auto_play:true,skip_categories:['sponsor'],minimum_skip_length:1,devices:[]};
 let helper=SponsorBlockClient(cfg),d={screen_id:'abcdefghijk'},d2={screen_id:'lmnopqrstuv'};
 let a=DeviceListener(helper,cfg,d,false),b=DeviceListener(helper,cfg,d2,false);
 a.enable_policy_store(dir);b.enable_policy_store(dir);

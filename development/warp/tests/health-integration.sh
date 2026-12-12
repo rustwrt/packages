@@ -64,6 +64,15 @@ printf '192.0.2.1:2408' > "$root/override"
 sh "$root/health" warp0
 test ! -e "$root/wg-set"
 grep -qx handshake_timeout "$root/warp/session-warp0/health-state"
+# A delayed first handshake on a fixed endpoint must still reach HTTPS checks.
+cat > "$root/bin/sleep" <<'SLEEP'
+#!/bin/sh
+[ "$1" != 3 ] || date +%s > "$WARP_HEALTH_TEST_ROOT/handshake"
+SLEEP
+sh "$root/health" warp0
+test ! -e "$root/wg-set"
+grep -qx handshake_ok "$root/warp/session-warp0/health-state"
+test -s "$root/warp/session-warp0/health4" && test -s "$root/warp/session-warp0/health6"
 # Refreshing Public IP must not rotate the endpoint or mutate routes.
 rm -f "$root/override" "$root/route" "$root/wg-set"
 sh "$root/health" warp0 refresh

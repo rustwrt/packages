@@ -129,6 +129,15 @@ esac
     encoded = json.dumps(all_status)
     assert "secret-token" not in encoded and "private.key" not in encoded
 
+    # Down tunnels cannot report cached Internet health or spawn wg.
+    (d / "netifd.json").write_text(json.dumps(dict(NETIFD, up=False, errors=[{"code": "NO_DEVICE"}])))
+    wg.write_text("#!/bin/sh\necho invoked >> '" + str(d / "wg-calls") + "'\nexit 1\n")
+    down = invoke("status", {"interface": "warp0"})
+    assert down["up"] is False and down["internet_ipv4"] is False
+    assert down["public_ipv4"] is None and "latest_handshake" not in down
+    assert down["error_code"] == "NO_DEVICE"
+    assert not (d / "wg-calls").exists(), "down interface spawned wg"
+
     invalid = invoke("status", {"interface": "wan;reboot"})
     assert invalid["error"] == "invalid interface"
     assert invoke("status", {})["error"] == "invalid interface"

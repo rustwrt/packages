@@ -6,7 +6,7 @@ import {snapshot} from './lib/live.uc';
 import * as fs from 'fs';
 let u=require('uloop');u.init();
 function check(ok,msg){if(!ok)die(msg);}
-let dir=getenv('SB_TEST_STATS_DIR');
+let dir=getenv('SBTV_TEST_STATS_DIR');
 if(!dir){print('SKIP: native root-owned temporary statistics directory required\n');exit(0);}
 let cfg={devices:[],skip_categories:['sponsor']},dev={screen_id:'fixture',name:'TV',statistics:true};
 function listener(){let l=DeviceListener(SponsorBlockClient(cfg),cfg,dev,false);l.enable_stats_store(dir);return l;}

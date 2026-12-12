@@ -15,7 +15,7 @@ required = {
 assert set(builder.NAMES) == set(required)
 for name, expected in required.items():
     _, version, deps, _ = builder.definition(name)
-    assert version == "0.1.0-r1", (name, version)
+    assert version == "0.1.0-r2", (name, version)
     assert expected <= set(deps), (name, expected-set(deps))
     assert not {"lua", "lua-cjson"} & set(deps), name
 assert set(builder.definition("warp")[2]) >= {"!cloudflare-warp", "!warp-proto", "!warp-reg-lua"}

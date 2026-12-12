@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 
 PKG_LICENSE:=GPL-3.0-or-later
@@ -61,9 +61,8 @@ define Package/sponsorblocktv
 endef
 
 define Package/sponsorblocktv/description
-  SponsorBlockTV mutes and skips sponsor segments, native YouTube ads
-  and other SponsorBlock categories on YouTube TV / Cast devices in the
-  local network. Managed through UCI (/etc/config/sponsorblocktv) and procd.
+  SponsorBlockTV mutes or skips selected video segments and native YouTube
+  advertisements on paired YouTube TV and Cast devices. Managed through UCI (/etc/config/sponsorblocktv) and procd.
 
   The runtime is implemented natively in ucode with a Python Chromecast bridge. Devices are
   paired through the LuCI app or /usr/sbin/sponsorblocktv-pair.
@@ -123,10 +122,10 @@ define Package/sponsorblocktv/postinst
 chmod 600 /etc/config/sponsorblocktv 2>/dev/null || :
 /usr/sbin/sponsorblocktv-merge-config || logger -t sponsorblocktv 'Configuration merge skipped; existing configuration retained'
 /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
-if [ -f /tmp/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
+if [ -f /var/run/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
     /etc/init.d/sponsorblocktv start || logger -t sponsorblocktv 'Start after installation failed'
 fi
-rm -f /tmp/sponsorblocktv-was-running
+rm -f /var/run/sponsorblocktv-was-running
 exit 0
 endef
 
@@ -134,7 +133,7 @@ define Package/sponsorblocktv/prerm
 #!/bin/sh
 [ -n "$$IPKG_INSTROOT" ] && exit 0
 if [ "$$1" = upgrade ] && /etc/init.d/sponsorblocktv running; then
-    (umask 077; touch /tmp/sponsorblocktv-was-running)
+    (umask 077; touch /var/run/sponsorblocktv-was-running)
 fi
 /etc/init.d/sponsorblocktv stop >/dev/null 2>&1 || :
 /etc/init.d/sponsorblocktv disable >/dev/null 2>&1 || :

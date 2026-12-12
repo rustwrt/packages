@@ -12,6 +12,8 @@ Cloudflare WARP integration using netifd, kernel WireGuard and ucode.
 
 Install from the [package feed](https://rustwrt.pages.dev/feeds/). Configure WARP in Network → Interfaces and view its status in Status → Cloudflare WARP. If the protocol is not registered after installation, restart networking from a local console or reboot.
 
+Temporary API and transport errors retry automatically with per-interface backoff from 30 to 300 seconds. Reconnects reuse saved accounts and use two API requests. Registration cooldown does not hold the global lock. Status polling skips WireGuard commands for down interfaces. No additional daemon is required.
+
 ## Build and test
 
 Run in this directory using Linux/WSL and a matching SDK.

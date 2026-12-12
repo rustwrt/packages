@@ -14,7 +14,7 @@ printf 'helper:%s\n' "$1" >> "$WARP_TEST_ROOT/events"
 dir="$WARP_TEST_ROOT/warp/session-$3"
 case "$1" in
   session|random-session|fresh-session)
-  if [ "$1" = fresh-session ] && [ "${WARP_TEST_FAIL_FRESH:-0}" = 1 ]; then exit 1; fi
+  if [ "$1" = fresh-session ] && [ "${WARP_TEST_FAIL_FRESH:-0}" = 1 ]; then exit "${WARP_TEST_FAIL_CODE:-1}"; fi
   mkdir "$dir"; printf '%s' "$5" > "$dir/owner"; printf '%s' "$3" > "$WARP_TEST_ROOT/warp/account-$2.lease"
   printf '%s' secret-key-test-only > "$dir/private.key"
   if [ "${WARP_TEST_DELAY_SESSION:-0}" = 1 ]; then
@@ -131,7 +131,7 @@ proto_add_dns_server() { printf 'dns:%s\n' "$1" >> "$root/events"; }
 proto_send_update() { printf 'send-update\n' >> "$root/events"; [ "${fail_update:-0}" = 0 ]; }
 check() { grep -Fq "$1" "$root/events" || { echo "missing event: $1" >&2; exit 1; }; }
 reject() { if grep -Fq "$1" "$root/events"; then echo "unexpected event: $1" >&2; exit 1; fi; }
-sleep() { if [ "$1" = 5 ]; then :; else command sleep "$@"; fi; }
+sleep() { case "$1" in 5|30|60|120|240|300) printf 'sleep:%s\n' "$1" >> "$root/events";; *) command sleep "$@";; esac; }
 test_ipv6=1
 proto_warp_setup warp0
 check 'route6:51820'
@@ -206,6 +206,22 @@ if proto_warp_setup warp0; then echo 'failed fresh registration accepted' >&2; e
 unset WARP_TEST_FAIL_FRESH
 check 'error:SESSION_FAILED'
 check 'block'
+# Temporary failures retry with capped backoff and never block netifd.
+export WARP_TEST_FAIL_FRESH=1 WARP_TEST_FAIL_CODE=75
+for delay in 30 60 120 240 300 300; do
+ : > "$root/events"
+ if proto_warp_setup warp0; then echo 'temporary failure accepted' >&2; exit 1; fi
+ check "sleep:$delay"
+ check 'retry-setup'
+ reject 'block'
+ test ! -e "$root/warp/session-warp0"
+done
+unset WARP_TEST_FAIL_FRESH WARP_TEST_FAIL_CODE
+: > "$root/events"
+proto_warp_setup warp0
+test ! -e "$root/warp/retry-warp0"
+proto_warp_teardown warp0
+echo 'PASS: transient session failure retries with capped backoff and resets on success'
 test_account_mode=''
 test_account=test; test_accept_tos=0; test_session_account=fresh-warp0
 : > "$root/events"

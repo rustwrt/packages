@@ -19,4 +19,4 @@ for path in /etc/warp-reg /etc/warp-reg/accounts; do
  fi
  chmod 700 "$path" || exit 1
 done
-exec flock -F -w 180 /tmp/warp/.global.lock /usr/bin/ucode /usr/lib/warp/warp-reg.uc "$@"
+exec flock -F -E 75 -w 30 /tmp/warp/.global.lock /usr/bin/ucode /usr/lib/warp/warp-reg.uc "$@"

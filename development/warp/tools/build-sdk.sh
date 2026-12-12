@@ -30,7 +30,7 @@ collect() {
  format="$1"; dest="$2"
  mkdir -p "$dest"
  for package in warp luci-app-warp luci-i18n-warp-vi; do
-  if [ "$format" = apk ]; then pattern="$package-0.1.0-r1.apk"; else pattern="${package}_0.1.0-*1_all.ipk"; fi
+  if [ "$format" = apk ]; then pattern="$package-0.1.0-r2.apk"; else pattern="${package}_0.1.0-*2_all.ipk"; fi
   found=$(find bin/packages -type f -name "$pattern")
   test -n "$found" && test "$(printf '%s\n' "$found" | grep -c .)" = 1
   cp "$found" "$dest/"

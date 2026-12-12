@@ -49,11 +49,11 @@ postinst = control / "postinst"
 postinst.write_text("#!/bin/sh\n[ -n \"$IPKG_INSTROOT\" ] && exit 0\n"
                     "rm -f /tmp/luci-indexcache.*\n/etc/init.d/rpcd reload\n")
 postinst.chmod(0o755)
-package("luci-app-sponsorblocktv", "0.1.0-r1", "luci-base, sponsorblocktv (>= 0.1.0-r1), flock", tree)
+package("luci-app-sponsorblocktv", "0.1.0-r2", "luci-base, sponsorblocktv (>= 0.1.0-r2), flock", tree)
 vi_tree = root / "vi"
 vi_rel = "luci-static/resources/sponsorblocktv/i18n/vi.json"
 copy(ui.parent / "luci-i18n-sponsorblocktv-vi/htdocs" / vi_rel, vi_tree / "www" / vi_rel)
-package("luci-i18n-sponsorblocktv-vi", "0.1.0-r1", "luci-app-sponsorblocktv (>= 0.1.0-r1)", vi_tree)
+package("luci-i18n-sponsorblocktv-vi", "0.1.0-r2", "luci-app-sponsorblocktv (>= 0.1.0-r2)", vi_tree)
 def deploy_current():
     # Only canonical release builds auto-deploy; SDK experiments remain local.
     match = re.fullmatch(r"24\.10-r\d+", output.name)
@@ -104,7 +104,7 @@ for hook, content in [("postinst", POSTINST), ("prerm", PRERM)]:
 (tree / "etc/config/sponsorblocktv").chmod(0o600)
 (tree / "CONTROL/conffiles").write_text("/etc/config/sponsorblocktv\n")
 deps = "ucode, ucode-mod-uloop, ucode-mod-uclient, ucode-mod-socket, ucode-mod-struct, ucode-mod-digest, ucode-mod-fs, ucode-mod-ubus, ca-bundle, python3, python3-zeroconf, python3-requests, python3-urllib3, python3-certifi, python3-idna, python3-chardet"
-package("sponsorblocktv", "0.1.0-r1", deps, tree)
+package("sponsorblocktv", "0.1.0-r2", deps, tree)
 
 # Deploy and prune only after all requested packages were built.
 deploy_current()

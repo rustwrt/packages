@@ -818,6 +818,26 @@ Promise.resolve()
         await secondAdd;
         check('both successes persist and modal unlocks',earlyBtn.disabled && duringRows[1].disabled && duringRows[1].textContent==='Added' && !scanBtn.disabled && !documentStub.getElementById('sbtv-close-device').disabled);
 
+        let abortedScans=0, recoveredStatuses=0, recoveredScanId;
+        fsStub.exec=(cmd,args)=>{
+            if(cmd!=='/usr/sbin/sponsorblocktv-discover')return originalExec(cmd,args);
+            if(args[0]==='--scan'){
+                abortedScans++;recoveredScanId=args[1];
+                return Promise.reject(new Error('XHR request aborted by browser'));
+            }
+            if(args[0]==='--status'){
+                recoveredStatuses++;
+                check('aborted request recovers the same scan',args[1]===recoveredScanId);
+                return Promise.resolve({code:0,stdout:JSON.stringify({scan_id:args[1],pending:recoveredStatuses===1,devices:[fixtureTV],unpaired:[]})});
+            }
+            return originalExec(cmd,args);
+        };
+        const recoveredScan=scanBtn.attrs.click();
+        for(let i=0;i<8;i++)await Promise.resolve();
+        check('aborted scan stays busy while snapshot is pending',scanBtn.attrs['aria-busy']==='true');
+        await pollScan();
+        await recoveredScan;
+        check('browser abort recovers completed snapshot without rescanning',abortedScans===1&&recoveredStatuses===2&&scanBtn.textContent==='Scan again'&&text(documentStub.getElementById('sbtv-scan-status')).includes('Scan completed successfully.'));
         documentStub.getElementById('sbtv-close-device').attrs.click();
         addDevice();
         check('completed scan does not persist on reopen',documentStub.getElementById('sbtv-discover-results').children.length===0 && scanBtn.textContent==='Scan for TVs');

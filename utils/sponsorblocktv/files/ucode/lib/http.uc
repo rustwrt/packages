@@ -26,6 +26,23 @@ function set_tracing(enabled){tracing=!!enabled;}
 //   }
 // The wrapper owns the native resource and delivers completion at most once.
 // Defer disposal out of native callbacks, where freeing the client can be unsafe.
+// Reuse one native timer instead of a request-capturing callback per completion.
+let cleanup_jobs=[],cleanup_timer=null,cleanup_scheduled=false;
+function drain_cleanup(){
+    cleanup_scheduled=false;
+    let jobs=cleanup_jobs;cleanup_jobs=[];
+    for(let job in jobs){
+        try{job();}catch(e){util.warn('http','Request disposal callback failed');}
+    }
+}
+function defer_cleanup(job){
+    push(cleanup_jobs,job);
+    if(cleanup_scheduled)return;
+    cleanup_scheduled=true;
+    if(!cleanup_timer)cleanup_timer=uloop.timer(0,drain_cleanup);
+    else cleanup_timer.set(0);
+}
+
 function request_with_client(opts, factory){
     let body='',uc=null,finished=false,cancelled=false,deadline=null,started=util.monotonic_ms(),limit=opts.max_body_bytes??2097152;
     let timeout=opts.timeout_ms??30000;
@@ -33,7 +50,7 @@ function request_with_client(opts, factory){
     function finish(ok,status,headers,message,notify){
         if(finished)return;
         finished=true;if(deadline){deadline.cancel();deadline=null;}trace(ok?status:'error');
-        uloop.timer(0,()=>{
+        defer_cleanup(()=>{
             let client=uc;uc=null;
             if(client){
                 // OpenWrt 24.10 uclient may leave native timers armed if an

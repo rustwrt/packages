@@ -30,12 +30,19 @@ if source_vendor.is_dir():
     VENDOR = source_vendor
 sys.path.insert(0, str(VENDOR))
 sys.dont_write_bytecode = True
-# Avoid loading a system google._upb extension against our private Protobuf.
-import google
-google.__path__ = [str(VENDOR / "google")]
+# Keep the lightweight interface and mDNS paths independent of Protobuf.
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 logging.basicConfig(level=logging.CRITICAL)
+
+
+def _cast_module():
+    # Load the Cast stack only for a discovered receiver or an explicit operation.
+    # Never load a system google._upb extension against our private Protobuf.
+    import google
+    google.__path__ = [str(VENDOR / "google")]
+    import pychromecast
+    return pychromecast
 
 
 def _screen_id_from_cast(cast, passive=False):
@@ -87,7 +94,7 @@ def _disconnect(cast):
 
 
 def cmd_query(host, name=None):
-    import pychromecast
+    pychromecast = _cast_module()
 
     try:
         cast = pychromecast.get_chromecast_from_host(
@@ -151,10 +158,10 @@ def trusted_cast_host(host):
 
 
 def cmd_probe_lan(host, uid):
-    import pychromecast
     from uuid import UUID
     if not trusted_cast_host(host):
         return {"error": "Receiver is outside the active LAN"}
+    pychromecast = _cast_module()
     cast = None
     try:
         identity = UUID(uid)
@@ -199,17 +206,15 @@ def _available_memory():
 
 def cmd_discover(progress=None):
     import time
-    import concurrent.futures
-    import pychromecast
-    from pychromecast.discovery import CastBrowser, SimpleCastListener
-    from zeroconf import Zeroconf, IPVersion
+    # Include cold Python imports and LAN setup in the discovery budget.
+    # Reserve time for worker and Zeroconf cleanup before the 30-second alarm.
+    deadline = time.monotonic() + 23
+    import threading
+    from zeroconf import Zeroconf, IPVersion, ServiceBrowser, ServiceListener
 
     results, seen = [], set()
     candidates, paired = {}, set()
-    zc = browser = None
-    available = _available_memory()
-    workers = 8 if available >= 128*1024 else 4 if available >= 64*1024 else 2 if available >= 32*1024 else 1
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    zc = browser = probe = pool = None
     futures = {}
     submitted = set()
 
@@ -253,12 +258,40 @@ def cmd_discover(progress=None):
             if not addresses:
                 raise
             zc = Zeroconf(interfaces=addresses, ip_version=IPVersion.V4Only)
+        # Observe the same multicast services and listening window without
+        # importing the heavyweight Cast/Protobuf stack on empty LANs.
+        found = threading.Event()
+        class Listener(ServiceListener):
+            def add_service(self, zeroconf, service_type, name):
+                if service_type == "_googlecast._tcp.local.":
+                    found.set()
+            def update_service(self, zeroconf, service_type, name):
+                self.add_service(zeroconf, service_type, name)
+            def remove_service(self, zeroconf, service_type, name):
+                pass
+        probe = ServiceBrowser(zc, "_googlecast._tcp.local.", Listener())
+        publish()
+        listen_until = min(deadline, time.monotonic() + 15)
+        while not found.is_set() and time.monotonic() < listen_until:
+            time.sleep(0.1)
+        if not found.is_set():
+            return snapshot()
+        probe.cancel()
+        probe = None
+
+        pychromecast = _cast_module()
+        from pychromecast.discovery import CastBrowser, SimpleCastListener
+        import concurrent.futures
+        available = _available_memory()
+        workers = 8 if available >= 128*1024 else 4 if available >= 64*1024 else 2 if available >= 32*1024 else 1
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+        # Reuse the Zeroconf cache populated by the lightweight probe.
         browser = CastBrowser(SimpleCastListener(), zc)
         browser.start_discovery()
         # Resolve receivers while mDNS is still listening, rather than serially
         # querying every device after discovery. A slow receiver cannot block others.
         start = time.monotonic()
-        while time.monotonic() - start < 25:
+        while time.monotonic() < deadline:
             if time.monotonic() - start < 15:
                 with browser._services_lock:
                     infos = list(browser.devices.items())
@@ -289,7 +322,10 @@ def cmd_discover(progress=None):
         if not results and not candidates:
             return {"error": "discovery_failed: " + str(e)}
     finally:
-        pool.shutdown(wait=False, cancel_futures=True)
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+        if probe is not None:
+            probe.cancel()
         if browser is not None:
             try:
                 browser.stop_discovery()
@@ -310,6 +346,7 @@ def main(argv):
     action = argv[1]
     if action == "self-test":
         import importlib
+        _cast_module()
         modules = {}
         for name in ("pychromecast", "google.protobuf", "casttube", "requests", "ifaddr",
                      "urllib3", "certifi", "idna", "chardet", "zeroconf"):

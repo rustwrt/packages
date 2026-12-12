@@ -68,6 +68,14 @@ for host in $candidates; do
  probe
  sleep 3
 done
+# An explicit endpoint can need another WireGuard handshake attempt at startup.
+# Keep the selected endpoint and give the current session a bounded grace period.
+for attempt in 1 2 3 4; do
+ alive || exit 0
+ connected && break
+ probe
+ sleep 3
+done
 alive || exit 0
 if ! connected; then
  printf '%s\n' handshake_timeout > "$dir/health-state"
