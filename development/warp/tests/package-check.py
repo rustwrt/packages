@@ -6,7 +6,8 @@ spec=importlib.util.spec_from_file_location("metadata",root/"tools/build-test-ap
 builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
 out=pathlib.Path(sys.argv[1])
 for name in builder.NAMES:
- revision=1
+ source = root.parent.parent / ('net' if name == 'warp' else 'luci') / name
+ revision = next(line.split(':=', 1)[1].strip() for line in (source / 'Makefile').read_text().splitlines() if line.startswith('PKG_RELEASE:='))
  paths=list(out.glob(f"{name}_0.1.0-*{revision}_all.ipk"))
  assert len(paths)==1,paths
  path=paths[0]
@@ -45,6 +46,9 @@ for name in builder.NAMES:
    for f in (package/"files").rglob("*"):
     if f.is_file():
      rel=f.relative_to(package/"files").as_posix()
-     assert t.extractfile(members[rel]).read()==f.read_bytes(),rel
+     expected = f.read_bytes()
+     if f.suffix in ('.sh', '.js', '.uc', '.py', '.json', '.css') or expected.startswith(b'#!'):
+      expected = expected.replace(b'\r\n', b'\n')
+     assert t.extractfile(members[rel]).read() == expected, rel
      assert members[rel].mode==(0o755 if rel in builder.EXEC else 0o644),rel
  print("PASS:",path.name)
