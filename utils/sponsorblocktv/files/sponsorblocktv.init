@@ -41,10 +41,8 @@ start_service() {
 	config_foreach has_valid_device device
 	[ "$has_device" = "1" ] || return 0
 
-	local data_dir debug http_tracing
+	local data_dir
 	config_get data_dir main data_dir /etc/sponsorblocktv/data
-	config_get_bool debug main debug 0
-	config_get_bool http_tracing main http_tracing 0
 
 
 	"$WRITE_CONFIG" "$data_dir" || {
@@ -56,28 +54,9 @@ start_service() {
 		logger -t sponsorblocktv "refusing to start: invalid configuration"
 		return 1
 	fi
-	# Explicitly name the single instance: some procd variants shift $1
-	# unconditionally. Preserve the usual default instance name.
 	procd_open_instance instance1
-	# procd does not inherit the init script's environment, so the app
-	# directory must be declared explicitly or the launcher falls back to
-	# its compiled-in default. UCODE_PATH lets the CLI scripts import the
-	# ucode lib/ modules by bare name.
-	procd_set_param env SBTV_APP_DIR="$APP_DIR" UCODE_PATH="$APP_DIR"
-	if [ "$debug" = "1" ] && [ "$http_tracing" = "1" ]; then
-		procd_set_param command /usr/bin/ucode -g 1000 "$APP_RUN" \
-			--data "$data_dir" --debug --http-tracing
-	elif [ "$debug" = "1" ]; then
-		procd_set_param command /usr/bin/ucode -g 1000 "$APP_RUN" \
-			--data "$data_dir" --debug
-	elif [ "$http_tracing" = "1" ]; then
-		procd_set_param command /usr/bin/ucode -g 1000 "$APP_RUN" \
-			--data "$data_dir" --http-tracing
-	else
-		procd_set_param command /usr/bin/ucode -g 1000 "$APP_RUN" \
-			--data "$data_dir"
-	fi
-	procd_set_param respawn 3600 5 5
+	procd_set_param command /usr/sbin/sponsorblocktv-engine "$data_dir"
+	procd_set_param respawn 3600 3 0
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_set_param file /etc/config/sponsorblocktv

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Reject machine-specific binaries and bytecode in architecture-all payloads."""
+"""Reject binaries/bytecode in source-only payloads such as ucode/lib.
+
+The native Rust Cast bridge and private HTTP module must be validated separately against their target
+architecture and must not be passed to this source-payload checker.
+"""
 import sys
 from pathlib import Path
 

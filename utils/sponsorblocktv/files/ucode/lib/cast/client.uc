@@ -1,7 +1,7 @@
-// client.uc - Chromecast Cast V2 operations via the pychromecast bridge.
+// client.uc - Chromecast Cast V2 operations via the native Rust bridge.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The Cast v2 protocol (TLS + protobuf) is delegated to a Python pychromecast
+// The Cast v2 protocol (TLS + protobuf) is delegated to the native Rust
 // bridge (/usr/sbin/sponsorblocktv-cast-bridge). This keeps the ucode runtime
 // free of a native TLS module while still supporting Chromecast discovery and
 // YouTube MDX screen_id lookup.

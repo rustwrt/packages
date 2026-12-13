@@ -1,18 +1,18 @@
 #!/usr/bin/env ucode
-// sponsorblocktv-run - headless launcher for SponsorBlockTV (ucode).
+// sponsorblocktv-run - preflight for SponsorBlockTV (ucode).
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Loads config.json, then runs the runtime for all paired devices inside the
-// uloop event loop.
+// Loads config.json, then validates the paired devices before the
+// Rust service starts.
 
 'use strict';
 
 import * as fs from 'fs';
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
-import * as runtime from '/usr/lib/sponsorblocktv/runtime.uc';
+
 import {validate_runtime_config} from '/usr/lib/sponsorblocktv/config.uc';
 
-let uloop = require('uloop');
+
 
 const DEFAULT_DATA_DIR = '/etc/sponsorblocktv/data';
 
@@ -77,23 +77,6 @@ function main(argv) {
 	if (!validate_config(config))
 		return 1;
 
-	if(args.check_only)return 0;
-	if(config.use_proxy)util.warn('run','System proxy is not supported by this runtime; direct connections are used');
-	// Keep offsets in milliseconds; DeviceListener converts exactly once.
-
-	uloop.init();
-
-	runtime.run(config, {
-		data_dir: args.data_dir,
-		debug: args.debug,
-		http_tracing: args.http_tracing,
-		on_exit: () => {
-			util.info('run', 'Exited');
-		},
-	});
-
-	uloop.run();
 	return 0;
 }
-
 exit(main(ARGV));

@@ -10,6 +10,10 @@
 // This catalog is private to this view. Never modify LuCI's global translator.
 var appLanguage='en', vietnameseCatalog=null;
 function tr(message){
+    if(/^vi(?:-|$)/i.test(document.documentElement.lang||'')){
+        var ads={'Advertisement':'Quảng cáo','Skip ad':'Bỏ qua quảng cáo','Skipping advertisement...':'Đang bỏ qua…','Skip available now':'Có thể bỏ qua','Cannot skip this advertisement':'Không thể bỏ qua quảng cáo này','Estimated skip in:':'Dự kiến có thể bỏ qua sau','Waiting for TV to enable Skip':'Chờ TV cho phép bỏ qua','Skip availability unknown':'Chưa rõ có thể bỏ qua hay không','Advertisement progress':'Tiến trình quảng cáo'};
+        if(Object.prototype.hasOwnProperty.call(ads,message))return ads[message];
+    }
     return appLanguage==='vi' && vietnameseCatalog && Object.prototype.hasOwnProperty.call(vietnameseCatalog,message) && typeof vietnameseCatalog[message]==='string'
         ? vietnameseCatalog[message] : message;
 }
@@ -233,13 +237,14 @@ function createLivePlayer(openAdd) {
 		var playPause = btn(tr('Play'), function() { return [0, 1, 3].indexOf(Number(current.playback)) >= 0 ? 'pause' : 'play'; }, 0, '', 'play');
         var skipAd = btn(tr('Skip ad'), 'skip_ad');
         skipAd.className = 'btn cbi-button cbi-button-action';
+        var adSound=E('span',{'class':'sbtv-ad-sound'});
         var adTime = E('span', { 'style': 'font-variant-numeric:tabular-nums' });
         var adProgress = E('progress', { 'max': 1, 'aria-label':tr('Advertisement progress'), 'style': 'width:100%;display:block;margin:0;accent-color:#b8860b' });
         var adMarker = E('span',{'class':'sbtv-ad-skip-marker','aria-hidden':'true','style':'display:none;position:absolute;top:0;bottom:0;width:3px;border-radius:2px;background:currentColor;transform:translateX(-50%);pointer-events:none'});
         var adTrack=E('div',{'style':'display:none;position:relative;margin:8px 0'},[adProgress,adMarker]);
         var adSkipText=E('div',{'class':'sbtv-ad-skip-status','style':'font-size:.9em;line-height:1.4'});
         var adBox = E('div', { 'class':'sbtv-ad-box','role': 'status', 'style': 'display:none;border:1px solid #b8860b;border-radius:8px;padding:10px;margin:12px 0' }, [
-            E('div', { 'style': 'display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap' }, [E('strong', {}, [tr('Advertisement')]), adTime, skipAd]), adTrack, adSkipText
+            E('div', { 'style': 'display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap' }, [E('strong', {}, [tr('Advertisement')]), adTime, skipAd]), adTrack, E('div',{'class':'sbtv-ad-details'},[adSkipText,adSound])
         ]);
 		var next = btn(tr('Next'), 'next');
         var back10 = btn(tr('Back 10 seconds'), 'back10'), forward10 = btn(tr('Forward 10 seconds'), 'forward10');
@@ -617,10 +622,20 @@ function createLivePlayer(openAdd) {
             playPause._liveIcon = [0, 1, 3].indexOf(Number(d.playback)) >= 0 ? 'pause' : 'play';
             var inAd = connected && !!d.ad_active;
             node.setAttribute('data-ad-active',inAd?'true':'false');
-            motionVisible(adBox,inAd,'',true);
+            adBox.style.display=inAd?'block':'none';
+            adBox.inert=!inAd;
+            var vi=/^vi(?:-|$)/i.test(document.documentElement.lang||'');
+            var sound=d.mute_known!==true ? (vi?'Chưa rõ âm thanh':'Audio unknown') :
+                d.muted ? (vi?'Đã tắt tiếng':'Muted') :
+                d.ad_mute_attempts>0 && d.ad_mute_ms==null && d.ad_mute_attempts<3 ?
+                (vi?'Đang chờ tắt tiếng':'Mute requested') :
+                d.volume===0 ? (vi?'Âm lượng 0':'Volume 0') : (vi?'Đang bật tiếng':'Unmuted');
+            stableText(adSound,inAd?sound:'');
+            adSound.dataset.muted=String(d.mute_known===true && !!d.muted);
+
             var knownPosition = d.ad_position != null && Number.isFinite(Number(d.ad_position)) && d.ad_position >= 0;
             var knownDuration = d.ad_duration != null && Number(d.ad_duration) > 0;
-            adTime.textContent = (knownPosition ? timestamp(d.ad_position) : '--:--') + ' / ' + (knownDuration ? timestamp(d.ad_duration) : '--:--');
+            adTime.textContent = (knownPosition ? timestamp(knownDuration ? Math.min(d.ad_duration,d.ad_position) : d.ad_position) : '--:--') + ' / ' + (knownDuration ? timestamp(d.ad_duration) : '--:--');
             adTrack.style.display = inAd && knownPosition && knownDuration ? '' : 'none';
             var markerKnown=inAd && knownDuration && d.ad_skip_at!=null && Number.isFinite(Number(d.ad_skip_at)) && d.ad_skip_at>=0 && d.ad_skip_at<=d.ad_duration;
             adMarker.style.display=markerKnown?'block':'none';
@@ -638,7 +653,7 @@ function createLivePlayer(openAdd) {
             else if(d.ad_skippable===true)adSkipText.textContent=tr('Waiting for TV to enable Skip');
             else adSkipText.textContent=tr('Skip availability unknown');
             adProgress.setAttribute('aria-label',tr('Advertisement progress')+(inAd?' - '+adSkipText.textContent:''));
-            if (knownDuration && knownPosition) { adProgress.max = Number(d.ad_duration); adProgress.value = Math.min(Number(d.ad_position), Number(d.ad_duration)); }
+            if(!inAd){adTime.textContent='';adProgress.value=0;} else if (knownDuration && knownPosition) { adProgress.max = Number(d.ad_duration); adProgress.value = Math.min(Number(d.ad_position), Number(d.ad_duration)); }
 			
 			activeSegment = -1;
             updateStats(d);
@@ -1940,7 +1955,7 @@ return view.extend({
 			var loadingStyle = E('style', {}, [ 'body:has(#sbtv-page-loading) .cbi-page-actions, body:has(#sbtv-page-loading) .cbi-page-actions-wrapper { display:none !important; }' ]);
 			loading.id = 'sbtv-page-loading';
 			var feedbackStyle = E('style', {}, ['@keyframes sbtv-action-spin{to{transform:rotate(360deg)}} .sbtv-action-spinner{display:inline-block;width:14px;height:14px;border:2px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-action-spin .8s linear infinite;vertical-align:middle;margin-right:8px} button[aria-busy=true]{cursor:wait} @media(prefers-reduced-motion:reduce){.sbtv-action-spinner{animation:none!important}}']);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=175'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), node ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=179'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), node ]);
 			window.requestAnimationFrame(function() {
 				Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
 					actionFeedback(document.getElementById('sbtv-dependency-feedback'), err.message || tr('Unable to check service status'), 'error');

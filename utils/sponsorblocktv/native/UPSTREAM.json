@@ -1,0 +1,74 @@
+{
+  "repository": "https://github.com/openwrt/uclient",
+  "revision": "88ae8f208dd313f69e268234f7db55956aef1cb9",
+  "license": "ISC",
+  "files": [
+    {
+      "file": "uclient.c",
+      "url": "https://raw.githubusercontent.com/openwrt/uclient/88ae8f208dd313f69e268234f7db55956aef1cb9/uclient.c",
+      "sha256_before_changes": "b92525667b38573d2e49c50de5ce217270e67d02219a367e01dd9be127855f92"
+    },
+    {
+      "file": "uclient-http.c",
+      "url": "https://raw.githubusercontent.com/openwrt/uclient/88ae8f208dd313f69e268234f7db55956aef1cb9/uclient-http.c",
+      "sha256_before_changes": "f3f5ca0de3233946e7acc94549c476fdf16fe23339848ff6bd72414b2070c749"
+    },
+    {
+      "file": "uclient-utils.c",
+      "url": "https://raw.githubusercontent.com/openwrt/uclient/88ae8f208dd313f69e268234f7db55956aef1cb9/uclient-utils.c",
+      "sha256_before_changes": "e98f9d109d2d1bedfc241835eab737f5ab0c5c471350d8dfc2e90af5fb2fb953"
+    },
+    {
+      "file": "uclient.h",
+      "url": "https://raw.githubusercontent.com/openwrt/uclient/88ae8f208dd313f69e268234f7db55956aef1cb9/uclient.h",
+      "sha256_before_changes": "1cc6fad3cc9e7a3edcaf2ae14e48b210f7760539e98f9ff31d9e322a6fcd15df"
+    },
+    {
+      "file": "uclient-backend.h",
+      "url": "https://raw.githubusercontent.com/openwrt/uclient/88ae8f208dd313f69e268234f7db55956aef1cb9/uclient-backend.h",
+      "sha256_before_changes": "5404a1b9fc3441bc4083671385696310fe5deb098166a3168633cb8be017930c"
+    },
+    {
+      "file": "uclient-utils.h",
+      "url": "https://raw.githubusercontent.com/openwrt/uclient/88ae8f208dd313f69e268234f7db55956aef1cb9/uclient-utils.h",
+      "sha256_before_changes": "80c2abe6a185fc5fec98889886488063e51b7bac57fc78388a08057e732f0b18"
+    },
+    {
+      "file": "ucode.c",
+      "url": "https://raw.githubusercontent.com/openwrt/uclient/88ae8f208dd313f69e268234f7db55956aef1cb9/ucode.c",
+      "sha256_before_changes": "b7c9043530c12600beb8a8906bd3fee9d928452e25b5d242afb4aa0a28a97281"
+    }
+  ],
+  "binding_backports": {
+    "source_revision": "247c5fc54009fc6a2f073bf60813d07a4a0bf089",
+    "commits": [
+      "931bbfeb2c92",
+      "0ba1b8718be5",
+      "ba1f4311b099",
+      "80fb1e5ee68b",
+      "d44fb561bbcf",
+      "9f4db039a263",
+      "43bed2753998"
+    ],
+    "changes": [
+      "release SSL contexts and callback arguments",
+      "clear only the correct callback registry slot",
+      "clamp native read calls to the 4096-byte static buffer",
+      "handle allocation and TLS initialization errors",
+      "avoid extra string references"
+    ]
+  },
+  "local_changes": [
+    "Private module symbol visibility and resource/registry names",
+    "64 KiB cumulative response-header cap and 64 KiB + 1 bounded read buffer",
+    "Free previous context when ssl_init replaces it",
+    "Cancel native timers before freeing a client; release its SSL context after closing the connection",
+    "Initialize/reset socket descriptors to -1 so failed connections cannot close unrelated descriptors",
+    "Defer HTTPS GET until notify_connected confirms the hostname and no certificate verification error; keep the TLS plaintext write queue empty beforehand",
+    "Restrict private binding to bodyless GET and reject post_data/get_post_data; guard every native header/body write with TLS readiness",
+    "Install owned peer_cn before init_fd can synchronously complete TLS; check session initialization failure and clean partially allocated identity",
+    "Add six deterministic native regression cases for synchronous/deferred verification and allocation failure"
+  ],
+  "tls_gate_compatibility": "Certificate validation remains required by the TLS context and verification-error callbacks. The old OpenWrt 24.10 mbedTLS backend does not populate valid_cert; connected, valid_cn, and absence of a verification error govern request release.",
+  "tls_identity_initialization": "peer_cn is an owned public ustream_ssl field and is seeded before init_fd. Calling the old OpenWrt 24.10 mbedTLS set_peer_cn function before session allocation is unsafe; server_name configures the same expected hostname during that backend's initialization. Backends release peer_cn on stream destruction."
+}

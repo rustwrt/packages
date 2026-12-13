@@ -169,9 +169,9 @@ function ChannelResolver(fetch){
         try{fetch(vid,finish);}catch(e){finish(null);}
     };
 }
-// The native uclient watch-page request stalls on some YouTube responses.
- // Use the existing system Python for bounded HTML transport only; parsing and
- // whitelist decisions remain in ucode. The private directory is per request.
+// An isolated ucode worker uses the private HTTP module with bounded headers,
+// streaming output and an external hard deadline. Parsing and whitelist
+// decisions stay here; the main event loop never blocks on DNS or TLS setup.
 function fetch_watch_channel(vid,done){
     let dir=null,path=null,finished=false;
     function finish(channel){

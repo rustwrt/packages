@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
 import * as discovery from '/usr/lib/sponsorblocktv/discovery.uc';
 import * as pair_store from '/usr/lib/sponsorblocktv/pair_store.uc';
-import { YtLoungeApi } from '/usr/lib/sponsorblocktv/lounge.uc';
+
 let uloop=require('uloop');
 const ROOT='/tmp/sbtv-scan-';
 const LOCK='/tmp/sbtv-scan-lock';
@@ -32,28 +32,11 @@ function clean_old() {
 }
 function verify_and_store(d) {
     if (!match(d.screen_id||'',/^[A-Za-z0-9_-]{8,128}$/)) return reply({error:'Invalid Screen ID'},1);
-    let api=YtLoungeApi({screen_id:d.screen_id});
-    let result=false, finished=false, reason='TV verification timed out. Check the router Internet connection and retry.',retry=null;
-    uloop.init();
-    function finish(ok,message) { if(finished)return;finished=true;result=ok;if(message)reason=message;if(retry)retry.cancel();uloop.end(); }
-    let timer=uloop.timer(22000,()=>finish(false));
-    function availability(attempt){
-        if(finished)return;
-        api.is_available((online)=>{
-            if(finished)return;
-            if(online)finish(true);
-            else if(attempt==0)retry=uloop.timer(800,()=>availability(1));
-            else finish(false,'YouTube reports this TV offline. Open YouTube or link with a TV code and retry.');
-        },(err)=>finish(false,'Unable to check TV availability. Check the Internet connection or use the TV code.'));
-    }
-    api.refresh_auth((ok)=>{
-        if(finished)return;
-        if(!ok || api.screen_id!=d.screen_id) {finish(false,'YouTube did not issue a valid Lounge token. Open YouTube or use the TV code.');return;}
-        availability(0);
-    },(err)=>finish(false,'Lounge authentication request failed. Check the router Internet connection.'));
-    if(!finished)uloop.run();
-    timer.cancel();
-    if(!result)return reply({error:reason},1);
+    let pipe=fs.popen('/usr/sbin/sponsorblocktv-engine verify '+d.screen_id,'r');
+    if(!pipe)return reply({error:'Unable to verify screen'},1);
+    let status=pipe.read('all');
+    pipe.close();
+    if(util.trim(status||'')!='online')return reply({error:'Open YouTube on the TV and retry or use a TV code.'},1);
     try {pair_store.store_device('',d.screen_id,d.name);return reply({added:true,name:d.name});}
     catch(e){return reply({error:''+e},1);}
 }

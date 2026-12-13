@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=2
+PKG_RELEASE:=1
 
 
 PKG_LICENSE:=GPL-3.0-or-later
@@ -23,31 +23,32 @@ PKG_LICENSE_FILES:=LICENSE.md
 PKG_MAINTAINER:=Khải Phan
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
+PKG_BUILD_DEPENDS:=rust/host ustream-ssl
+PKG_BUILD_PARALLEL:=1
+PKG_BUILD_FLAGS:=no-mips16
 
 include $(INCLUDE_DIR)/package.mk
+include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk
 
-# Native ucode runtime for SponsorBlock/Lounge/UCI/LuCI/procd.
-#   ucode            - the interpreter
-#   ucode-mod-uloop  - event loop (runtime, discovery, pairing)
-#   ucode-mod-uclient - HTTP/HTTPS client (SponsorBlock, Lounge, DIAL)
-#   ucode-mod-socket - UDP multicast (SSDP/DIAL, mDNS)
-#   ucode-mod-struct - binary pack/unpack (Cast protobuf framing)
-#   ucode-mod-digest - md5/sha256 (device_id, segment hashing)
-# Chromecast Cast V2 discovery/pairing is delegated to a Python pychromecast
-# bridge with three vendored pure-Python libraries (files/python).
-# Requests, urllib3, Certifi, IDNA, Chardet and Zeroconf use matching system feeds.
-# Zeroconf pulls in system ifaddr. No native TLS module
-# or ucode-mod-ffi is required. HTTPS for uclient uses whatever libustream-ssl
-# backend is already installed (openssl/wolfssl/mbedtls), so we do not force a
-# specific one here.
+RUST_PKG_FEATURES:=discovery
+RUST_PKG_LOCKED:=1
+# Use the target OpenSSL headers/libraries. Never autodetect host OpenSSL while
+# cross-compiling. The Rust bridge does not vendor OpenSSL.
+CARGO_PKG_CONFIG_VARS+= \
+	OPENSSL_NO_VENDOR=1 \
+	OPENSSL_STATIC=0 \
+	OPENSSL_INCLUDE_DIR=$(STAGING_DIR)/usr/include \
+	OPENSSL_LIB_DIR=$(STAGING_DIR)/usr/lib
+
+# The runtime and Cast bridge use Rust. UCI, pairing and discovery retain ucode helpers.
 PKG_DEPENDS:=\
-	+ucode +ucode-mod-fs +ucode-mod-ubus +ca-bundle \
+	+rpcd +ucode +ucode-mod-fs +ucode-mod-ubus +ca-bundle \
 	+ucode-mod-uloop \
 	+ucode-mod-uclient \
 	+ucode-mod-socket \
 	+ucode-mod-struct \
 	+ucode-mod-digest \
-	+python3 +python3-zeroconf +python3-requests +python3-urllib3 +python3-certifi +python3-idna +python3-chardet
+	+libopenssl +libgcc +libucode +libubox
 
 define Package/sponsorblocktv
   SECTION:=utils
@@ -56,15 +57,14 @@ define Package/sponsorblocktv
   TITLE:=SponsorBlockTV client for YouTube TV clients
   URL:=https://github.com/rustwrt/packages
   CONFLICTS:=sponsorblock isponsorblocktv
-  DEPENDS:=$(PKG_DEPENDS)
-  PKGARCH:=all
+  DEPENDS:=$(RUST_ARCH_DEPENDS) $(PKG_DEPENDS)
 endef
 
 define Package/sponsorblocktv/description
   SponsorBlockTV mutes or skips selected video segments and native YouTube
   advertisements on paired YouTube TV and Cast devices. Managed through UCI (/etc/config/sponsorblocktv) and procd.
 
-  The runtime is implemented natively in ucode with a Python Chromecast bridge. Devices are
+  The Lounge runtime and Chromecast bridge are implemented in Rust. Devices are
   paired through the LuCI app or /usr/sbin/sponsorblocktv-pair.
   Author (OpenWrt edition): Khải Phan.
 endef
@@ -76,18 +76,27 @@ endef
 define Build/Prepare
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)
 	$(CP) ./LICENSE.md ./NOTICE.md $(PKG_BUILD_DIR)/
+	$(INSTALL_DIR) $(PKG_BUILD_DIR)/rust
+	$(CP) ./rust/Cargo.toml ./rust/Cargo.lock ./rust/LICENSE $(PKG_BUILD_DIR)/rust/
+	$(CP) ./rust/src $(PKG_BUILD_DIR)/rust/
+	$(INSTALL_DIR) $(PKG_BUILD_DIR)/native
+	$(CP) ./native/. $(PKG_BUILD_DIR)/native/
 endef
 
-# No compilation step: the ucode sources are shipped as-is.
+# The source-only ucode payload is portable; the bridge and HTTP module are not.
 define Build/Compile
-	python3 "$(SPONSORBLOCKTV_PACKAGE_DIR)/check-portable-payload.py" ./files/python ./files/ucode/lib
+	python3 "$(SPONSORBLOCKTV_PACKAGE_DIR)/check-portable-payload.py" ./files/ucode/lib
+	$(call Build/Compile/Cargo,rust,--bin sponsorblocktv-cast-bridge --bin sponsorblocktv-engine)
+	$(MAKE) -C $(PKG_BUILD_DIR)/native \
+		CC="$(TARGET_CC)" CPPFLAGS="$(TARGET_CPPFLAGS) -I$(STAGING_DIR)/usr/include" \
+		CFLAGS="$(TARGET_CFLAGS)" \
+		LDFLAGS="$(TARGET_LDFLAGS) -L$(STAGING_DIR)/usr/lib -Wl,-rpath-link,$(STAGING_DIR)/usr/lib"
 endef
 
 define Package/sponsorblocktv/install
 	$(INSTALL_DIR) $(1)/usr/lib/sponsorblocktv
 	$(CP) ./files/ucode/lib/. $(1)/usr/lib/sponsorblocktv/
-	$(INSTALL_DIR) $(1)/usr/lib/sponsorblocktv/python
-	$(CP) ./files/python/. $(1)/usr/lib/sponsorblocktv/python/
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/native/sponsorblocktv_uclient.so $(1)/usr/lib/sponsorblocktv/
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/sponsorblocktv.config $(1)/etc/config/sponsorblocktv
@@ -103,8 +112,12 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-policy $(1)/usr/sbin/sponsorblocktv-policy
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-pair $(1)/usr/sbin/sponsorblocktv-pair
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-discover $(1)/usr/sbin/sponsorblocktv-discover
-	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-cast-bridge $(1)/usr/sbin/sponsorblocktv-cast-bridge
+	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/bin/sponsorblocktv-cast-bridge $(1)/usr/sbin/sponsorblocktv-cast-bridge
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-watch-page $(1)/usr/sbin/sponsorblocktv-watch-page
+
+	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/bin/sponsorblocktv-engine $(1)/usr/sbin/sponsorblocktv-engine
+	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
+	$(INSTALL_BIN) ./files/sponsorblocktv.live $(1)/usr/libexec/rpcd/sponsorblocktv.live
 
 	$(INSTALL_DIR) $(1)/usr/share/sponsorblocktv
 	$(CP) ./files/sponsorblocktv-categories.json $(1)/usr/share/sponsorblocktv/categories.json
@@ -113,7 +126,7 @@ define Package/sponsorblocktv/install
 	find $(1) -type d -exec chmod 0755 {} +
 	find $(1) -type f -exec chmod 0644 {} +
 	chmod 0600 $(1)/etc/config/sponsorblocktv
-	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/usr/sbin/sponsorblocktv-*
+	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/libexec/rpcd/sponsorblocktv.live
 endef
 
 define Package/sponsorblocktv/postinst
@@ -126,6 +139,7 @@ if [ -f /var/run/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv
     /etc/init.d/sponsorblocktv start || logger -t sponsorblocktv 'Start after installation failed'
 fi
 rm -f /var/run/sponsorblocktv-was-running
+[ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload >/dev/null 2>&1 || :
 exit 0
 endef
 

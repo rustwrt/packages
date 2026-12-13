@@ -1,0 +1,32 @@
+[package]
+name = "rustwrt-cast-core"
+version = "0.2.0"
+edition = "2021"
+description = "Experimental synchronous Cast V2 / YouTube MDX core for SponsorBlockTV"
+license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "sponsorblocktv-cast-bridge"
+path = "src/main.rs"
+required-features = ["discovery"]
+
+[features]
+default = []
+discovery = ["dep:mdns-sd"]
+
+[dependencies]
+openssl = "0.10"
+prost = "0.13"
+serde_json = "1"
+mdns-sd = { version = "=0.22.1", default-features = false, optional = true }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[[bin]]
+name = "sponsorblocktv-engine"
+path = "src/engine/main.rs"
