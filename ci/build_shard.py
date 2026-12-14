@@ -8,6 +8,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from build_cache import restore_completed_build, store_completed_build
 from build_sdk import build
 from common import load_json, safe_id, save_json
 
@@ -38,7 +39,12 @@ def main() -> None:
         for index, entry in enumerate(entries, start=1):
             entry_directory = args.output / f"{index:03d}-{safe_id(str(entry['id']))}"
             print(f"::group::SDK entry {index}/{len(entries)}: {entry['id']}", flush=True)
-            result = build(entry, args.root.resolve(), entry_directory)
+            result = restore_completed_build(entry, entry_directory)
+            if result is None:
+                result = build(entry, args.root.resolve(), entry_directory)
+                # Successful SDK entries survive later shard failures and
+                # can be reused in a subsequent CI run if fingerprints match.
+                store_completed_build(entry, result, entry_directory)
             save_json(entry_directory / "result.json", result)
             summary.append({
                 "id": entry["id"],

@@ -19,6 +19,9 @@ import discover_packages  # noqa: E402
 import package_formats  # noqa: E402
 import resolve_build_matrix  # noqa: E402
 import sdk_cache  # noqa: E402
+import prepared_sdk_cache  # noqa: E402
+import build_cache  # noqa: E402
+import prune_cache  # noqa: E402
 
 
 class PackageDiscoveryTests(unittest.TestCase):
@@ -241,6 +244,112 @@ class SharedSdkCacheTests(unittest.TestCase):
                 ("./scripts/feeds", "update", "rustwrt"),
             ])
             self.assertTrue((sdk_b / "feeds" / "packages" / "ready").exists())
+
+
+class PreparedSdkCacheTests(unittest.TestCase):
+    def test_restores_verified_clean_extracted_sdk_independently(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "archive" / "sdk-a"
+            source.mkdir(parents=True)
+            (source / ".config").write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+            (source / "rules.mk").write_text("TOOLCHAIN=25\n", encoding="utf-8")
+            with mock.patch.dict("os.environ", {"RUSTWRT_EXTRACTED_SDK_CACHE_DIR": str(root / "cache")}):
+                prepared_sdk_cache.store_extracted_sdk("a" * 64, source)
+                first = prepared_sdk_cache.restore_extracted_sdk("a" * 64, root / "target1")
+                self.assertIsNotNone(first)
+                (first / ".config").write_text("mutated", encoding="utf-8")
+                second = prepared_sdk_cache.restore_extracted_sdk("a" * 64, root / "target2")
+                self.assertEqual((second / ".config").read_text(encoding="utf-8"), "CONFIG_USE_APK=y\n")
+
+    def test_mutated_sdk_snapshot_is_not_reused(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "sdk"
+            source.mkdir()
+            (source / "rules.mk").write_text("v1", encoding="utf-8")
+            with mock.patch.dict("os.environ", {"RUSTWRT_EXTRACTED_SDK_CACHE_DIR": str(root / "cache")}):
+                prepared_sdk_cache.store_extracted_sdk("a" * 64, source)
+                cached = root / "cache" / ("a" * 64) / "sdk" / "rules.mk"
+                cached.write_text("tampered", encoding="utf-8")
+                self.assertIsNone(prepared_sdk_cache.restore_extracted_sdk("a" * 64, root / "target"))
+
+
+class CompiledPackageCacheTests(unittest.TestCase):
+    @staticmethod
+    def entry() -> dict:
+        return {
+            "id": "test-25-x86-apk", "track": "apk-25", "sdk_sha256": "b" * 64,
+            "sdk_url": "https://example.test/25-sdk.tar.zst", "sdk_id": "x86-generic",
+            "architecture": "x86_64", "firmware": "25.12.6", "abi_family": "25.x",
+            "sdk_mode": "standard", "format": "apk",
+            "packages": [{
+                "name": "warp", "state_key": "apk-25|warp|x86_64",
+                "fingerprint": "c" * 64, "published_architecture": "x86_64",
+            }],
+        }
+
+    def test_completed_entries_reuse_only_exact_fingerprint_and_file_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            entry = self.entry()
+            output = root / "first"
+            (output / "packages").mkdir(parents=True)
+            payload = b"valid compiled test package"
+            (output / "packages" / "warp-1.apk").write_bytes(payload)
+            record = {**entry["packages"][0], "asset": "warp-1.apk",
+                      "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+            result = {"schema": 1, "entry": {key: val for key, val in entry.items() if key != "packages"},
+                      "built": [record], "unsupported": []}
+            with mock.patch.dict("os.environ", {"RUSTWRT_COMPILED_CACHE_DIR": str(root / "cache")}):
+                build_cache.store_completed_build(entry, result, output)
+                reused = build_cache.restore_completed_build(entry, root / "second")
+                self.assertEqual(reused["built"][0]["sha256"], record["sha256"])
+                changed = dict(entry)
+                changed["packages"] = [{**entry["packages"][0], "fingerprint": "d" * 64}]
+                self.assertIsNone(build_cache.restore_completed_build(changed, root / "third"))
+                changed_abi = dict(entry)
+                changed_abi["abi_family"] = "24.x"
+                self.assertIsNone(build_cache.restore_completed_build(changed_abi, root / "third"))
+                cached_pkg = next((root / "cache").rglob("warp-1.apk"))
+                cached_pkg.write_bytes(b"tampered")
+                self.assertIsNone(build_cache.restore_completed_build(entry, root / "fourth"))
+
+    def test_incomplete_result_cannot_enter_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            entry = self.entry()
+            with mock.patch.dict("os.environ", {"RUSTWRT_COMPILED_CACHE_DIR": str(Path(temporary) / "cache")}):
+                with self.assertRaisesRegex(RuntimeError, "refusing incomplete"):
+                    build_cache.store_completed_build(entry, {"schema": 1, "entry": entry,
+                        "built": [], "unsupported": []}, Path(temporary))
+
+
+class CacheBudgetTests(unittest.TestCase):
+    def test_prunes_oversized_snapshots(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("old", "new"):
+                folder = root / name
+                folder.mkdir()
+                (folder / "data").write_bytes(b"X" * 4096)
+            kept, size = prune_cache.prune_cache(root, 0)
+            self.assertEqual((kept, size), (0, 0))
+
+
+class PipelineFingerprintTests(unittest.TestCase):
+    def test_non_build_changes_do_not_invalidate_verified_results(self) -> None:
+        import resolve_build_matrix
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for filename in resolve_build_matrix.BUILD_PIPELINE_INPUTS:
+                path = root / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(filename, encoding="utf-8")
+            before = resolve_build_matrix.build_pipeline_fingerprint(root)
+            (root / "ci" / "test_helper.py").write_text("unrelated", encoding="utf-8")
+            self.assertEqual(before, resolve_build_matrix.build_pipeline_fingerprint(root))
+            (root / "ci" / "build_sdk.py").write_text("changed", encoding="utf-8")
+            self.assertNotEqual(before, resolve_build_matrix.build_pipeline_fingerprint(root))
 
 
 class KwrtKconfigTests(unittest.TestCase):

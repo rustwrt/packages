@@ -4,12 +4,44 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 
 from common import canonical_json, load_json, safe_id, save_json, sha256_bytes, tree_hash
 
-FINGERPRINT_SCHEMA = 3
+FINGERPRINT_SCHEMA = 4
+
+
+# Changes to tests, cache eviction and release formatting do not change
+# compiled package bytes. These sources can affect ABI/package production and
+# therefore MUST invalidate any previously verified build.
+BUILD_PIPELINE_INPUTS = (
+    "ci/build_sdk.py",
+    "ci/build_shard.py",
+    "ci/build_cache.py",
+    "ci/sdk_cache.py",
+    "ci/prepared_sdk_cache.py",
+    "ci/resolve_build_matrix.py",
+    "ci/discover_architectures.py",
+    "ci/discover_packages.py",
+    "ci/package_formats.py",
+    "ci/common.py",
+    "ci/targets.json",
+    "ci/verify_packages.py",
+)
+
+
+def build_pipeline_fingerprint(root: Path) -> str:
+    digest = hashlib.sha256()
+    for name in BUILD_PIPELINE_INPUTS:
+        path = root / name
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        digest.update(name.encode() + b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def dependency_paths(package: dict[str, object], by_name: dict[str, dict[str, object]]) -> list[str]:
@@ -31,7 +63,8 @@ def state_key(track: dict[str, object], architecture: str, sdk_id: str, package:
 
 
 def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[str, dict[str, object]],
-                        track: dict[str, object], sdk: dict[str, object], architecture: str) -> str:
+                        track: dict[str, object], sdk: dict[str, object], architecture: str,
+                        pipeline_digest: str | None = None) -> str:
     extra = {
         "schema": FINGERPRINT_SCHEMA,
         "package": package["name"],
@@ -47,7 +80,7 @@ def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[st
         "sdk_sha256": sdk["sdk_sha256"],
     }
     source = tree_hash(root, dependency_paths(package, by_name), extra)
-    pipeline = tree_hash(root, ["ci"], {"schema": FINGERPRINT_SCHEMA})
+    pipeline = pipeline_digest or build_pipeline_fingerprint(root)
     return sha256_bytes(canonical_json({"source": source, "pipeline": pipeline, "extra": extra}))
 
 
@@ -99,6 +132,7 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
     groups: dict[str, dict[str, object]] = {}
     expected: dict[str, dict[str, object]] = {}
     reused: dict[str, dict[str, object]] = {}
+    pipeline_digest = build_pipeline_fingerprint(root)
 
     for track in architecture_data["tracks"]:
         sdks = track["sdks"]
@@ -110,7 +144,9 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
             for architecture, sdk in targets:
                 state_sdk_id = "universal" if package["kind"] == "universal" else str(sdk.get("sdk_id", architecture))
                 key = state_key(track, architecture, state_sdk_id, str(package["name"]))
-                fingerprint = package_fingerprint(root, package, by_name, track, sdk, architecture)
+                fingerprint = package_fingerprint(
+                    root, package, by_name, track, sdk, architecture, pipeline_digest
+                )
                 expected[key] = {
                     "fingerprint": fingerprint,
                     "package": package["name"],

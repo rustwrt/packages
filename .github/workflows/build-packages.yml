@@ -142,8 +142,17 @@ jobs:
           key: rustwrt-v2-${{ runner.os }}-${{ matrix.id }}-${{ hashFiles('ci/targets.json', 'ci/sdk_cache.py') }}-${{ github.run_id }}
           restore-keys: |
             rustwrt-v2-${{ runner.os }}-${{ matrix.id }}-${{ hashFiles('ci/targets.json', 'ci/sdk_cache.py') }}-
+      - name: Restore completed build and extracted SDK cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ${{ runner.temp }}/rustwrt-cache/sdk-extracted
+            ${{ runner.temp }}/rustwrt-cache/compiled
+          key: rustwrt-build-v1-${{ runner.os }}-${{ matrix.id }}-${{ github.run_id }}
+          restore-keys: |
+            rustwrt-build-v1-${{ runner.os }}-${{ matrix.id }}-
       - name: Prepare per-shard verified SDK and source caches
-        run: mkdir -p "$RUNNER_TEMP/rustwrt-cache"/{sdk,feeds,sources}
+        run: mkdir -p "$RUNNER_TEMP/rustwrt-cache"/{sdk,feeds,sources,sdk-extracted,compiled}
       - name: Prepare build shard
         env:
           SHARD_JSON: ${{ toJSON(matrix) }}
@@ -155,7 +164,21 @@ jobs:
           RUSTWRT_SDK_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sdk
           RUSTWRT_FEED_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/feeds
           RUSTWRT_SOURCE_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sources
+          RUSTWRT_EXTRACTED_SDK_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sdk-extracted
+          RUSTWRT_COMPILED_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/compiled
         run: python ci/build_shard.py --shard "$RUNNER_TEMP/build/shard.json" --output "$RUNNER_TEMP/build/output"
+      - name: Prune oversized SDK and build caches
+        if: always()
+        run: python ci/prune_cache.py --root "$RUNNER_TEMP/rustwrt-cache" --extracted-mb 768 --compiled-mb 128
+      - name: Save verified build progress for subsequent runs
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ${{ runner.temp }}/rustwrt-cache/sdk-extracted
+            ${{ runner.temp }}/rustwrt-cache/compiled
+          key: rustwrt-build-v1-${{ runner.os }}-${{ matrix.id }}-${{ github.run_id }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: package-${{ matrix.id }}

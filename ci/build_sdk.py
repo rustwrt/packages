@@ -16,6 +16,7 @@ from pathlib import Path
 from common import load_json, safe_id, save_json, sha256_file
 from package_formats import abi_dependencies, inspect_apk, inspect_ipk
 from sdk_cache import cached_sdk_download, update_feeds
+from prepared_sdk_cache import restore_extracted_sdk, store_extracted_sdk
 
 
 def live(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -175,9 +176,15 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
     packages_output.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="rustwrt-sdk-") as temporary_name:
         temporary = Path(temporary_name)
-        archive = temporary / "sdk.tar"
-        cached_sdk_download(str(entry["sdk_url"]), archive, str(entry["sdk_sha256"]), download)
-        sdk = extract_sdk(archive, temporary / "extract")
+        expected_sdk_sha = str(entry["sdk_sha256"])
+        sdk = restore_extracted_sdk(expected_sdk_sha, temporary / "extract")
+        if sdk is None:
+            archive = temporary / "sdk.tar"
+            cached_sdk_download(str(entry["sdk_url"]), archive, expected_sdk_sha, download)
+            sdk = extract_sdk(archive, temporary / "extract")
+            # Only pristine SDK contents are cached, before changing any
+            # Kconfig, feed or build files. APK and IPK never share staging.
+            store_extracted_sdk(expected_sdk_sha, sdk)
 
         feeds = sdk / "feeds.conf.default"
         with feeds.open("a", encoding="utf-8") as handle:
