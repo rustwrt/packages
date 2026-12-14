@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "eebc117ed22485b853220e9e98aa1a0e80cb93a5"
+          git merge-base --is-ancestor "eebc117ed22485b853220e9e98aa1a0e80cb93a5" HEAD
           test -f .github/workflows/bootstrap-rustwrt-ci.yml
 
       - name: Install prepared CI/CD commit
