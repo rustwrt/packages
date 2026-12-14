@@ -36,6 +36,6 @@
   "custom_sdk_policy": "Add another firmware SDK only after its exact URL, SHA256, package manager, architecture and ABI have been verified.",
   "rollback_builds": 3,
   "cleanup_enabled": true,
-  "build_shards": 12,
-  "max_parallel_builds": 6
+  "build_shards": 24,
+  "max_parallel_builds": 24
 }

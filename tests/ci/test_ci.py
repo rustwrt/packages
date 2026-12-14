@@ -70,7 +70,7 @@ class ArchitectureTests(unittest.TestCase):
 
 
 class KwrtSdkModeTests(unittest.TestCase):
-    def test_kwrt_mode_selects_opkg_and_host_tool(self) -> None:
+    def test_kwrt_mode_selects_ipk_without_patching_sdk_makefile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             sdk = Path(temporary)
             (sdk / "package").mkdir()
@@ -79,7 +79,7 @@ class KwrtSdkModeTests(unittest.TestCase):
             makefile.write_text("$(curdir)/compile: $(curdir)/prepare\n", encoding="utf-8")
             build_sdk.prepare_sdk_mode(sdk, {"sdk_mode": "kwrt-opkg"})
             self.assertIn("CONFIG_USE_APK=n", (sdk / ".config").read_text(encoding="utf-8"))
-            self.assertIn("package/opkg/host/compile", makefile.read_text(encoding="utf-8"))
+            self.assertNotIn("package/opkg/host/compile", makefile.read_text(encoding="utf-8"))
 
 
 class PackageFormatTests(unittest.TestCase):

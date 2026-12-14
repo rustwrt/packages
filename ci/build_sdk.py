@@ -81,17 +81,11 @@ def prepare_sdk_mode(sdk: Path, entry: dict[str, object]) -> None:
         raise ValueError(f"unsupported SDK mode: {mode}")
 
     # KWRT 25.x keeps the OpenWrt 25.x target ABI/toolchain while selecting
-    # OPKG. Mirror its two package-build switches inside the official SDK.
+    # OPKG. Select IPK packaging without modifying the SDK Makefile.
     set_config(sdk / ".config", "CONFIG_USE_APK", "n")
-    package_makefile = sdk / "package" / "Makefile"
-    text = package_makefile.read_text(encoding="utf-8")
-    pattern = re.compile(r"^(\$\(curdir\)/compile:.*)$", re.M)
-    match = pattern.search(text)
-    if not match:
-        raise RuntimeError("SDK package/Makefile has no package compile target")
-    if "package/opkg/host/compile" not in match.group(1):
-        replacement = match.group(1).rstrip() + " package/opkg/host/compile"
-        package_makefile.write_text(text[:match.start()] + replacement + text[match.end():], encoding="utf-8")
+    # OpenWrt SDK mode deliberately omits the top-level package/compile
+    # dependency.  Do not patch SDK Makefiles or force-build host opkg:
+    # CONFIG_USE_APK=n selects native IPK packaging for package builds.
 
 
 def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
@@ -122,9 +116,6 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         actual_format = "apk" if "CONFIG_USE_APK=y" in config_text else "ipk"
         if actual_format != entry["format"]:
             raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
-        if entry.get("sdk_mode") == "kwrt-opkg":
-            live(["make", "package/opkg/host/compile", "-j2", "V=sc"], sdk)
-
         supported = []
         unsupported = []
         for package in entry["packages"]:
@@ -136,7 +127,7 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
                     "evidence": f"{package_symbol(name)} was removed by make defconfig",
                 })
                 continue
-            command = ["make", f"package/feeds/rustwrt/{name}/compile", "-j2", "V=sc"]
+            command = ["make", f"package/feeds/rustwrt/{name}/compile", "-j4", "V=sc"]
             if name == "sponsorblocktv":
                 command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
             live(command, sdk)
