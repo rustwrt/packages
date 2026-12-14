@@ -145,6 +145,11 @@ class KwrtBuildSequenceTests(unittest.TestCase):
             sdk.mkdir()
             (sdk / "feeds.conf.default").write_text("", encoding="utf-8")
             (sdk / ".config").write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+            (sdk / "Config-build.in").write_text(
+                "config USE_APK\n\tbool\n\tdefault y\n", encoding="utf-8"
+            )
+            (sdk / "scripts").mkdir()
+            (sdk / "scripts" / "ipkg-build").write_text("", encoding="utf-8")
             events = []
 
             def fake_live(command, cwd, env=None):
@@ -177,12 +182,44 @@ class KwrtBuildSequenceTests(unittest.TestCase):
             self.assertIn(("make", "defconfig"), events)
 
 
+class KwrtKconfigTests(unittest.TestCase):
+    def test_switches_sdk_default_without_changing_other_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            sdk = Path(temporary)
+            config = sdk / "Config-build.in"
+            config.write_text(
+                "config FOO\n\tbool\n\tdefault y\n\n"
+                "config USE_APK\n\tbool\n\tdefault y\n\n"
+                "config BAR\n\tbool\n\tdefault y\n",
+                encoding="utf-8",
+            )
+            build_sdk.set_sdk_package_manager_default(sdk, False)
+            self.assertEqual(config.read_text(encoding="utf-8"),
+                "config FOO\n\tbool\n\tdefault y\n\n"
+                "config USE_APK\n\tbool\n\tdefault n\n\n"
+                "config BAR\n\tbool\n\tdefault y\n")
+
+    def test_missing_or_duplicate_switch_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            sdk = Path(temporary)
+            config = sdk / "Config-build.in"
+            config.write_text("config FOO\n\tbool\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "0 USE_APK"):
+                build_sdk.set_sdk_package_manager_default(sdk, False)
+            config.write_text("config USE_APK\n\tbool\n\tdefault y\n\n" * 2, encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "2 USE_APK"):
+                build_sdk.set_sdk_package_manager_default(sdk, False)
+
+
 class KwrtSdkModeTests(unittest.TestCase):
     def test_kwrt_mode_selects_ipk_without_patching_sdk_makefile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             sdk = Path(temporary)
             (sdk / "package").mkdir()
             (sdk / ".config").write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+            (sdk / "Config-build.in").write_text("config USE_APK\n\tbool\n\tdefault y\n", encoding="utf-8")
+            (sdk / "scripts").mkdir()
+            (sdk / "scripts" / "ipkg-build").write_text("", encoding="utf-8")
             makefile = sdk / "package" / "Makefile"
             makefile.write_text("$(curdir)/compile: $(curdir)/prepare\n", encoding="utf-8")
             build_sdk.prepare_sdk_mode(sdk, {"sdk_mode": "kwrt-opkg"})

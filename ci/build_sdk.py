@@ -118,6 +118,37 @@ def set_config(config: Path, symbol: str, value: str) -> None:
     config.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def set_sdk_package_manager_default(sdk: Path, use_apk: bool) -> None:
+    """Set the SDK's *generated Kconfig* package manager default.
+
+    OpenWrt SDKs freeze CONFIG_USE_APK in Config-build.in as an unprompted
+    bool.  Updating .config alone is discarded by make defconfig because the
+    symbol's original default is y.
+    """
+    config_build = sdk / "Config-build.in"
+    if not config_build.is_file():
+        raise RuntimeError(f"SDK is missing {config_build}; cannot select packaging mode")
+    text = config_build.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"(?m)^(?P<indent>[ \t]*)config USE_APK\s*\n"
+        r"(?P<body>(?:(?!^[ \t]*config [A-Za-z0-9_]+\s*$).*(?:\n|$))*)"
+    )
+    matched = list(pattern.finditer(text))
+    if len(matched) != 1:
+        raise RuntimeError(f"SDK Config-build.in has {len(matched)} USE_APK declarations; expected one")
+    section = matched[0].group(0)
+    if not re.search(r"(?m)^\s*bool\s*$", section):
+        raise RuntimeError("SDK USE_APK is not the expected boolean Kconfig symbol")
+    default_re = re.compile(r"(?m)^(?P<indent>[ \t]*)default [yn][ \t]*$")
+    defaults = list(default_re.finditer(section))
+    if len(defaults) != 1:
+        raise RuntimeError(f"SDK USE_APK has {len(defaults)} defaults; expected one")
+    new_section = default_re.sub(
+        lambda m: f"{m.group('indent')}default {'y' if use_apk else 'n'}", section, count=1
+    )
+    config_build.write_text(text[:matched[0].start()] + new_section + text[matched[0].end():], encoding="utf-8")
+
+
 def prepare_sdk_mode(sdk: Path, entry: dict[str, object]) -> None:
     mode = str(entry.get("sdk_mode", "standard"))
     if mode == "standard":
@@ -125,12 +156,15 @@ def prepare_sdk_mode(sdk: Path, entry: dict[str, object]) -> None:
     if mode != "kwrt-opkg":
         raise ValueError(f"unsupported SDK mode: {mode}")
 
-    # KWRT 25.x keeps the OpenWrt 25.x target ABI/toolchain while selecting
-    # OPKG. Select IPK packaging without modifying the SDK Makefile.
+    # Preserve the 25.x SDK compiler/toolchain/ABI. Do not mix 24.x binaries.
+    # SDK USE_APK is unprompted in Config-build.in, so changing .config alone
+    # cannot override the original default after make defconfig.
+    set_sdk_package_manager_default(sdk, use_apk=False)
     set_config(sdk / ".config", "CONFIG_USE_APK", "n")
-    # OpenWrt SDK mode deliberately omits the top-level package/compile
-    # dependency.  Do not patch SDK Makefiles or force-build host opkg:
-    # CONFIG_USE_APK=n selects native IPK packaging for package builds.
+    # The SDK already ships scripts/ipkg-build for IPK creation; fail early if
+    # its build dependencies are not present rather than silently emitting APK.
+    if not (sdk / "scripts" / "ipkg-build").is_file():
+        raise RuntimeError("SDK does not ship scripts/ipkg-build; IPK mode unavailable")
 
 
 def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
