@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ci"))
 
 import detect_changes  # noqa: E402
+import build_sdk  # noqa: E402
 import discover_architectures  # noqa: E402
 import discover_packages  # noqa: E402
 import package_formats  # noqa: E402
@@ -43,6 +44,42 @@ class ArchitectureTests(unittest.TestCase):
     def test_checksum_parser(self) -> None:
         digest = "a" * 64
         self.assertEqual(discover_architectures.checksum_for(f"{digest} *sdk.tar.zst\n", "sdk.tar.zst"), digest)
+
+    def test_derived_track_reuses_one_sdk_inventory(self) -> None:
+        sdk = {
+            "sdk_id": "x86-generic", "architecture": "x86_64", "target": "x86", "subtarget": "generic",
+            "sdk_url": "https://example.test/sdk.tar.zst", "sdk_sha256": "b" * 64,
+        }
+        config = {
+            "discovery_base_url": "https://example.test/releases",
+            "build_shards": 4,
+            "tracks": [
+                {"id": "apk-25", "series": "25.12", "manager": "apk", "format": "apk"},
+                {"id": "ipk-25", "derive_from": "apk-25", "manager": "opkg", "format": "ipk"},
+            ],
+        }
+        discovered = {"id": "apk-25", "series": "25.12", "release": "25.12.6", "manager": "apk",
+                      "format": "apk", "release_url": "https://example.test/25.12.6", "sdks": [sdk]}
+        with mock.patch.object(discover_architectures, "discover_track", return_value=discovered) as call:
+            result = discover_architectures.discover(config)
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual([track["id"] for track in result["tracks"]], ["apk-25", "ipk-25"])
+        self.assertEqual(result["tracks"][1]["release"], "25.12.6")
+        self.assertEqual(result["tracks"][1]["manager"], "opkg")
+        self.assertIsNot(result["tracks"][0]["sdks"], result["tracks"][1]["sdks"])
+
+
+class KwrtSdkModeTests(unittest.TestCase):
+    def test_kwrt_mode_selects_opkg_and_host_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            sdk = Path(temporary)
+            (sdk / "package").mkdir()
+            (sdk / ".config").write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+            makefile = sdk / "package" / "Makefile"
+            makefile.write_text("$(curdir)/compile: $(curdir)/prepare\n", encoding="utf-8")
+            build_sdk.prepare_sdk_mode(sdk, {"sdk_mode": "kwrt-opkg"})
+            self.assertIn("CONFIG_USE_APK=n", (sdk / ".config").read_text(encoding="utf-8"))
+            self.assertIn("package/opkg/host/compile", makefile.read_text(encoding="utf-8"))
 
 
 class PackageFormatTests(unittest.TestCase):
@@ -103,6 +140,34 @@ class MatrixTests(unittest.TestCase):
         }}
         second = resolve_build_matrix.resolve(ROOT, self.packages, self.architectures, previous, {"packages": [], "files": []}, False)
         self.assertEqual(second["matrix"]["include"], [])
+
+    def test_sdk_entries_are_balanced_into_bounded_shards(self) -> None:
+        sdks = []
+        for index in range(5):
+            sdks.append({
+                "sdk_id": f"target-{index}", "architecture": f"arch_{index}",
+                "target": "test", "subtarget": str(index),
+                "sdk_url": f"https://example.test/sdk-{index}.tar.zst",
+                "sdk_sha256": f"{index + 1:x}" * 64,
+            })
+        base = {
+            "vendor": "test", "series": "25.12", "release": "25.12.6",
+            "abi_family": "25.x", "sdks": sdks,
+        }
+        architectures = {
+            "schema": 1,
+            "build_shards": 3,
+            "tracks": [
+                {**base, "id": "apk-25", "manager": "apk", "format": "apk"},
+                {**base, "id": "ipk-25", "manager": "opkg", "format": "ipk", "sdk_mode": "kwrt-opkg"},
+            ],
+        }
+        result = resolve_build_matrix.resolve(ROOT, self.packages, architectures, None, self.changes, False)
+        shards = result["matrix"]["include"]
+        self.assertEqual(len(shards), 3)
+        packed = [entry["id"] for shard in shards for entry in shard["entries"]]
+        self.assertEqual(len(packed), result["build_entry_count"])
+        self.assertEqual(len(packed), len(set(packed)))
 
 
 if __name__ == "__main__":

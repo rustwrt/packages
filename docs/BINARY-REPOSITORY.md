@@ -4,8 +4,10 @@ RustWRT distributes prebuilt OpenWrt packages; it does not build or fork firmwar
 
 ## Support policy
 
-- OpenWrt 24.x: opkg/IPK where the installed firmware uses opkg.
-- OpenWrt 25.x and later: detect the actual package manager; never assume a major version alone guarantees APK compatibility.
+- OpenWrt/ImmortalWrt 25.x with APK: use the signed `apk-25` feed.
+- KWRT or another verified 25.x OPKG firmware: use the signed `ipk-25` feed.
+- OpenWrt 24.x is not published or supported by this repository.
+- Detect the actual package manager; never assume a major version alone guarantees APK compatibility.
 - Each release, target/subtarget, architecture, libc and ABI combination must be validated before publication.
 - Kernel modules require exact kernel ABI and firmware build compatibility; do not offer generic kmods.
 - Unknown combinations fail closed, with a clear diagnostic.

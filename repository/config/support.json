@@ -1,18 +1,20 @@
 {
   "schema_version": 1,
-  "min_openwrt_major": 24,
+  "min_openwrt_major": 25,
   "releases": [
     {
-      "series": "24.x",
-      "manager": "opkg",
-      "format": "ipk",
+      "series": "25.x",
+      "manager": "apk",
+      "format": "apk",
+      "track": "apk-25",
       "status": "supported"
     },
     {
       "series": "25.x",
-      "manager": "detect",
-      "format": "detect",
-      "status": "supported-when-validated"
+      "manager": "opkg",
+      "format": "ipk",
+      "track": "ipk-25",
+      "status": "supported-when-abi-matches"
     },
     {
       "series": "26.x+",
@@ -22,8 +24,7 @@
     }
   ],
   "channels": [
-    "stable",
-    "snapshot"
+    "stable"
   ],
   "compatibility_keys": [
     "release",

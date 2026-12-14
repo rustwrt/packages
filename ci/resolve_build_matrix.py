@@ -9,7 +9,7 @@ from pathlib import Path
 
 from common import canonical_json, load_json, safe_id, save_json, sha256_bytes, tree_hash
 
-FINGERPRINT_SCHEMA = 2
+FINGERPRINT_SCHEMA = 3
 
 
 def dependency_paths(package: dict[str, object], by_name: dict[str, dict[str, object]]) -> list[str]:
@@ -39,14 +39,39 @@ def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[st
         "release": package["release"],
         "track": track["id"],
         "firmware": track["release"],
+        "abi_family": track.get("abi_family", track["series"]),
         "manager": track["manager"],
         "format": track["format"],
+        "sdk_mode": track.get("sdk_mode", "standard"),
         "architecture": architecture,
         "sdk_sha256": sdk["sdk_sha256"],
     }
     source = tree_hash(root, dependency_paths(package, by_name), extra)
     pipeline = tree_hash(root, ["ci"], {"schema": FINGERPRINT_SCHEMA})
     return sha256_bytes(canonical_json({"source": source, "pipeline": pipeline, "extra": extra}))
+
+
+def shard_entries(entries: list[dict[str, object]], requested: int) -> list[dict[str, object]]:
+    """Pack SDK entries into a small, balanced external Actions matrix."""
+    if not entries:
+        return []
+    count = min(max(1, requested), len(entries))
+    buckets = [{"entries": [], "weight": 0} for _ in range(count)]
+    ordered = sorted(entries, key=lambda item: (-len(item["packages"]), str(item["id"])))
+    for entry in ordered:
+        index = min(range(count), key=lambda value: (buckets[value]["weight"], value))
+        buckets[index]["entries"].append(entry)
+        buckets[index]["weight"] += max(1, len(entry["packages"]))
+    matrix = []
+    for index, bucket in enumerate(buckets, start=1):
+        packed = sorted(bucket["entries"], key=lambda item: str(item["id"]))
+        matrix.append({
+            "id": f"shard-{index:02d}-of-{count:02d}",
+            "entry_count": len(packed),
+            "tracks": "+".join(sorted({str(item["track"]) for item in packed})),
+            "entries": packed,
+        })
+    return matrix
 
 
 def resolve(root: Path, package_data: dict[str, object], architecture_data: dict[str, object],
@@ -76,6 +101,7 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
                     "kind": package["kind"],
                     "track": track["id"],
                     "firmware": track["release"],
+                    "abi_family": track.get("abi_family", track["series"]),
                     "manager": track["manager"],
                     "format": track["format"],
                     "architecture": architecture,
@@ -100,8 +126,11 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
                     "vendor": track.get("vendor", "unknown"),
                     "series": track["series"],
                     "firmware": track["release"],
+                    "abi_family": track.get("abi_family", track["series"]),
                     "manager": track["manager"],
                     "format": track["format"],
+                    "sdk_mode": track.get("sdk_mode", "standard"),
+                    "compatible_firmwares": track.get("compatible_firmwares", []),
                     "architecture": group_architecture,
                     "target": sdk.get("target", "custom"),
                     "subtarget": sdk.get("subtarget", "custom"),
@@ -117,9 +146,10 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
                     "published_architecture": architecture,
                 })
 
-    matrix = sorted(groups.values(), key=lambda item: str(item["id"]))
-    for entry in matrix:
+    build_entries = sorted(groups.values(), key=lambda item: str(item["id"]))
+    for entry in build_entries:
         entry["packages"] = sorted(entry["packages"], key=lambda item: str(item["name"]))
+    matrix = shard_entries(build_entries, int(architecture_data.get("build_shards", 12)))
     if len(matrix) > 256:
         raise RuntimeError(f"build matrix has {len(matrix)} jobs; GitHub Actions limit is 256")
     return {
@@ -129,6 +159,7 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
         "full_rebuild": full,
         "expected": expected,
         "reused": reused,
+        "build_entry_count": len(build_entries),
         "matrix": {"include": matrix},
     }
 
@@ -155,7 +186,10 @@ def main() -> None:
     )
     save_json(args.output, result)
     include = result["matrix"]["include"]
-    print(f"Build jobs: {len(include)}; reused package targets: {len(result['reused'])}")
+    print(
+        f"Build shards: {len(include)}; SDK entries: {result['build_entry_count']}; "
+        f"reused package targets: {len(result['reused'])}"
+    )
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as handle:
             handle.write("matrix=" + canonical_json(result["matrix"]).decode() + "\n")

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -64,6 +65,35 @@ def apk_tool(sdk: Path) -> Path | None:
     return candidates[0] if candidates else None
 
 
+def set_config(config: Path, symbol: str, value: str) -> None:
+    lines = config.read_text(encoding="utf-8", errors="replace").splitlines() if config.exists() else []
+    assignment = re.compile(rf"^(?:{re.escape(symbol)}=|# {re.escape(symbol)} is not set$)")
+    lines = [line for line in lines if not assignment.match(line)]
+    lines.append(f"{symbol}={value}")
+    config.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def prepare_sdk_mode(sdk: Path, entry: dict[str, object]) -> None:
+    mode = str(entry.get("sdk_mode", "standard"))
+    if mode == "standard":
+        return
+    if mode != "kwrt-opkg":
+        raise ValueError(f"unsupported SDK mode: {mode}")
+
+    # KWRT 25.x keeps the OpenWrt 25.x target ABI/toolchain while selecting
+    # OPKG. Mirror its two package-build switches inside the official SDK.
+    set_config(sdk / ".config", "CONFIG_USE_APK", "n")
+    package_makefile = sdk / "package" / "Makefile"
+    text = package_makefile.read_text(encoding="utf-8")
+    pattern = re.compile(r"^(\$\(curdir\)/compile:.*)$", re.M)
+    match = pattern.search(text)
+    if not match:
+        raise RuntimeError("SDK package/Makefile has no package compile target")
+    if "package/opkg/host/compile" not in match.group(1):
+        replacement = match.group(1).rstrip() + " package/opkg/host/compile"
+        package_makefile.write_text(text[:match.start()] + replacement + text[match.end():], encoding="utf-8")
+
+
 def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
     output.mkdir(parents=True, exist_ok=True)
     packages_output = output / "packages"
@@ -73,6 +103,7 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         archive = temporary / "sdk.tar"
         download(str(entry["sdk_url"]), archive, str(entry["sdk_sha256"]))
         sdk = extract_sdk(archive, temporary / "extract")
+        prepare_sdk_mode(sdk, entry)
 
         feeds = sdk / "feeds.conf.default"
         with feeds.open("a", encoding="utf-8") as handle:
@@ -91,6 +122,8 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         actual_format = "apk" if "CONFIG_USE_APK=y" in config_text else "ipk"
         if actual_format != entry["format"]:
             raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
+        if entry.get("sdk_mode") == "kwrt-opkg":
+            live(["make", "package/opkg/host/compile", "-j2", "V=sc"], sdk)
 
         supported = []
         unsupported = []

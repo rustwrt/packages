@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import copy
 import re
 from pathlib import Path
 from urllib.parse import urljoin
@@ -170,12 +171,47 @@ def custom_tracks(config: dict[str, object]) -> list[dict[str, object]]:
 
 def discover(config: dict[str, object]) -> dict[str, object]:
     default_base_url = str(config["discovery_base_url"])
+    configured = [track for track in config["tracks"] if track.get("enabled", True)]
+    ids = [str(track["id"]) for track in configured]
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate track id")
+
     tracks = [
         discover_track(str(track.get("discovery_base_url", default_base_url)), track)
-        for track in config["tracks"] if track.get("enabled", True)
+        for track in configured if not track.get("derive_from")
     ]
+    by_id = {str(track["id"]): track for track in tracks}
+    pending = [track for track in configured if track.get("derive_from")]
+    while pending:
+        progressed = False
+        for track in list(pending):
+            source_id = str(track["derive_from"])
+            if source_id not in by_id:
+                continue
+            source = by_id[source_id]
+            derived = {
+                **copy.deepcopy(source),
+                **track,
+                "series": track.get("series", source["series"]),
+                "release": source["release"],
+                "release_url": source["release_url"],
+                "sdks": copy.deepcopy(source["sdks"]),
+                "discovery_errors": [],
+            }
+            tracks.append(derived)
+            by_id[str(derived["id"])] = derived
+            pending.remove(track)
+            progressed = True
+        if not progressed:
+            unresolved = ", ".join(f"{track['id']}->{track['derive_from']}" for track in pending)
+            raise ValueError(f"unresolved derived SDK tracks: {unresolved}")
     tracks.extend(custom_tracks(config))
-    return {"schema": 1, "tracks": tracks}
+    return {
+        "schema": 1,
+        "build_shards": int(config.get("build_shards", 12)),
+        "max_parallel_builds": int(config.get("max_parallel_builds", 6)),
+        "tracks": tracks,
+    }
 
 
 def main() -> None:
