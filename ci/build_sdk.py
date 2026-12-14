@@ -113,7 +113,8 @@ def set_config(config: Path, symbol: str, value: str) -> None:
     lines = config.read_text(encoding="utf-8", errors="replace").splitlines() if config.exists() else []
     assignment = re.compile(rf"^(?:{re.escape(symbol)}=|# {re.escape(symbol)} is not set$)")
     lines = [line for line in lines if not assignment.match(line)]
-    lines.append(f"{symbol}={value}")
+    # Kconfig tristate/bool symbols use a comment for disabled values.
+    lines.append(f"# {symbol} is not set" if value == "n" else f"{symbol}={value}")
     config.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -147,9 +148,16 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         with feeds.open("a", encoding="utf-8") as handle:
             handle.write(f"\nsrc-link rustwrt {root}\n")
         live(["./scripts/feeds", "update", "-a"], sdk)
-        # Install every updated feed so host/target build dependencies (notably
-        # feeds/packages/lang/rust) are present before selecting RustWRT recipes.
-        live(["./scripts/feeds", "install", "-a"], sdk)
+        # -a installs thousands of unrelated recipes and can produce Kconfig
+        # cycles (for example nginx modules). Install only selected RustWRT
+        # packages and their recursive feed dependencies.
+        selected = sorted({str(package["name"]) for package in entry["packages"]})
+        for name in selected:
+            live(["./scripts/feeds", "install", "-p", "rustwrt", name], sdk)
+        # SponsorBlockTV explicitly includes the rust host makefile from
+        # feeds/packages/lang/rust; ensure its source package is installed.
+        if "sponsorblocktv" in selected:
+            live(["./scripts/feeds", "install", "-p", "packages", "rust"], sdk)
 
         config = sdk / ".config"
         with config.open("a", encoding="utf-8") as handle:
@@ -157,7 +165,7 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
                 handle.write(f"{package_symbol(str(package['name']))}=m\n")
         live(["make", "defconfig"], sdk)
         config_text = config.read_text(encoding="utf-8", errors="replace")
-        actual_format = "apk" if "CONFIG_USE_APK=y" in config_text else "ipk"
+        actual_format = "apk" if re.search(r"^CONFIG_USE_APK=y$", config_text, re.M) else "ipk"
         if actual_format != entry["format"]:
             raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
         supported = []

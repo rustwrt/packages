@@ -117,6 +117,25 @@ class SdkDownloadTests(unittest.TestCase):
             self.assertFalse(destination.exists())
 
 
+class SdkConfigurationTests(unittest.TestCase):
+    def test_kconfig_disabled_boolean_syntax(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / ".config"
+            config.write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+            build_sdk.set_config(config, "CONFIG_USE_APK", "n")
+            self.assertEqual(
+                config.read_text(encoding="utf-8"),
+                "# CONFIG_USE_APK is not set\n",
+            )
+
+    def test_disabled_config_replaces_prior_comment(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / ".config"
+            config.write_text("# CONFIG_USE_APK is not set\n", encoding="utf-8")
+            build_sdk.set_config(config, "CONFIG_USE_APK", "y")
+            self.assertEqual(config.read_text(encoding="utf-8"), "CONFIG_USE_APK=y\n")
+
+
 class KwrtSdkModeTests(unittest.TestCase):
     def test_kwrt_mode_selects_ipk_without_patching_sdk_makefile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -126,7 +145,7 @@ class KwrtSdkModeTests(unittest.TestCase):
             makefile = sdk / "package" / "Makefile"
             makefile.write_text("$(curdir)/compile: $(curdir)/prepare\n", encoding="utf-8")
             build_sdk.prepare_sdk_mode(sdk, {"sdk_mode": "kwrt-opkg"})
-            self.assertIn("CONFIG_USE_APK=n", (sdk / ".config").read_text(encoding="utf-8"))
+            self.assertIn("# CONFIG_USE_APK is not set", (sdk / ".config").read_text(encoding="utf-8"))
             self.assertNotIn("package/opkg/host/compile", makefile.read_text(encoding="utf-8"))
 
 
