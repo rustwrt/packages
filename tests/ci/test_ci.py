@@ -136,6 +136,47 @@ class SdkConfigurationTests(unittest.TestCase):
             self.assertEqual(config.read_text(encoding="utf-8"), "CONFIG_USE_APK=y\n")
 
 
+class KwrtBuildSequenceTests(unittest.TestCase):
+    def test_feeds_cannot_reenable_apk_after_kwrt_selection(self) -> None:
+        # Feed installation runs a Kconfig refresh, which previously silently
+        # changed the requested IPK build back to the SDK's default APK.
+        with tempfile.TemporaryDirectory() as temporary:
+            sdk = Path(temporary) / "sdk"
+            sdk.mkdir()
+            (sdk / "feeds.conf.default").write_text("", encoding="utf-8")
+            (sdk / ".config").write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+            events = []
+
+            def fake_live(command, cwd, env=None):
+                events.append(tuple(command))
+                if command[:3] == ["./scripts/feeds", "install", "-p"]:
+                    (sdk / ".config").write_text("CONFIG_USE_APK=y\n", encoding="utf-8")
+                elif command == ["make", "defconfig"]:
+                    # SDK rejects the synthetic recipe, but must retain IPK.
+                    config = sdk / ".config"
+                    config.write_text(
+                        config.read_text(encoding="utf-8").replace("CONFIG_PACKAGE_sample=m\n", ""),
+                        encoding="utf-8",
+                    )
+
+            entry = {
+                "sdk_mode": "kwrt-opkg",
+                "sdk_url": "https://example.invalid/sdk.tar",
+                "sdk_sha256": "0" * 64,
+                "format": "ipk",
+                "packages": [{"name": "sample"}],
+            }
+            with mock.patch.object(build_sdk, "download"), \
+                 mock.patch.object(build_sdk, "extract_sdk", return_value=sdk), \
+                 mock.patch.object(build_sdk, "live", side_effect=fake_live):
+                result = build_sdk.build(entry, ROOT, Path(temporary) / "result")
+            self.assertEqual(result["built"], [])
+            self.assertEqual(len(result["unsupported"]), 1)
+            self.assertIn("# CONFIG_USE_APK is not set", (sdk / ".config").read_text(encoding="utf-8"))
+            self.assertIn(("./scripts/feeds", "install", "-p", "rustwrt", "sample"), events)
+            self.assertIn(("make", "defconfig"), events)
+
+
 class KwrtSdkModeTests(unittest.TestCase):
     def test_kwrt_mode_selects_ipk_without_patching_sdk_makefile(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

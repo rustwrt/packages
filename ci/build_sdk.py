@@ -142,7 +142,6 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         archive = temporary / "sdk.tar"
         download(str(entry["sdk_url"]), archive, str(entry["sdk_sha256"]))
         sdk = extract_sdk(archive, temporary / "extract")
-        prepare_sdk_mode(sdk, entry)
 
         feeds = sdk / "feeds.conf.default"
         with feeds.open("a", encoding="utf-8") as handle:
@@ -159,6 +158,10 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         if "sponsorblocktv" in selected:
             live(["./scripts/feeds", "install", "-p", "packages", "rust"], sdk)
 
+        # scripts/feeds install refreshes .config with make defconfig.
+        # Set CONFIG_USE_APK only after all feed installations to prevent
+        # their Kconfig refresh from restoring SDK default (APK=y).
+        prepare_sdk_mode(sdk, entry)
         config = sdk / ".config"
         with config.open("a", encoding="utf-8") as handle:
             for package in entry["packages"]:
