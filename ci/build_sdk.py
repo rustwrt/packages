@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from common import load_json, safe_id, save_json, sha256_file
 from package_formats import abi_dependencies, inspect_apk, inspect_ipk
+from sdk_cache import cached_sdk_download, update_feeds
 
 
 def live(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -174,13 +176,13 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
     with tempfile.TemporaryDirectory(prefix="rustwrt-sdk-") as temporary_name:
         temporary = Path(temporary_name)
         archive = temporary / "sdk.tar"
-        download(str(entry["sdk_url"]), archive, str(entry["sdk_sha256"]))
+        cached_sdk_download(str(entry["sdk_url"]), archive, str(entry["sdk_sha256"]), download)
         sdk = extract_sdk(archive, temporary / "extract")
 
         feeds = sdk / "feeds.conf.default"
         with feeds.open("a", encoding="utf-8") as handle:
             handle.write(f"\nsrc-link rustwrt {root}\n")
-        live(["./scripts/feeds", "update", "-a"], sdk)
+        update_feeds(sdk, live)
         # -a installs thousands of unrelated recipes and can produce Kconfig
         # cycles (for example nginx modules). Install only selected RustWRT
         # packages and their recursive feed dependencies.
@@ -217,6 +219,12 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
                 })
                 continue
             command = ["make", f"package/feeds/rustwrt/{name}/compile", "-j4", "V=sc"]
+            # Share source archives among APK/IPK builds of this exact SDK
+            # inside one shard; SDK toolchain remains separate per entry.
+            source_cache = os.environ.get("RUSTWRT_SOURCE_CACHE_DIR")
+            if source_cache:
+                Path(source_cache).mkdir(parents=True, exist_ok=True)
+                command.append(f"DL_DIR={source_cache}")
             if name == "sponsorblocktv":
                 command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
             live(command, sdk)

@@ -52,19 +52,35 @@ def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[st
 
 
 def shard_entries(entries: list[dict[str, object]], requested: int) -> list[dict[str, object]]:
-    """Pack SDK entries into a small, balanced external Actions matrix."""
+    """Place APK and IPK entries for the *same* verified SDK on one runner.
+
+    An SDK is downloaded once per shard; packages from separate tracks still
+    use separate extracted SDK directories and independent build metadata.
+    """
     if not entries:
         return []
-    count = min(max(1, requested), len(entries))
+    groups: dict[str, list[dict[str, object]]] = {}
+    for entry in entries:
+        identity = (str(entry["sdk_sha256"]), str(entry["sdk_url"]))
+        groups.setdefault("|".join(identity), []).append(entry)
+    count = min(max(1, requested), len(groups))
     buckets = [{"entries": [], "weight": 0} for _ in range(count)]
-    ordered = sorted(entries, key=lambda item: (-len(item["packages"]), str(item["id"])))
-    for entry in ordered:
+    ordered_groups = sorted(
+        groups.values(),
+        key=lambda group: (
+            -sum(max(1, len(item["packages"])) for item in group),
+            str(group[0]["sdk_sha256"]),
+        ),
+    )
+    for group in ordered_groups:
         index = min(range(count), key=lambda value: (buckets[value]["weight"], value))
-        buckets[index]["entries"].append(entry)
-        buckets[index]["weight"] += max(1, len(entry["packages"]))
+        buckets[index]["entries"].extend(group)
+        buckets[index]["weight"] += sum(max(1, len(item["packages"])) for item in group)
     matrix = []
     for index, bucket in enumerate(buckets, start=1):
-        packed = sorted(bucket["entries"], key=lambda item: str(item["id"]))
+        packed = sorted(bucket["entries"], key=lambda item: (
+            str(item["sdk_sha256"]), str(item["track"]), str(item["id"])
+        ))
         matrix.append({
             "id": f"shard-{index:02d}-of-{count:02d}",
             "entry_count": len(packed),

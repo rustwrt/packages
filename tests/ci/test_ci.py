@@ -18,6 +18,7 @@ import discover_architectures  # noqa: E402
 import discover_packages  # noqa: E402
 import package_formats  # noqa: E402
 import resolve_build_matrix  # noqa: E402
+import sdk_cache  # noqa: E402
 
 
 class PackageDiscoveryTests(unittest.TestCase):
@@ -182,6 +183,66 @@ class KwrtBuildSequenceTests(unittest.TestCase):
             self.assertIn(("make", "defconfig"), events)
 
 
+class SharedSdkCacheTests(unittest.TestCase):
+    def test_cache_reuses_verified_sdk(self) -> None:
+        payload = b"verified SDK"
+        expected = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "archive.tar"
+            cache = root / "cache"
+            callback = mock.Mock(side_effect=lambda url, destination, digest: destination.write_bytes(payload))
+            with mock.patch.dict("os.environ", {"RUSTWRT_SDK_CACHE_DIR": str(cache)}):
+                sdk_cache.cached_sdk_download("https://example.test/sdk", archive, expected, callback)
+                archive.unlink()
+                sdk_cache.cached_sdk_download("https://example.test/sdk", archive, expected, callback)
+            self.assertEqual(callback.call_count, 1)
+            self.assertEqual(archive.read_bytes(), payload)
+
+    def test_corrupted_sdk_cache_is_redownloaded(self) -> None:
+        payload = b"verified SDK"
+        expected = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache = root / "cache"
+            cache.mkdir()
+            (cache / (expected + ".tar")).write_bytes(b"corrupt")
+            archive = root / "sdk.tar"
+            callback = mock.Mock(side_effect=lambda url, destination, digest: destination.write_bytes(payload))
+            with mock.patch.dict("os.environ", {"RUSTWRT_SDK_CACHE_DIR": str(cache)}):
+                sdk_cache.cached_sdk_download("https://example.test/sdk", archive, expected, callback)
+            callback.assert_called_once()
+            self.assertEqual(archive.read_bytes(), payload)
+            self.assertEqual((cache / (expected + ".tar")).read_bytes(), payload)
+
+    def test_feed_snapshot_is_reused_without_network_update_all(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache = root / "cache"
+            feed_conf = "src-git packages https://example.test/packages.git\nsrc-link rustwrt /repo\n"
+            calls = []
+            sdk_a = root / "sdk-a"
+            sdk_b = root / "sdk-b"
+            for sdk in (sdk_a, sdk_b):
+                sdk.mkdir()
+                (sdk / "feeds.conf.default").write_text(feed_conf, encoding="utf-8")
+
+            def run(command, cwd):
+                calls.append(tuple(command))
+                if command == ["./scripts/feeds", "update", "-a"]:
+                    (cwd / "feeds" / "packages").mkdir(parents=True)
+                    (cwd / "feeds" / "packages" / "ready").write_text("yes", encoding="utf-8")
+
+            with mock.patch.dict("os.environ", {"RUSTWRT_FEED_CACHE_DIR": str(cache)}):
+                sdk_cache.update_feeds(sdk_a, run)
+                sdk_cache.update_feeds(sdk_b, run)
+            self.assertEqual(calls, [
+                ("./scripts/feeds", "update", "-a"),
+                ("./scripts/feeds", "update", "rustwrt"),
+            ])
+            self.assertTrue((sdk_b / "feeds" / "packages" / "ready").exists())
+
+
 class KwrtKconfigTests(unittest.TestCase):
     def test_switches_sdk_default_without_changing_other_settings(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -285,6 +346,20 @@ class MatrixTests(unittest.TestCase):
         }}
         second = resolve_build_matrix.resolve(ROOT, self.packages, self.architectures, previous, {"packages": [], "files": []}, False)
         self.assertEqual(second["matrix"]["include"], [])
+
+    def test_same_sdk_apk_ipk_entries_share_shard(self) -> None:
+        entries = [
+            {"id": "apk-a", "track": "apk", "sdk_sha256": "1" * 64,
+             "sdk_url": "https://example.test/a", "packages": [{"name": "a"}]},
+            {"id": "ipk-a", "track": "ipk", "sdk_sha256": "1" * 64,
+             "sdk_url": "https://example.test/a", "packages": [{"name": "a"}]},
+            {"id": "apk-b", "track": "apk", "sdk_sha256": "2" * 64,
+             "sdk_url": "https://example.test/b", "packages": [{"name": "b"}]},
+        ]
+        matrix = resolve_build_matrix.shard_entries(entries, 3)
+        self.assertEqual(len(matrix), 2)
+        self.assertTrue(any({item["id"] for item in shard["entries"]} == {"apk-a", "ipk-a"} for shard in matrix))
+
 
     def test_sdk_entries_are_balanced_into_bounded_shards(self) -> None:
         sdks = []

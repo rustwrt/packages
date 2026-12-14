@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import tempfile
 from pathlib import Path
 
 from build_sdk import build
@@ -23,17 +25,27 @@ def main() -> None:
         raise ValueError("build shard is empty")
     args.output.mkdir(parents=True, exist_ok=True)
     summary = []
-    for index, entry in enumerate(entries, start=1):
-        entry_directory = args.output / f"{index:03d}-{safe_id(str(entry['id']))}"
-        print(f"::group::SDK entry {index}/{len(entries)}: {entry['id']}", flush=True)
-        result = build(entry, args.root.resolve(), entry_directory)
-        save_json(entry_directory / "result.json", result)
-        summary.append({
-            "id": entry["id"],
-            "built": len(result["built"]),
-            "unsupported": len(result["unsupported"]),
-        })
-        print("::endgroup::", flush=True)
+    # Share verified archives and feed snapshots between multiple SDK entries.
+    # In Actions, env-provided cache paths persist across runs; standalone
+    # builds use a temporary per-shard cache that is removed after the shard.
+    with tempfile.TemporaryDirectory(prefix="rustwrt-shard-cache-") as cache_name:
+        cache_dir = Path(cache_name)
+        cache_names = ("SDK", "FEED", "SOURCE")
+        for name in cache_names:
+            os.environ.setdefault(
+                f"RUSTWRT_{name}_CACHE_DIR", str(cache_dir / name.lower())
+            )
+        for index, entry in enumerate(entries, start=1):
+            entry_directory = args.output / f"{index:03d}-{safe_id(str(entry['id']))}"
+            print(f"::group::SDK entry {index}/{len(entries)}: {entry['id']}", flush=True)
+            result = build(entry, args.root.resolve(), entry_directory)
+            save_json(entry_directory / "result.json", result)
+            summary.append({
+                "id": entry["id"],
+                "built": len(result["built"]),
+                "unsupported": len(result["unsupported"]),
+            })
+            print("::endgroup::", flush=True)
     save_json(args.output / "shard-result.json", {
         "schema": 1,
         "id": shard.get("id"),
