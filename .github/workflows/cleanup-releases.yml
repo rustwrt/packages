@@ -1,0 +1,45 @@
+name: Cleanup RustWRT stable assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete assets instead of producing a dry-run report
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: rustwrt-stable-release
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.repository == 'rustwrt/packages'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Download current verified state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/state"
+          gh release download stable --repo "$GITHUB_REPOSITORY" --pattern build-state.json --dir "$RUNNER_TEMP/state"
+      - name: Apply configured cleanup policy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_APPLY: ${{ inputs.apply || false }}
+          SCHEDULED_APPLY: ${{ vars.RELEASE_CLEANUP_ENABLED == 'true' }}
+        run: |
+          keep=$(python -c 'import json; print(json.load(open("ci/targets.json"))["rollback_builds"])')
+          apply=()
+          if [ "$MANUAL_APPLY" = true ] || [ "$SCHEDULED_APPLY" = true ]; then apply=(--enabled); fi
+          python ci/cleanup.py --state "$RUNNER_TEMP/state/build-state.json" --keep-rollbacks "$keep" "${apply[@]}"

@@ -8,7 +8,7 @@ Packages for OpenWrt 24.x and newer.
 
 ## Projects
 
-- [WARP](development/warp/README.md) — Cloudflare WARP integration.
-- [SponsorBlockTV](development/sponsorblocktv/README.md) — YouTube TV segment skipping.
+- [WARP](net/warp/) — Cloudflare WARP integration.
+- [SponsorBlockTV](utils/sponsorblocktv/) — YouTube TV segment skipping.
 
-See the [build guides](https://rustwrt.pages.dev/docs/) and project documentation for source builds.
+See the [build guides](https://rustwrt.pages.dev/docs/), project sources and [automated release documentation](docs/CI-CD.md).

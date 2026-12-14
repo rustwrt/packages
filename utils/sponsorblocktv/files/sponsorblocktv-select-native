@@ -1,0 +1,36 @@
+#!/bin/sh
+# Select the first package-owned private HTTP module that the installed ucode
+# runtime can load. ABI directory names are release metadata, not trust input.
+set -eu
+
+base=/usr/lib/sponsorblocktv
+link=$base/sponsorblocktv_uclient.so
+tmp=$base/.sponsorblocktv_uclient.so.$$
+
+cleanup() {
+	rm -f "$tmp"
+}
+trap cleanup EXIT HUP INT TERM
+
+probe() {
+	/usr/bin/ucode -e 'REQUIRE_SEARCH_PATH = ["/usr/lib/sponsorblocktv/*.so"]; let m = require("sponsorblocktv_uclient"); if (!m || !m.new) exit(1);' >/dev/null 2>&1
+}
+
+if [ -L "$link" ] && probe; then
+	exit 0
+fi
+
+rm -f "$link"
+for module in "$base"/abi/*/sponsorblocktv_uclient.so; do
+	[ -f "$module" ] || continue
+	relative=${module#"$base"/}
+	ln -s "$relative" "$tmp"
+	mv -f "$tmp" "$link"
+	if probe; then
+		exit 0
+	fi
+	rm -f "$link"
+done
+
+echo 'No compatible SponsorBlockTV native module is installed' >&2
+exit 1

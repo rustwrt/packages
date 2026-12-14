@@ -13,7 +13,7 @@ with a ucode supervisor and worker. **Python is no longer a router runtime
 dependency.** Python remains a host development/build-test tool.
 
 The core package is now CPU-specific. LuCI and its private Vietnamese catalog
-remain architecture-all. Release 0.2.0-r1 of the UI requires at least 0.2.0-r1 of the core.
+remain architecture-all. Release 0.2.0-r2 of the UI requires at least 0.2.0-r2 of the core.
 The target package manager resolves `+libopenssl` to the applicable OpenSSL ABI
 package; the 24.10 local assemblers use `libopenssl3` and `libgcc1`
 explicitly, matching the SDK-generated control file. The private HTTP module
@@ -44,8 +44,10 @@ GET needed by the watch-page worker; the shared system uclient keeps its own API
 
 OpenWrt 24.10's uclient may stall on a single header longer than its read
 buffer. `native/` contains a minimal ISC-licensed source snapshot and bounded
-header parsing fixes, compiled as
-`/usr/lib/sponsorblocktv/sponsorblocktv_uclient.so`. It accepts at most 64 KiB
+header parsing fixes, compiled below
+`/usr/lib/sponsorblocktv/abi/<abi>/sponsorblocktv_uclient.so`. A runtime probe
+selects the compatible module and exposes it at the legacy private module path.
+It accepts at most 64 KiB
 of response headers and caps each native read at 4096 bytes. Its embedded
 uclient symbols are private. It neither links nor replaces global libuclient;
 other ucode HTTP helpers continue to use the system uclient.
@@ -120,49 +122,26 @@ These direct targets assume their real build dependencies have been prepared;
 normal release builds should use the outer package target shown above so that
 OpenWrt manages its complete dependency graph.
 
-The MT7621 trial uses the official 24.10.5 ramips/mt7621 SDK and its
-`mipsel_24kc` musl toolchain. Its Rust build uses the official matching nightly
-compiler and rust-src from 2026-01-16, with
-`CARGO_PKG_ARGS='--locked -Zbuild-std=std,panic_abort,panic_unwind'` supplied
-to the same recipe. This supplies the target standard library from source
-rather than assuming a prebuilt MIPS Rust standard library. Native C code uses
-the SDK's MIPS32r2/soft-float ABI. QEMU user-mode checks validate those binaries
-in a sandbox; they do not replace tests on an MT7621 router or attached TV.
+Release `0.2.0-r2` is built only by GitHub Actions with the exact SDK selected
+for each discovered package architecture. OpenWrt and ImmortalWrt 24.10 produce
+IPKs; their 25.12 tracks produce APKs. LuCI and translation packages remain
+`all`/`noarch` while the core is architecture-specific.
 
-The package version is `0.2.0-r1`. The package
-release suffix is intentionally empty, and all three package recipes use the
-same version and matching dependency floors. The MT7621 delivery consists of
-`sponsorblocktv_0.2.0-r1_mipsel_24kc.ipk`,
-`luci-app-sponsorblocktv_0.2.0-r1_all.ipk`, and
-`luci-i18n-sponsorblocktv-vi_0.2.0-r1_all.ipk`.
+The private HTTP module is installed under an SDK-specific directory in
+`/usr/lib/sponsorblocktv/abi/`. The release verifier may combine several IPK
+modules only when every other payload byte is identical and dependency changes
+are limited to compatible libubox/libucode alternatives. The runtime selector
+loads each candidate with the installed ucode runtime and links only a module
+that passes the probe. Any other ABI or payload difference keeps packages split.
 
-## Local package assembly
-
-The local Python packaging helpers are development tools, not cross-compilers.
-They require an explicitly supplied bridge, private HTTP module and architecture:
-
-```sh
-python3 scripts/build-local-ipk.py /path/to/output \
-  --bridge /path/to/target/sponsorblocktv-cast-bridge \
-  --watch-module /path/to/target/sponsorblocktv_uclient.so --arch x86_64
-
-python3 scripts/build-24-feed.py "$SDK" "$OUTPUT" \
-  --bridge /path/to/target/sponsorblocktv-cast-bridge \
-  --watch-module /path/to/target/sponsorblocktv_uclient.so --arch x86_64 --no-deploy
-```
-
-Both verify ELF machine/class/endianness, the bridge's dynamic musl interpreter,
-and the shared module's musl/libubox/libucode dependencies. They reject
-architecture-all, a glibc host build and a missing native input. This is an
-input sanity check, not proof of target ABI/runtime compatibility; use the SDK
-recipe for production and verify the result on the target. `--ui-only` remains
-available without either native input. These two assemblers target OpenWrt
-24.10's ABI package names; other releases should use their matching SDK recipe.
+See [`docs/CI-CD.md`](../../docs/CI-CD.md) for SDK discovery, incremental fingerprints, feed signing,
+stable publication and rollback policy. Production packages are never assembled
+on a maintainer workstation.
 
 ## Validation scope
 
 Host Rust tests use local TLS receivers and fixtures; they do not prove YouTube
-firmware compatibility. The sandbox can compile mDNS but cannot enumerate
-network interfaces for a real multicast scan. Runtime tests on a LAN and TV,
-and SDK validation for each intended CPU/ABI, remain required before publishing.
-This change does not install anything on a router or update the published feed.
+firmware compatibility. CI verifies package metadata, payload paths, architecture,
+checksums, dependency closure, signatures and repository fetch behavior. Runtime
+tests on a LAN and TV remain a separate acceptance step for behavior that cannot
+be exercised on a GitHub runner.

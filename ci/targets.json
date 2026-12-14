@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "discovery_base_url": "https://downloads.openwrt.org/releases",
+  "tracks": [
+    {
+      "id": "openwrt-24.10-opkg",
+      "vendor": "openwrt",
+      "series": "24.10",
+      "manager": "opkg",
+      "format": "ipk",
+      "release": "latest",
+      "enabled": true
+    },
+    {
+      "id": "openwrt-25.12-apk",
+      "vendor": "openwrt",
+      "series": "25.12",
+      "manager": "apk",
+      "format": "apk",
+      "release": "latest",
+      "enabled": true
+    },
+    {
+      "id": "immortalwrt-24.10-opkg",
+      "vendor": "immortalwrt",
+      "discovery_base_url": "https://downloads.immortalwrt.org/releases",
+      "series": "24.10",
+      "manager": "opkg",
+      "format": "ipk",
+      "release": "latest",
+      "enabled": true
+    },
+    {
+      "id": "immortalwrt-25.12-apk",
+      "vendor": "immortalwrt",
+      "discovery_base_url": "https://downloads.immortalwrt.org/releases",
+      "series": "25.12",
+      "manager": "apk",
+      "format": "apk",
+      "release": "latest",
+      "enabled": true
+    }
+  ],
+  "custom_sdks": [],
+  "custom_sdk_policy": "Add a KWRT or another firmware SDK only after its exact URL, SHA256, package manager, architecture and ABI have been verified.",
+  "rollback_builds": 3,
+  "cleanup_enabled": true,
+  "max_parallel_builds": 8
+}

@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 
 PKG_LICENSE:=GPL-3.0-or-later
@@ -26,6 +26,7 @@ PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 PKG_BUILD_DEPENDS:=rust/host ustream-ssl
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_FLAGS:=no-mips16
+SPONSORBLOCKTV_NATIVE_ABI?=native
 
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk
@@ -96,7 +97,9 @@ endef
 define Package/sponsorblocktv/install
 	$(INSTALL_DIR) $(1)/usr/lib/sponsorblocktv
 	$(CP) ./files/ucode/lib/. $(1)/usr/lib/sponsorblocktv/
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/native/sponsorblocktv_uclient.so $(1)/usr/lib/sponsorblocktv/
+	$(INSTALL_DIR) $(1)/usr/lib/sponsorblocktv/abi/$(SPONSORBLOCKTV_NATIVE_ABI)
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/native/sponsorblocktv_uclient.so \
+		$(1)/usr/lib/sponsorblocktv/abi/$(SPONSORBLOCKTV_NATIVE_ABI)/
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/sponsorblocktv.config $(1)/etc/config/sponsorblocktv
@@ -112,6 +115,7 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-policy $(1)/usr/sbin/sponsorblocktv-policy
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-pair $(1)/usr/sbin/sponsorblocktv-pair
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-discover $(1)/usr/sbin/sponsorblocktv-discover
+	$(INSTALL_BIN) ./files/sponsorblocktv-select-native $(1)/usr/sbin/sponsorblocktv-select-native
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/bin/sponsorblocktv-cast-bridge $(1)/usr/sbin/sponsorblocktv-cast-bridge
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-watch-page $(1)/usr/sbin/sponsorblocktv-watch-page
 
@@ -136,6 +140,7 @@ chmod 600 /etc/config/sponsorblocktv 2>/dev/null || :
 /usr/sbin/sponsorblocktv-merge-config || logger -t sponsorblocktv 'Configuration merge skipped; existing configuration retained'
 /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
 if [ -f /var/run/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
+    /usr/sbin/sponsorblocktv-select-native || logger -t sponsorblocktv 'No compatible private HTTP module was selected'
     /etc/init.d/sponsorblocktv start || logger -t sponsorblocktv 'Start after installation failed'
 fi
 rm -f /var/run/sponsorblocktv-was-running
@@ -151,6 +156,7 @@ if [ "$$1" = upgrade ] && /etc/init.d/sponsorblocktv running; then
 fi
 /etc/init.d/sponsorblocktv stop >/dev/null 2>&1 || :
 /etc/init.d/sponsorblocktv disable >/dev/null 2>&1 || :
+rm -f /usr/lib/sponsorblocktv/sponsorblocktv_uclient.so
 exit 0
 endef
 

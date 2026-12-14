@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Build one resolved SDK matrix entry entirely on a GitHub runner."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+from pathlib import Path
+
+from common import load_json, safe_id, save_json, sha256_file
+from package_formats import abi_dependencies, inspect_apk, inspect_ipk
+
+
+def live(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
+    print("+", " ".join(command), flush=True)
+    subprocess.run(command, cwd=cwd, env=env, check=True)
+
+
+def download(url: str, destination: Path, expected: str) -> None:
+    digest = hashlib.sha256()
+    request = urllib.request.Request(url, headers={"User-Agent": "rustwrt-packages-ci/1"})
+    with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as handle:
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            handle.write(chunk)
+    if digest.hexdigest() != expected:
+        destination.unlink(missing_ok=True)
+        raise RuntimeError("SDK SHA256 mismatch")
+
+
+def extract_sdk(archive: Path, destination: Path) -> Path:
+    destination.mkdir(parents=True, exist_ok=True)
+    live(["tar", "--no-same-owner", "-xf", str(archive), "-C", str(destination)], destination)
+    candidates = [path for path in destination.iterdir() if path.is_dir()]
+    if len(candidates) != 1:
+        raise RuntimeError(f"expected one SDK directory, found {len(candidates)}")
+    return candidates[0]
+
+
+def package_symbol(name: str) -> str:
+    return "CONFIG_PACKAGE_" + name
+
+
+def collect_package(sdk: Path, name: str, extension: str) -> Path | None:
+    candidates = []
+    for path in sdk.glob(f"bin/**/*.{extension}"):
+        filename = path.name
+        if filename.startswith(name + "_") or filename.startswith(name + "-"):
+            candidates.append(path)
+    if not candidates:
+        return None
+    return sorted(candidates, key=lambda path: (path.stat().st_mtime_ns, path.name))[-1]
+
+
+def apk_tool(sdk: Path) -> Path | None:
+    candidates = list(sdk.glob("staging_dir/host*/bin/apk"))
+    return candidates[0] if candidates else None
+
+
+def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
+    output.mkdir(parents=True, exist_ok=True)
+    packages_output = output / "packages"
+    packages_output.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="rustwrt-sdk-") as temporary_name:
+        temporary = Path(temporary_name)
+        archive = temporary / "sdk.tar"
+        download(str(entry["sdk_url"]), archive, str(entry["sdk_sha256"]))
+        sdk = extract_sdk(archive, temporary / "extract")
+
+        feeds = sdk / "feeds.conf.default"
+        with feeds.open("a", encoding="utf-8") as handle:
+            handle.write(f"\nsrc-link rustwrt {root}\n")
+        live(["./scripts/feeds", "update", "-a"], sdk)
+        # Install every updated feed so host/target build dependencies (notably
+        # feeds/packages/lang/rust) are present before selecting RustWRT recipes.
+        live(["./scripts/feeds", "install", "-a"], sdk)
+
+        config = sdk / ".config"
+        with config.open("a", encoding="utf-8") as handle:
+            for package in entry["packages"]:
+                handle.write(f"{package_symbol(str(package['name']))}=m\n")
+        live(["make", "defconfig"], sdk)
+        config_text = config.read_text(encoding="utf-8", errors="replace")
+        actual_format = "apk" if "CONFIG_USE_APK=y" in config_text else "ipk"
+        if actual_format != entry["format"]:
+            raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
+
+        supported = []
+        unsupported = []
+        for package in entry["packages"]:
+            name = str(package["name"])
+            if f"{package_symbol(name)}=m" not in config_text and f"{package_symbol(name)}=y" not in config_text:
+                unsupported.append({
+                    **package,
+                    "reason": "package-selection-rejected-by-sdk",
+                    "evidence": f"{package_symbol(name)} was removed by make defconfig",
+                })
+                continue
+            command = ["make", f"package/feeds/rustwrt/{name}/compile", "-j2", "V=sc"]
+            if name == "sponsorblocktv":
+                command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
+            live(command, sdk)
+            supported.append(package)
+
+        built = []
+        tool = apk_tool(sdk)
+        for package in supported:
+            name = str(package["name"])
+            source = collect_package(sdk, name, str(entry["format"]))
+            if not source:
+                raise RuntimeError(f"SDK produced no {entry['format']} for {name}")
+            published_architecture = str(package["published_architecture"])
+            prefix_parts = [
+                safe_id(str(entry["track"])),
+                safe_id(str(entry["firmware"])),
+                safe_id(published_architecture),
+            ]
+            if entry["format"] == "ipk":
+                # OPKG records an arbitrary Filename, so retain SDK/fingerprint
+                # identity for ABI-split packages with otherwise equal names.
+                prefix_parts.extend((
+                    safe_id(str(entry["sdk_id"])),
+                    str(package["fingerprint"])[:12],
+                ))
+            prefix = "--".join(prefix_parts)
+            asset_name = prefix + "--" + source.name
+            destination = packages_output / asset_name
+            shutil.copy2(source, destination)
+            inspection = inspect_ipk(destination) if entry["format"] == "ipk" else inspect_apk(destination, tool)
+            fields = inspection.get("fields", {})
+            dependencies = abi_dependencies(fields) if entry["format"] == "ipk" else []
+            built.append({
+                **package,
+                "asset": asset_name,
+                "original_filename": source.name,
+                "size": destination.stat().st_size,
+                "sha256": sha256_file(destination),
+                "control": fields,
+                "payload_files": inspection.get("files", []),
+                "abi_dependencies": dependencies,
+                "abi_key": safe_id("-".join(dependencies) or str(entry["sdk_id"])),
+            })
+
+        return {
+            "schema": 1,
+            "entry": {key: value for key, value in entry.items() if key != "packages"},
+            "built": built,
+            "unsupported": unsupported,
+        }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--entry", type=Path, required=True)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    result = build(load_json(args.entry), args.root.resolve(), args.output.resolve())
+    save_json(args.output / "result.json", result)
+    print(f"Built {len(result['built'])} packages; unsupported {len(result['unsupported'])}")
+
+
+if __name__ == "__main__":
+    main()

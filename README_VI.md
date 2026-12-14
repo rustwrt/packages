@@ -8,7 +8,7 @@ Gói phần mềm cho OpenWrt từ 24.x trở lên.
 
 ## Dự án
 
-- [WARP](development/warp/README_VI.md) — Tích hợp Cloudflare WARP.
-- [SponsorBlockTV](development/sponsorblocktv/README_VI.md) — Bỏ qua các đoạn video YouTube TV.
+- [WARP](net/warp/) — Tích hợp Cloudflare WARP.
+- [SponsorBlockTV](utils/sponsorblocktv/) — Bỏ qua các đoạn video YouTube TV.
 
-Xem [tài liệu build](https://rustwrt.pages.dev/vi/docs/) và hướng dẫn từng dự án để build từ mã nguồn.
+Xem [tài liệu build](https://rustwrt.pages.dev/vi/docs/), mã nguồn từng dự án và [tài liệu phát hành tự động](docs/CI-CD.md).

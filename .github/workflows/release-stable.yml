@@ -1,0 +1,128 @@
+name: Publish RustWRT stable
+
+on:
+  workflow_call:
+    inputs:
+      plan_artifact:
+        type: string
+        required: true
+      verified_artifact:
+        type: string
+        required: true
+      cleanup_enabled:
+        type: boolean
+        default: true
+    secrets:
+      OPKG_SIGNING_KEY:
+        required: true
+      OPKG_SIGNING_PUBLIC_KEY:
+        required: true
+      APK_SIGNING_KEY:
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: rustwrt-stable-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.plan_artifact }}
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.verified_artifact }}
+          path: ${{ runner.temp }}/verified
+      - name: Snapshot previous stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_DATE_EPOCH: '0'
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous-assets" "$RUNNER_TEMP/source-assets"
+          gh release download stable --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/previous-assets" || true
+          if find "$RUNNER_TEMP/previous-assets" -type f -print -quit | grep -q .; then
+            tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+              -czf "$RUNNER_TEMP/stable-rollback-$GITHUB_RUN_ID.tar.gz" \
+              -C "$RUNNER_TEMP/previous-assets" .
+          fi
+          cp -a "$RUNNER_TEMP/previous-assets/." "$RUNNER_TEMP/source-assets/" 2>/dev/null || true
+          cp -a "$RUNNER_TEMP/verified/assets/." "$RUNNER_TEMP/source-assets/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stable-rollback-${{ github.run_id }}
+          path: ${{ runner.temp }}/stable-rollback-${{ github.run_id }}.tar.gz
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Prepare signing keys and feed tools
+        env:
+          OPKG_SIGNING_KEY: ${{ secrets.OPKG_SIGNING_KEY }}
+          OPKG_SIGNING_PUBLIC_KEY: ${{ secrets.OPKG_SIGNING_PUBLIC_KEY }}
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: |
+          test -n "$OPKG_SIGNING_KEY"
+          test -n "$OPKG_SIGNING_PUBLIC_KEY"
+          test -n "$APK_SIGNING_KEY"
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$OPKG_SIGNING_KEY" > "$RUNNER_TEMP/keys/opkg.sec"
+          printf '%s' "$OPKG_SIGNING_PUBLIC_KEY" > "$RUNNER_TEMP/keys/opkg.pub"
+          printf '%s' "$APK_SIGNING_KEY" > "$RUNNER_TEMP/keys/apk.pem"
+          chmod 600 "$RUNNER_TEMP/keys/opkg.sec" "$RUNNER_TEMP/keys/apk.pem"
+          chmod 644 "$RUNNER_TEMP/keys/opkg.pub"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zstd
+      - name: Extract APK and usign feed tools from exact SDKs
+        id: apk
+        run: |
+          python ci/prepare_apk_tool.py \
+            --architectures "$RUNNER_TEMP/verified/architectures.json" \
+            --output "$RUNNER_TEMP/apk-sdk" \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Generate and sign feeds
+        env:
+          SOURCE_DATE_EPOCH: '0'
+        run: |
+          python ci/generate_feed.py \
+            --publication "$RUNNER_TEMP/verified/publication.json" \
+            --source-assets "$RUNNER_TEMP/source-assets" \
+            --output "$RUNNER_TEMP/release" \
+            --build-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --usign-key "$RUNNER_TEMP/keys/opkg.sec" \
+            --usign-public-key "$RUNNER_TEMP/keys/opkg.pub" \
+            --apk-key "$RUNNER_TEMP/keys/apk.pem" \
+            --apk-tools "${{ steps.apk.outputs.apk_tools }}" \
+            --usign-tool "${{ steps.apk.outputs.usign_tool }}"
+      - name: Publish packages first and stable metadata last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python ci/publish_release.py --assets "$RUNNER_TEMP/release/assets"
+      - name: Cleanup only after verified publication
+        if: inputs.cleanup_enabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          keep=$(python -c 'import json; print(json.load(open("ci/targets.json"))["rollback_builds"])')
+          python ci/cleanup.py --state "$RUNNER_TEMP/release/assets/build-state.json" --keep-rollbacks "$keep" --enabled
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: stable-publication-evidence-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/release/package-feed.json
+            ${{ runner.temp }}/release/build-state.json
+            ${{ runner.temp }}/release/assets/SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 30

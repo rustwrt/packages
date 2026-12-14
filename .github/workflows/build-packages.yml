@@ -1,0 +1,163 @@
+name: Build RustWRT packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'ci/**'
+      - 'luci/**'
+      - 'net/**'
+      - 'utils/**'
+      - 'repository/config/**'
+      - 'provenance.json'
+  workflow_dispatch:
+    inputs:
+      full_rebuild:
+        description: Rebuild every package target even when its fingerprint is unchanged
+        type: boolean
+        default: false
+      publish_stable:
+        description: Publish the verified result to the rolling stable release
+        type: boolean
+        default: true
+      cleanup:
+        description: Remove unreferenced managed assets after a successful publish
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: rustwrt-package-build
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require publication keys before consuming build capacity
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUBLISH_STABLE: ${{ inputs.publish_stable || false }}
+          OPKG_SIGNING_KEY: ${{ secrets.OPKG_SIGNING_KEY }}
+          OPKG_SIGNING_PUBLIC_KEY: ${{ secrets.OPKG_SIGNING_PUBLIC_KEY }}
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: |
+          if [ "$EVENT_NAME" = push ] || [ "$PUBLISH_STABLE" = true ]; then
+            test -n "$OPKG_SIGNING_KEY" || { echo 'OPKG_SIGNING_KEY is not configured' >&2; exit 1; }
+            test -n "$OPKG_SIGNING_PUBLIC_KEY" || { echo 'OPKG_SIGNING_PUBLIC_KEY is not configured' >&2; exit 1; }
+            test -n "$APK_SIGNING_KEY" || { echo 'APK_SIGNING_KEY is not configured' >&2; exit 1; }
+          fi
+
+  plan:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+      has_builds: ${{ steps.resolve.outputs.has_builds }}
+      plan_artifact: build-plan-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Download previous verified state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous"
+          gh release download stable --repo "$GITHUB_REPOSITORY" --pattern build-state.json --dir "$RUNNER_TEMP/previous" || true
+      - name: Discover packages, SDKs and affected dependency closure
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          FULL_REBUILD: ${{ inputs.full_rebuild || false }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/plan"
+          python ci/discover_packages.py --output "$RUNNER_TEMP/plan/packages.json"
+          python ci/discover_architectures.py --output "$RUNNER_TEMP/plan/architectures.json"
+          base="$BEFORE_SHA"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            base=$(git rev-parse HEAD^ 2>/dev/null || git hash-object -t tree /dev/null)
+          fi
+          full=()
+          if [ "$FULL_REBUILD" = true ]; then full=(--full); fi
+          python ci/detect_changes.py --packages "$RUNNER_TEMP/plan/packages.json" --base "$base" --head HEAD "${full[@]}" --output "$RUNNER_TEMP/plan/changes.json"
+      - name: Resolve incremental matrix
+        id: resolve
+        env:
+          FULL_REBUILD: ${{ inputs.full_rebuild || false }}
+        run: |
+          previous=()
+          if [ -s "$RUNNER_TEMP/previous/build-state.json" ]; then previous=(--previous "$RUNNER_TEMP/previous/build-state.json"); fi
+          full=()
+          if [ "$FULL_REBUILD" = true ]; then full=(--full); fi
+          python ci/resolve_build_matrix.py \
+            --packages "$RUNNER_TEMP/plan/packages.json" \
+            --architectures "$RUNNER_TEMP/plan/architectures.json" \
+            --changes "$RUNNER_TEMP/plan/changes.json" \
+            "${previous[@]}" "${full[@]}" \
+            --output "$RUNNER_TEMP/plan/plan.json" \
+            --github-output "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: build-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/plan/
+          if-no-files-found: error
+          retention-days: 14
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.has_builds == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Prepare exact matrix entry
+        env:
+          ENTRY_JSON: ${{ toJSON(matrix) }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/build"
+          python -c 'import os, pathlib; pathlib.Path(os.environ["RUNNER_TEMP"], "build", "entry.json").write_text(os.environ["ENTRY_JSON"] + "\n", encoding="utf-8")'
+      - name: Build with matching SDK
+        run: python ci/build_sdk.py --entry "$RUNNER_TEMP/build/entry.json" --output "$RUNNER_TEMP/build/output"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: package-${{ matrix.id }}
+          path: ${{ runner.temp }}/build/output/
+          if-no-files-found: error
+          retention-days: 14
+
+  verify:
+    needs: [plan, build]
+    if: needs.plan.outputs.has_builds == 'true' && needs.build.result == 'success'
+    uses: ./.github/workflows/verify-packages.yml
+    with:
+      plan_artifact: ${{ needs.plan.outputs.plan_artifact }}
+      package_pattern: package-*
+
+  release:
+    needs: [plan, verify]
+    if: needs.verify.result == 'success' && (github.event_name == 'push' || inputs.publish_stable == true)
+    uses: ./.github/workflows/release-stable.yml
+    with:
+      plan_artifact: ${{ needs.plan.outputs.plan_artifact }}
+      verified_artifact: ${{ needs.verify.outputs.verified_artifact }}
+      cleanup_enabled: ${{ github.event_name == 'push' || inputs.cleanup == true }}
+    secrets: inherit
