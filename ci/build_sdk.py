@@ -22,18 +22,62 @@ def live(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> No
 
 
 def download(url: str, destination: Path, expected: str) -> None:
-    digest = hashlib.sha256()
-    request = urllib.request.Request(url, headers={"User-Agent": "rustwrt-packages-ci/1"})
-    with urllib.request.urlopen(request, timeout=60) as response, destination.open("wb") as handle:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            digest.update(chunk)
-            handle.write(chunk)
-    if digest.hexdigest() != expected:
+    """Fetch a verified SDK, retrying via the official archive on corruption.
+
+    A checksum mismatch is a hard failure.  Never accept a different hash,
+    even when the source is an official mirror.
+    """
+    attempts = [url, url]
+    if url.startswith("https://downloads.openwrt.org/releases/"):
+        archive = url.replace(
+            "https://downloads.openwrt.org/", "https://archive.openwrt.org/", 1
+        )
+        attempts = [url, archive, url]
+
+    failures = []
+    for number, source in enumerate(attempts, start=1):
+        sha256 = hashlib.sha256()
+        received = 0
         destination.unlink(missing_ok=True)
-        raise RuntimeError("SDK SHA256 mismatch")
+        try:
+            request = urllib.request.Request(
+                source,
+                headers={
+                    "User-Agent": "rustwrt-packages-ci/1",
+                    "Accept-Encoding": "identity",
+                },
+            )
+            with urllib.request.urlopen(request, timeout=90) as response, destination.open("wb") as handle:
+                status = getattr(response, "status", 200)
+                if status != 200:
+                    raise RuntimeError(f"unexpected HTTP status {status}")
+                length = response.headers.get("Content-Length")
+                media_type = response.headers.get("Content-Type", "unknown")
+                while chunk := response.read(1024 * 1024):
+                    received += len(chunk)
+                    sha256.update(chunk)
+                    handle.write(chunk)
+
+            if length is not None and received != int(length):
+                raise RuntimeError(f"incomplete SDK download: {received} of {length} bytes")
+            actual = sha256.hexdigest()
+            if actual != expected:
+                raise RuntimeError(
+                    f"SDK SHA256 mismatch: expected {expected}, received {actual}; "
+                    f"bytes={received}, content-type={media_type}"
+                )
+            print(f"Verified SDK SHA256 ({received} bytes) from {source}", flush=True)
+            return
+        except Exception as error:
+            destination.unlink(missing_ok=True)
+            failures.append(f"{source}: {type(error).__name__}: {error}")
+            if number < len(attempts):
+                print(
+                    f"::warning::SDK download attempt {number}/{len(attempts)} failed: "
+                    f"{type(error).__name__}: {error}; retrying from another source",
+                    flush=True,
+                )
+    raise RuntimeError("SDK download failed verification after retries: " + " | ".join(failures))
 
 
 def extract_sdk(archive: Path, destination: Path) -> Path:

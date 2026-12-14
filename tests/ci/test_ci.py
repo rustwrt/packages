@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import hashlib
 import json
 import sys
 import tempfile
@@ -67,6 +69,52 @@ class ArchitectureTests(unittest.TestCase):
         self.assertEqual(result["tracks"][1]["release"], "25.12.6")
         self.assertEqual(result["tracks"][1]["manager"], "opkg")
         self.assertIsNot(result["tracks"][0]["sdks"], result["tracks"][1]["sdks"])
+
+
+class SdkDownloadTests(unittest.TestCase):
+    class Response(io.BytesIO):
+        def __init__(self, payload: bytes):
+            super().__init__(payload)
+            self.status = 200
+            self.headers = {"Content-Length": str(len(payload)), "Content-Type": "application/octet-stream"}
+
+    def test_valid_download_passes_without_retry(self) -> None:
+        payload = b"sdk-test-payload"
+        expected = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "sdk.tar"
+            with mock.patch.object(build_sdk.urllib.request, "urlopen", return_value=self.Response(payload)) as fetch:
+                build_sdk.download("https://downloads.openwrt.org/releases/test/sdk.tar", destination, expected)
+            self.assertEqual(destination.read_bytes(), payload)
+            fetch.assert_called_once()
+
+    def test_mismatch_uses_archive_and_keeps_verified_bytes(self) -> None:
+        good = b"verified-sdk"
+        expected = hashlib.sha256(good).hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "sdk.tar"
+            with mock.patch.object(build_sdk.urllib.request, "urlopen", side_effect=[
+                self.Response(b"bad-data"), self.Response(good),
+            ]) as fetch:
+                build_sdk.download("https://downloads.openwrt.org/releases/test/sdk.tar", destination, expected)
+            self.assertEqual(destination.read_bytes(), good)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(
+                fetch.call_args_list[1].args[0].full_url,
+                "https://archive.openwrt.org/releases/test/sdk.tar",
+            )
+
+    def test_all_mismatches_fail_and_delete_archive(self) -> None:
+        expected = hashlib.sha256(b"verified-sdk").hexdigest()
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "sdk.tar"
+            with mock.patch.object(build_sdk.urllib.request, "urlopen", side_effect=[
+                self.Response(b"bad-1"), self.Response(b"bad-2"), self.Response(b"bad-3"),
+            ]) as fetch:
+                with self.assertRaisesRegex(RuntimeError, "failed verification after retries"):
+                    build_sdk.download("https://downloads.openwrt.org/releases/test/sdk.tar", destination, expected)
+            self.assertEqual(fetch.call_count, 3)
+            self.assertFalse(destination.exists())
 
 
 class KwrtSdkModeTests(unittest.TestCase):
