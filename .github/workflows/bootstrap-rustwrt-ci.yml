@@ -25,6 +25,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: main
+          token: ${{ secrets.BOOTSTRAP_TOKEN }}
 
       - name: Verify repository state
         shell: bash
