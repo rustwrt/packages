@@ -84,38 +84,28 @@ def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[st
     return sha256_bytes(canonical_json({"source": source, "pipeline": pipeline, "extra": extra}))
 
 
-def shard_entries(entries: list[dict[str, object]], requested: int) -> list[dict[str, object]]:
-    """Place APK and IPK entries for the *same* verified SDK on one runner.
+def shard_entries(entries: list[dict[str, object]], requested: int | None = None) -> list[dict[str, object]]:
+    """Automatically create as many shards as needed, max two SDK entries each.
 
-    An SDK is downloaded once per shard; packages from separate tracks still
-    use separate extracted SDK directories and independent build metadata.
+    Pair APK and IPK only when the underlying archive URL and digest match.
+    This is a packaging limit, not a concurrency or runner quota.
     """
-    if not entries:
-        return []
-    groups: dict[str, list[dict[str, object]]] = {}
+    from collections import defaultdict
+    grouped: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     for entry in entries:
-        identity = (str(entry["sdk_sha256"]), str(entry["sdk_url"]))
-        groups.setdefault("|".join(identity), []).append(entry)
-    count = min(max(1, requested), len(groups))
-    buckets = [{"entries": [], "weight": 0} for _ in range(count)]
-    ordered_groups = sorted(
-        groups.values(),
-        key=lambda group: (
-            -sum(max(1, len(item["packages"])) for item in group),
-            str(group[0]["sdk_sha256"]),
-        ),
-    )
-    for group in ordered_groups:
-        index = min(range(count), key=lambda value: (buckets[value]["weight"], value))
-        buckets[index]["entries"].extend(group)
-        buckets[index]["weight"] += sum(max(1, len(item["packages"])) for item in group)
+        grouped[(str(entry["sdk_sha256"]), str(entry["sdk_url"]))].append(entry)
+    pairs: list[list[dict[str, object]]] = []
+    for key in sorted(grouped):
+        sdk_entries = sorted(grouped[key], key=lambda item: str(item["id"]))
+        for offset in range(0, len(sdk_entries), 2):
+            pairs.append(sdk_entries[offset:offset+2])
     matrix = []
-    for index, bucket in enumerate(buckets, start=1):
-        packed = sorted(bucket["entries"], key=lambda item: (
-            str(item["sdk_sha256"]), str(item["track"]), str(item["id"])
-        ))
+    for packed in pairs:
+        # Key by contents rather than total shard count, so changing SDK
+        # inventory does not invalidate the caches of unchanged pairs.
+        identity = "-".join(str(item["id"]) for item in packed)
         matrix.append({
-            "id": f"shard-{index:02d}-of-{count:02d}",
+            "id": "sdk-" + safe_id(identity),
             "entry_count": len(packed),
             "tracks": "+".join(sorted({str(item["track"]) for item in packed})),
             "entries": packed,
@@ -201,7 +191,7 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
     build_entries = sorted(groups.values(), key=lambda item: str(item["id"]))
     for entry in build_entries:
         entry["packages"] = sorted(entry["packages"], key=lambda item: str(item["name"]))
-    matrix = shard_entries(build_entries, int(architecture_data.get("build_shards", 12)))
+    matrix = shard_entries(build_entries)
     if len(matrix) > 256:
         raise RuntimeError(f"build matrix has {len(matrix)} jobs; GitHub Actions limit is 256")
     return {

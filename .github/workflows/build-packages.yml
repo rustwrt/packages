@@ -62,11 +62,11 @@ jobs:
       has_builds: ${{ steps.resolve.outputs.has_builds }}
       plan_artifact: build-plan-${{ github.run_id }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Download previous verified state
@@ -106,7 +106,7 @@ jobs:
             "${previous[@]}" "${full[@]}" \
             --output "$RUNNER_TEMP/plan/plan.json" \
             --github-output "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/plan/
@@ -123,16 +123,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Install host Python prerequisites for OpenWrt SDK
         run: python -m pip install --disable-pip-version-check setuptools
       - name: Restore shared feeds and source archive cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/rustwrt-cache/feeds
@@ -143,7 +143,7 @@ jobs:
           restore-keys: |
             rustwrt-v2-${{ runner.os }}-${{ matrix.id }}-${{ hashFiles('ci/targets.json', 'ci/sdk_cache.py') }}-
       - name: Restore completed build and extracted SDK cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/rustwrt-cache/sdk-extracted
@@ -173,33 +173,39 @@ jobs:
       - name: Save verified build progress for subsequent runs
         if: always()
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/rustwrt-cache/sdk-extracted
             ${{ runner.temp }}/rustwrt-cache/compiled
           key: rustwrt-build-v1-${{ runner.os }}-${{ matrix.id }}-${{ github.run_id }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - id: uploaded
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.id }}
           path: ${{ runner.temp }}/build/output/
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 14
+      - name: Dispatch incremental signing and stable publication
+        if: always() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || inputs.publish_stable == true)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          # A partially failed shard can still contain completed SDK entries.
+          # Only enqueue publication when a completed result.json exists.
+          if ! find "$RUNNER_TEMP/build/output" -name result.json -print -quit 2>/dev/null | grep -q .; then
+            echo "::notice::No completed SDK entries to publish from this shard"
+            exit 0
+          fi
+          # Dispatch occurs after package-<shard> was uploaded successfully.
+          # Independent publisher runs are serialized and rerun the dependency
+          # gate against all completed artifacts. Failed shards do not block
+          # previously verified packages.
+          gh workflow run incremental-publish.yml --repo "$GITHUB_REPOSITORY" \
+            --ref "$GITHUB_REF_NAME" \
+            -f source_run_id="$SOURCE_RUN_ID" \
+            -f source_sha="$SOURCE_SHA"
 
-  verify:
-    needs: [plan, build]
-    if: needs.plan.outputs.has_builds == 'true' && needs.build.result == 'success'
-    uses: ./.github/workflows/verify-packages.yml
-    with:
-      plan_artifact: ${{ needs.plan.outputs.plan_artifact }}
-      package_pattern: package-*
-
-  release:
-    needs: [plan, verify]
-    if: needs.verify.result == 'success' && (github.event_name == 'push' || inputs.publish_stable == true)
-    uses: ./.github/workflows/release-stable.yml
-    with:
-      plan_artifact: ${{ needs.plan.outputs.plan_artifact }}
-      verified_artifact: ${{ needs.verify.outputs.verified_artifact }}
-      cleanup_enabled: ${{ github.event_name == 'push' || inputs.cleanup == true }}
-    secrets: inherit

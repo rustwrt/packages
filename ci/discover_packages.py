@@ -41,7 +41,12 @@ def discover(root: Path) -> list[dict[str, object]]:
             recipes.extend((path, path.read_text(encoding="utf-8")) for path in directory.rglob("Makefile"))
 
     packages: list[dict[str, object]] = []
+    # Canonical developer workspace contains private work-in-progress feeds.
+    # Do not publish local-only NetBraid without explicit owner approval.
+    local_only = {"net/netbraid", "luci/luci-app-netbraid"}
     for path, text in sorted(recipes):
+        if path.parent.relative_to(root).as_posix() in local_only:
+            continue
         assignments = {key: value.strip() for key, value in ASSIGNMENT.findall(text)}
         names = PACKAGE_BLOCK.findall(text)
         if not names and "PKG_NAME" in assignments:

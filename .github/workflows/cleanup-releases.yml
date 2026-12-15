@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Download current verified state
@@ -33,13 +33,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/state"
           gh release download stable --repo "$GITHUB_REPOSITORY" --pattern build-state.json --dir "$RUNNER_TEMP/state"
-      - name: Apply configured cleanup policy
+      - name: Review legacy assets without deleting managed or still referenced packages
         env:
           GH_TOKEN: ${{ github.token }}
-          MANUAL_APPLY: ${{ inputs.apply || false }}
-          SCHEDULED_APPLY: ${{ vars.RELEASE_CLEANUP_ENABLED == 'true' }}
         run: |
-          keep=$(python -c 'import json; print(json.load(open("ci/targets.json"))["rollback_builds"])')
-          apply=()
-          if [ "$MANUAL_APPLY" = true ] || [ "$SCHEDULED_APPLY" = true ]; then apply=(--enabled); fi
-          python ci/cleanup.py --state "$RUNNER_TEMP/state/build-state.json" --keep-rollbacks "$keep" "${apply[@]}"
+          echo "::notice::Legacy cleanup is dry-run only while incremental publisher owns deletions."
+          echo "::notice::Incremental publisher removes replaced package and feed assets after remote digest verification."
