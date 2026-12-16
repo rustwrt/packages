@@ -13,7 +13,7 @@ return network.registerProtocol('warp', {
  containsDevice: function(ifname) { return network.getIfnameOf(ifname) === this.getIfname(); },
  renderFormOptions: function(s) {
   var o, sid = this.sid;
-  function tr(v) { return _(v, 'luci-proto-warp'); }
+  function tr(v) { return _(v, 'luci-app-warp'); }
   o = s.taboption('general', form.ListValue, 'tunlink', tr('Upstream interface'), tr('Default follows the OpenWrt default Internet route. Registration and session keys are created automatically for each connection.'));
   o.value('default', tr('Default (OpenWrt Internet route)'));
   o.default = 'default';

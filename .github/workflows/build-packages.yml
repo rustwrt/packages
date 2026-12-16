@@ -10,7 +10,6 @@ on:
       - 'net/**'
       - 'utils/**'
       - 'repository/config/**'
-      - 'provenance.json'
   workflow_dispatch:
     inputs:
       full_rebuild:

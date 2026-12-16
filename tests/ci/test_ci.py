@@ -56,7 +56,7 @@ class PackageDiscoveryTests(unittest.TestCase):
     def test_shared_build_inputs_rebuild_every_package(self) -> None:
         packages = discover_packages.discover(ROOT)
         expected = sorted(str(package["name"]) for package in packages)
-        for path in ("ci/build_sdk.py", "ci/targets.json", "repository/config/feeds.json", "provenance.json"):
+        for path in ("ci/build_sdk.py", "ci/targets.json", "repository/config/feeds.json"):
             with self.subTest(path=path):
                 result = detect_changes.resolve([path], packages)
                 self.assertTrue(result["global_change"])

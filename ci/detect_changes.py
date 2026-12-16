@@ -13,7 +13,7 @@ from resolve_build_matrix import BUILD_PIPELINE_INPUTS
 # Rebuild every package only when a shared input can change package bytes or
 # target compatibility. Workflow orchestration, tests and publication/feed
 # scripts may run the planner, but must reuse already verified packages.
-GLOBAL_FILES = frozenset((*BUILD_PIPELINE_INPUTS, "provenance.json"))
+GLOBAL_FILES = frozenset(BUILD_PIPELINE_INPUTS)
 GLOBAL_PREFIXES = ("repository/config/",)
 
 

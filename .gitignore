@@ -102,11 +102,6 @@ Desktop.ini
 /repository/keys/*private*
 /repository/keys/*secret*
 
-# Local SponsorBlock references (not package source)
-/development/sponsorblocktv/upstream/
-/development/sponsorblocktv/experiments/
-/development/sponsorblocktv/uc.out
-
 # Local agent instructions
 AGENTS.md
 
@@ -114,10 +109,19 @@ AGENTS.md
 /net/netbraid/
 /luci/luci-app-netbraid/
 /luci/luci-i18n-netbraid-*/
-/development/netbraid/
 
 # Local package release artifacts; publish via GitHub Releases only
 /releases/
 
-# Historical local patch scripts
-/development/sponsorblocktv/scripts/legacy/
+# Local CI/build caches and outputs
+.ccache/
+.cargo/
+.rustup/
+rustwrt-cache/
+out-*/
+result/
+sdk-extracted/
+compiled/
+prebuilt/
+cargo-target/
+*.result.json
