@@ -188,7 +188,7 @@ jobs:
           path: ${{ runner.temp }}/build/output/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Dispatch incremental signing and stable publication
+      - name: Dispatch incremental package publication
         if: always() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || inputs.publish_stable == true)
         env:
           GH_TOKEN: ${{ github.token }}
