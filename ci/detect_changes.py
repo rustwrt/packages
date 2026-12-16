@@ -8,8 +8,17 @@ import subprocess
 from pathlib import Path
 
 from common import load_json, save_json
+from resolve_build_matrix import BUILD_PIPELINE_INPUTS
 
-GLOBAL_PREFIXES = (".github/", "ci/", "repository/config/", "provenance.json")
+# Rebuild every package only when a shared input can change package bytes or
+# target compatibility. Workflow orchestration, tests and publication/feed
+# scripts may run the planner, but must reuse already verified packages.
+GLOBAL_FILES = frozenset((*BUILD_PIPELINE_INPUTS, "provenance.json"))
+GLOBAL_PREFIXES = ("repository/config/",)
+
+
+def affects_all_packages(path: str) -> bool:
+    return path in GLOBAL_FILES or any(path.startswith(prefix) for prefix in GLOBAL_PREFIXES)
 
 
 def git_files(root: Path, base: str, head: str) -> list[str]:
@@ -28,7 +37,7 @@ def git_files(root: Path, base: str, head: str) -> list[str]:
 def resolve(files: list[str], packages: list[dict[str, object]], full: bool = False) -> dict[str, object]:
     all_names = {str(package["name"]) for package in packages}
     selected: set[str] = set(all_names if full else ())
-    global_change = full or any(any(path == prefix or path.startswith(prefix) for prefix in GLOBAL_PREFIXES) for path in files)
+    global_change = full or any(affects_all_packages(path) for path in files)
     if global_change:
         selected.update(all_names)
     else:

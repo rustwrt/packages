@@ -40,6 +40,27 @@ class PackageDiscoveryTests(unittest.TestCase):
         self.assertIn("luci-i18n-sponsorblocktv-vi", result["packages"])
         self.assertNotIn("warp", result["packages"])
 
+    def test_workflow_and_publication_changes_do_not_rebuild_packages(self) -> None:
+        packages = discover_packages.discover(ROOT)
+        result = detect_changes.resolve([
+            ".github/workflows/build-packages.yml",
+            ".github/workflows/incremental-publish.yml",
+            "ci/incremental_release.py",
+            "ci/site_release.py",
+            "tests/ci/test_incremental_release.py",
+        ], packages)
+        self.assertFalse(result["global_change"])
+        self.assertEqual(result["packages"], [])
+
+    def test_shared_build_inputs_rebuild_every_package(self) -> None:
+        packages = discover_packages.discover(ROOT)
+        expected = sorted(str(package["name"]) for package in packages)
+        for path in ("ci/build_sdk.py", "ci/targets.json", "repository/config/feeds.json", "provenance.json"):
+            with self.subTest(path=path):
+                result = detect_changes.resolve([path], packages)
+                self.assertTrue(result["global_change"])
+                self.assertEqual(result["packages"], expected)
+
 
 class ArchitectureTests(unittest.TestCase):
     def test_latest_patch_release_is_selected(self) -> None:
@@ -350,6 +371,43 @@ class PipelineFingerprintTests(unittest.TestCase):
             self.assertEqual(before, resolve_build_matrix.build_pipeline_fingerprint(root))
             (root / "ci" / "build_sdk.py").write_text("changed", encoding="utf-8")
             self.assertNotEqual(before, resolve_build_matrix.build_pipeline_fingerprint(root))
+
+    def test_publication_only_change_reuses_every_verified_result(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for filename in resolve_build_matrix.BUILD_PIPELINE_INPUTS:
+                path = root / filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(filename, encoding="utf-8")
+            package_path = root / "utils" / "example"
+            package_path.mkdir(parents=True)
+            (package_path / "Makefile").write_text("PKG_NAME:=example\n", encoding="utf-8")
+            package_data = {"packages": [{
+                "name": "example", "path": "utils/example", "kind": "universal",
+                "version": "1.0", "release": "1", "local_dependencies": [],
+            }]}
+            architecture_data = {"tracks": [{
+                "id": "apk-25", "series": "25.12", "release": "25.12.6",
+                "manager": "apk", "format": "apk", "sdks": [{
+                    "sdk_id": "x86-generic", "architecture": "x86_64",
+                    "sdk_url": "https://example.test/sdk.tar.zst", "sdk_sha256": "a" * 64,
+                }],
+            }]}
+            initial = resolve_build_matrix.resolve(
+                root, package_data, architecture_data, None,
+                {"files": ["utils/example/Makefile"], "packages": ["example"]}, False,
+            )
+            previous = {"entries": {
+                key: {**value, "assets": [{"name": "example.apk", "sha256": "b" * 64}]}
+                for key, value in initial["expected"].items()
+            }}
+            reused = resolve_build_matrix.resolve(
+                root, package_data, architecture_data, previous,
+                {"files": ["ci/site_release.py"], "packages": []}, False,
+            )
+            self.assertEqual(reused["build_entry_count"], 0)
+            self.assertEqual(reused["matrix"], {"include": []})
+            self.assertEqual(set(reused["reused"]), set(initial["expected"]))
 
 
 class KwrtKconfigTests(unittest.TestCase):
