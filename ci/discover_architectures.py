@@ -162,6 +162,7 @@ def custom_tracks(config: dict[str, object]) -> list[dict[str, object]]:
             "release": release,
             "manager": manager,
             "format": package_format,
+            "sdk_mode": sdks[0].get("sdk_mode", "standard") if sdks else "standard",
             "enabled": True,
             "sdks": sorted(sdks, key=lambda item: str(item["architecture"])),
             "discovery_errors": [],

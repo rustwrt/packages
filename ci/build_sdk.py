@@ -170,6 +170,80 @@ def prepare_sdk_mode(sdk: Path, entry: dict[str, object]) -> None:
         raise RuntimeError("SDK does not ship scripts/ipkg-build; IPK mode unavailable")
 
 
+# Architectures OpenWrt's rust/host cannot target (RUST_ARCH_DEPENDS rejects
+# them at defconfig). CI cross-builds SponsorBlockTV with a pinned nightly
+# and -Z build-std, linking against the SDK toolchain/sysroot, then hands
+# the binaries to the SDK packaging step via SPONSORBLOCKTV_PREBUILT_DIR.
+EXTERNAL_RUST_TOOLCHAIN = "nightly-2026-12-16"
+EXTERNAL_RUST_TARGETS = {
+    # architecture: (cargo --target argument, target name for env vars)
+    "armeb_xscale": ("ci/rust-targets/armeb-unknown-linux-musleabi.json", "armeb-unknown-linux-musleabi"),
+    "mips64_mips64r2": ("mips64-openwrt-linux-musl", "mips64-openwrt-linux-musl"),
+    "mips64el_mips64r2": ("ci/rust-targets/mips64el-openwrt-linux-musl.json", "mips64el-openwrt-linux-musl"),
+}
+
+
+def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Path | None:
+    """Cross-build sponsorblocktv binaries for external-Rust architectures."""
+    architecture = str(entry.get("architecture", ""))
+    spec = EXTERNAL_RUST_TARGETS.get(architecture)
+    if spec is None:
+        return None
+    target_arg, target_name = spec
+    if target_arg.endswith(".json"):
+        target_arg = str(root / target_arg)
+    # OpenSSL headers/libs must exist in the SDK staging dir before cargo.
+    live(["make", "package/feeds/base/openssl/compile", "-j4", "V=sc"], sdk)
+    staging_candidates = sorted(sdk.glob("staging_dir/target-*/usr/include/openssl/ssl.h"))
+    if not staging_candidates:
+        raise RuntimeError("libopenssl headers not found in SDK staging dir")
+    staging_usr = staging_candidates[0].parents[2]
+    toolchain_bins = sorted(sdk.glob("staging_dir/toolchain-*/bin/*-openwrt-linux-*-gcc"))
+    toolchain_bins = [b for b in toolchain_bins if "musl" in b.name]
+    if not toolchain_bins:
+        raise RuntimeError("SDK musl gcc not found")
+    gcc = toolchain_bins[0]
+    env = dict(os.environ)
+    env["PATH"] = str(Path.home() / ".cargo" / "bin") + os.pathsep + env.get("PATH", "")
+    # Ensure the pinned nightly with rust-src (build-std) is available.
+    probe = subprocess.run(
+        ["rustup", "run", EXTERNAL_RUST_TOOLCHAIN, "rustc", "--version"],
+        capture_output=True, text=True, env=env,
+    )
+    if probe.returncode != 0:
+        live(["rustup", "toolchain", "install", EXTERNAL_RUST_TOOLCHAIN,
+              "--profile", "minimal", "--component", "rust-src"], root, env)
+    env_key = target_name.upper().replace("-", "_")
+    env[f"CARGO_TARGET_{env_key}_LINKER"] = str(gcc)
+    env[f"CC_{target_name.replace('-', '_')}"] = str(gcc)
+    env[f"AR_{target_name.replace('-', '_')}"] = str(gcc).rsplit("-gcc", 1)[0] + "-ar"
+    env["OPENSSL_NO_VENDOR"] = "1"
+    env["OPENSSL_STATIC"] = "0"
+    env["OPENSSL_DIR"] = str(staging_usr)
+    env["OPENSSL_INCLUDE_DIR"] = str(staging_usr / "include")
+    env["OPENSSL_LIB_DIR"] = str(staging_usr / "lib")
+    env["STAGING_DIR"] = str(sdk / "staging_dir")
+    cargo_target_dir = temporary / "cargo-target"
+    env["CARGO_TARGET_DIR"] = str(cargo_target_dir)
+    crate = root / "utils" / "sponsorblocktv" / "rust"
+    live([
+        "cargo", f"+{EXTERNAL_RUST_TOOLCHAIN}", "build", "--release", "--locked",
+        "--features", "discovery",
+        "--bin", "sponsorblocktv-cast-bridge", "--bin", "sponsorblocktv-engine",
+        "-Z", "build-std=std,panic_abort", "-Z", "json-target-spec",
+        "--target", target_arg,
+    ], crate, env)
+    built_dir = cargo_target_dir / target_name / "release"
+    prebuilt = temporary / "prebuilt"
+    prebuilt.mkdir(parents=True, exist_ok=True)
+    for binary in ("sponsorblocktv-cast-bridge", "sponsorblocktv-engine"):
+        source = built_dir / binary
+        if not source.is_file():
+            raise RuntimeError(f"external Rust build produced no {binary}")
+        shutil.copy2(source, prebuilt / binary)
+    return prebuilt
+
+
 def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
     output.mkdir(parents=True, exist_ok=True)
     packages_output = output / "packages"
@@ -198,8 +272,11 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
             live(["./scripts/feeds", "install", "-p", "rustwrt", name], sdk)
         # SponsorBlockTV explicitly includes the rust host makefile from
         # feeds/packages/lang/rust; ensure its source package is installed.
-        if "sponsorblocktv" in selected:
+        if "sponsorblocktv" in selected and str(entry.get("architecture", "")) not in EXTERNAL_RUST_TARGETS:
             live(["./scripts/feeds", "install", "-p", "packages", "rust"], sdk)
+        if "sponsorblocktv" in selected and str(entry.get("architecture", "")) in EXTERNAL_RUST_TARGETS:
+            # External-Rust prebuild needs target OpenSSL in staging first.
+            live(["./scripts/feeds", "install", "-p", "packages", "openssl"], sdk)
 
         # scripts/feeds install refreshes .config with make defconfig.
         # Set CONFIG_USE_APK only after all feed installations to prevent
@@ -234,6 +311,9 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
                 command.append(f"DL_DIR={source_cache}")
             if name == "sponsorblocktv":
                 command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
+                prebuilt = external_rust_prebuilt(entry, root, sdk, temporary)
+                if prebuilt is not None:
+                    command.append(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}")
             live(command, sdk)
             supported.append(package)
 

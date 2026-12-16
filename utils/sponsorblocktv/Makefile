@@ -24,12 +24,24 @@ PKG_MAINTAINER:=Khải Phan
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 SPONSORBLOCKTV_NATIVE_STAGE:=$(PKG_BUILD_DIR)/native-abi
 SPONSORBLOCKTV_NATIVE_BUNDLE_DIR?=
-PKG_BUILD_DEPENDS:=rust/host ustream-ssl
+# Conditional build-depends: external-Rust archs must not build rust/host
+# (it fails: no such target). ARCH is empty during feed scan, so use
+# Kconfig arch symbols instead of a make conditional.
+PKG_BUILD_DEPENDS:=!armeb:rust/host !mips64:rust/host !mips64el:rust/host ustream-ssl
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_FLAGS:=no-mips16
 
 include $(INCLUDE_DIR)/package.mk
+# armeb (XScale BE32) and mips64/mips64el (Malta R2) have no usable
+# OpenWrt rust/host target: RUST_ARCH_DEPENDS rejects them at defconfig.
+# CI cross-builds the Rust binaries with a pinned nightly + build-std and
+# passes SPONSORBLOCKTV_PREBUILT_DIR; the SDK only packages them.
+# ARCH is only defined after package.mk, so evaluate this here.
+SPONSORBLOCKTV_EXTERNAL_RUST:=$(if $(filter armeb mips64 mips64el,$(ARCH)),1)
+SPONSORBLOCKTV_PREBUILT_DIR?=
+ifeq ($(SPONSORBLOCKTV_EXTERNAL_RUST),)
 include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk
+endif
 
 RUST_PKG_FEATURES:=discovery
 RUST_PKG_LOCKED:=1
@@ -58,7 +70,9 @@ define Package/sponsorblocktv
   TITLE:=SponsorBlockTV client for YouTube TV clients
   URL:=https://github.com/rustwrt/packages
   CONFLICTS:=sponsorblock isponsorblocktv
-  DEPENDS:=$(RUST_ARCH_DEPENDS) $(PKG_DEPENDS)
+  # RUST_ARCH_DEPENDS plus armeb: ARCH is empty during feed scan, so the
+# external-Rust architectures must be allowed at Kconfig level instead.
+  DEPENDS:=@(aarch64||arm||armeb||i386||loongarch64||mips||mips64||mips64el||mipsel||powerpc||powerpc64||riscv64||x86_64) $(PKG_DEPENDS)
 endef
 
 define Package/sponsorblocktv/description
@@ -87,7 +101,14 @@ endef
 # The source-only ucode payload is portable; the bridge and HTTP module are not.
 define Build/Compile
 	python3 "$(SPONSORBLOCKTV_PACKAGE_DIR)/check-portable-payload.py" ./files/ucode/lib
+ifeq ($(SPONSORBLOCKTV_EXTERNAL_RUST),)
 	$(call Build/Compile/Cargo,rust,--bin sponsorblocktv-cast-bridge --bin sponsorblocktv-engine)
+else
+	@test -n "$(SPONSORBLOCKTV_PREBUILT_DIR)" || { echo "SPONSORBLOCKTV_PREBUILT_DIR is required on $(ARCH)"; exit 1; }
+	$(INSTALL_DIR) $(PKG_INSTALL_DIR)/bin
+	$(INSTALL_BIN) $(SPONSORBLOCKTV_PREBUILT_DIR)/sponsorblocktv-cast-bridge $(PKG_INSTALL_DIR)/bin/
+	$(INSTALL_BIN) $(SPONSORBLOCKTV_PREBUILT_DIR)/sponsorblocktv-engine $(PKG_INSTALL_DIR)/bin/
+endif
 	$(MAKE) -C $(PKG_BUILD_DIR)/native \
 		CC="$(TARGET_CC)" CPPFLAGS="$(TARGET_CPPFLAGS) -I$(STAGING_DIR)/usr/include" \
 		CFLAGS="$(TARGET_CFLAGS)" \

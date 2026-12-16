@@ -28,6 +28,8 @@ BUILD_PIPELINE_INPUTS = (
     "ci/common.py",
     "ci/targets.json",
     "ci/verify_packages.py",
+    "ci/rust-targets/armeb-unknown-linux-musleabi.json",
+    "ci/rust-targets/mips64el-openwrt-linux-musl.json",
 )
 
 

@@ -32,7 +32,56 @@
       "enabled": true
     }
   ],
-  "custom_sdks": [],
+  "custom_sdks": [
+    {
+      "track_id": "apk-25",
+      "release": "25.12.6",
+      "manager": "apk",
+      "format": "apk",
+      "sdk_mode": "standard",
+      "architecture": "mips64_mips64r2",
+      "target": "malta",
+      "subtarget": "be64",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/malta/be64/openwrt-sdk-25.12.6-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9"
+    },
+    {
+      "track_id": "ipk-25",
+      "release": "25.12.6",
+      "manager": "opkg",
+      "format": "ipk",
+      "sdk_mode": "kwrt-opkg",
+      "architecture": "mips64_mips64r2",
+      "target": "malta",
+      "subtarget": "be64",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/malta/be64/openwrt-sdk-25.12.6-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9"
+    },
+    {
+      "track_id": "apk-25",
+      "release": "25.12.6",
+      "manager": "apk",
+      "format": "apk",
+      "sdk_mode": "standard",
+      "architecture": "mips64el_mips64r2",
+      "target": "malta",
+      "subtarget": "le64",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/malta/le64/openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d"
+    },
+    {
+      "track_id": "ipk-25",
+      "release": "25.12.6",
+      "manager": "opkg",
+      "format": "ipk",
+      "sdk_mode": "kwrt-opkg",
+      "architecture": "mips64el_mips64r2",
+      "target": "malta",
+      "subtarget": "le64",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/malta/le64/openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "sdk_sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d"
+    }
+  ],
   "custom_sdk_policy": "Add another firmware SDK only after its exact URL, SHA256, package manager, architecture and ABI have been verified.",
   "rollback_builds": 3,
   "cleanup_enabled": true,
