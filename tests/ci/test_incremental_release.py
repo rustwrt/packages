@@ -94,6 +94,44 @@ class IncrementalSelectionTests(unittest.TestCase):
                     {"entries": {}},
                 )
 
+    def test_ipk_universal_ui_and_i18n_publish_with_complete_core(self):
+        # Regression: luci-app/i18n are universal (all/noarch) and must be
+        # released on the ipk track too once every native core architecture
+        # on that track is ready; an incomplete core set holds them back
+        # instead of publishing a dependency-incomplete ipk set.
+        expected = {}
+        records = []
+        for arch in ("arm", "x86"):
+            key = "ipk-25|" + arch + "|sponsorblocktv"
+            expected[key] = {"package": "sponsorblocktv", "track": "ipk-25",
+                             "architecture": arch, "fingerprint": key}
+            records.append({"state_key": key, "fingerprint": key,
+                            "name": "sponsorblocktv", "format": "ipk",
+                            "control": {"Package": "sponsorblocktv"},
+                            "asset": key + ".ipk", "sha256": key})
+        for name, depends in (("luci-app-sponsorblocktv", "sponsorblocktv"),
+                              ("luci-i18n-sponsorblocktv-vi", "luci-app-sponsorblocktv")):
+            key = "ipk-25|all|" + name
+            expected[key] = {"package": name, "track": "ipk-25",
+                             "architecture": "all", "fingerprint": key}
+            records.append({"state_key": key, "fingerprint": key, "name": name,
+                            "format": "ipk",
+                            "control": {"Package": name, "Depends": depends},
+                            "asset": name + ".ipk", "sha256": key})
+        with mock.patch.object(publication, "verify_record", side_effect=lambda item, _: item):
+            incomplete = publication.ready_records(
+                {"expected": expected},
+                {"records": [records[0], records[2], records[3]]},
+                Path("."), {"entries": {}})
+            self.assertEqual([row["name"] for row in incomplete], ["sponsorblocktv"])
+            complete = publication.ready_records(
+                {"expected": expected}, {"records": records},
+                Path("."), {"entries": {}})
+            self.assertEqual(
+                sorted(row["name"] for row in complete),
+                ["luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi",
+                 "sponsorblocktv", "sponsorblocktv"])
+
 
 if __name__ == "__main__":
     unittest.main()

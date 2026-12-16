@@ -1,36 +1,26 @@
 #!/bin/sh
-# Select the first package-owned private HTTP module that the installed ucode
-# runtime can load. ABI directory names are release metadata, not trust input.
+# Select and validate the packaged native ABI module for this router.
+#
+# The runtime loads the module directly from abi/<abi-id>/ through
+# REQUIRE_SEARCH_PATH (see native-transport.uc); no top-level symlink is
+# created, and sponsorblocktv-prune-native removes the legacy top-level
+# sponsorblocktv_uclient.so. Running this at install time, regardless of
+# whether the service is enabled, proves a fresh install can resolve and
+# load exactly one ABI-safe module before LuCI or the daemon needs it.
+# Prints the selected module path on success.
 set -eu
 
-base=/usr/lib/sponsorblocktv
-link=$base/sponsorblocktv_uclient.so
-tmp=$base/.sponsorblocktv_uclient.so.$$
-
-cleanup() {
-	rm -f "$tmp"
-}
-trap cleanup EXIT HUP INT TERM
-
-probe() {
-	/usr/bin/ucode -e 'REQUIRE_SEARCH_PATH = ["/usr/lib/sponsorblocktv/*.so"]; let m = require("sponsorblocktv_uclient"); if (!m || !m.new) exit(1);' >/dev/null 2>&1
-}
-
-if [ -L "$link" ] && probe; then
-	exit 0
-fi
-
-rm -f "$link"
-for module in "$base"/abi/*/sponsorblocktv_uclient.so; do
-	[ -f "$module" ] || continue
-	relative=${module#"$base"/}
-	ln -s "$relative" "$tmp"
-	mv -f "$tmp" "$link"
-	if probe; then
-		exit 0
-	fi
-	rm -f "$link"
-done
-
-echo 'No compatible SponsorBlockTV native module is installed' >&2
-exit 1
+exec ucode -e '
+    import * as native from "/usr/lib/sponsorblocktv/native-transport.uc";
+    let resolution = native.resolve_native_module();
+    if (!resolution.ok) {
+        printf("Native ABI resolver: %s\n", resolution.error);
+        exit(1);
+    }
+    if (!native.load_transport()) {
+        let status = native.native_status();
+        printf("Native ABI load failed: %s\n", status.error);
+        exit(1);
+    }
+    printf("%s\n", resolution.module);
+'

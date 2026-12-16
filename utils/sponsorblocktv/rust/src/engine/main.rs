@@ -228,7 +228,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     if args.get(1).is_some_and(|a| a == "self-test") {
-        println!("{{\"ok\":true,\"version\":\"0.2.0-r2\"}}");
+        println!("{{\"ok\":true,\"version\":\"0.2.0-r3\"}}");
         return Ok(());
     }
     let dir = PathBuf::from(args.get(1).ok_or("data directory")?);

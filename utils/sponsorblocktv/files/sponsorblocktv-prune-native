@@ -1,0 +1,22 @@
+#!/bin/sh
+# Remove legacy or stale package-owned native modules after an upgrade.
+set -eu
+
+base=/usr/lib/sponsorblocktv
+ids=/usr/share/sponsorblocktv/native-modules.list
+rm -f "$base/sponsorblocktv_uclient.so"
+
+[ -d "$base/abi" ] || exit 0
+[ -f "$ids" ] || {
+    echo 'SponsorBlockTV native ABI allow-list is missing' >&2
+    exit 1
+}
+
+for directory in "$base"/abi/*; do
+    [ -d "$directory" ] || continue
+    identity=${directory##*/}
+    if ! grep -Fxq "$identity" "$ids"; then
+        rm -rf -- "$directory"
+    fi
+done
+exit 0

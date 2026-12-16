@@ -4,23 +4,11 @@
 
 import * as fs from 'fs';
 import * as policy from './watch-page-policy.uc';
+import * as native from './native-transport.uc';
 
 const WATCH_URL = 'https://www.youtube.com/watch?v=';
 const CA_FILE = '/etc/ssl/certs/ca-certificates.crt';
-const NATIVE_SEARCH = '/usr/lib/sponsorblocktv/*.so';
 const NETWORK_TIMEOUT_MS = 5000;
-
-function load_transport() {
-    // require() accepts module names, not absolute .so paths. Restrict this
-    // lookup to the package's private, patched HTTP module with no fallback.
-    let previous = REQUIRE_SEARCH_PATH;
-    let transport = null;
-    REQUIRE_SEARCH_PATH = [NATIVE_SEARCH];
-    try { transport = require('sponsorblocktv_uclient'); }
-    catch (e) {}
-    REQUIRE_SEARCH_PATH = previous;
-    return transport;
-}
 
 function main() {
     if (length(ARGV) != 2) return 2;
@@ -29,7 +17,7 @@ function main() {
     if (fs.lstat(request.path)) return 1;
 
     let uloop = require('uloop');
-    let transport = load_transport();
+    let transport = native.load_transport();
     if (!transport || !uloop.init()) return 1;
 
     let client = null, output = null, created = null, deadline = null;

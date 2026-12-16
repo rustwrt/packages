@@ -78,14 +78,11 @@ API is `uc_module_entry`; toolchains may also emit their standard `_init`,
 `_fini` runtime hooks and `.init` section symbol. No `uclient_*` symbol is exported and no `libuclient.so`
 dependency is introduced.
 
-Private modules are installed below
-`/usr/lib/sponsorblocktv/abi/<abi>/sponsorblocktv_uclient.so`. The
-`sponsorblocktv-select-native` command probes package-owned candidates and
-atomically points `/usr/lib/sponsorblocktv/sponsorblocktv_uclient.so` at the
-compatible module. Since ucode `require()` takes module names rather than
-absolute filenames, the worker temporarily restricts `REQUIRE_SEARCH_PATH` to
-`/usr/lib/sponsorblocktv/*.so` while requiring `sponsorblocktv_uclient`, then
-restores its normal search path. The module uses
+The private installation path is
+`/usr/lib/sponsorblocktv/sponsorblocktv_uclient.so`. Since ucode `require()` takes
+module names rather than absolute filenames, the worker temporarily restricts
+`REQUIRE_SEARCH_PATH` to `/usr/lib/sponsorblocktv/*.so` while requiring
+`sponsorblocktv_uclient`, then restores its normal search path. The module uses
 the normal uclient connection/read callbacks with the `GET` restriction above
 and exposes `max_header_bytes = 65536` as information, not a configurable limit.
 

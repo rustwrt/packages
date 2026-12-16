@@ -12,7 +12,6 @@ USE_PROCD=1
 APP_DIR=${SBTV_APP_DIR:-/usr/lib/sponsorblocktv}
 APP_RUN=${SBTV_RUN:-/usr/sbin/sponsorblocktv-run}
 WRITE_CONFIG=${SBTV_WRITE_CONFIG:-/usr/sbin/sponsorblocktv-write-config}
-SELECT_NATIVE=${SBTV_SELECT_NATIVE:-/usr/sbin/sponsorblocktv-select-native}
 
 is_enabled() {
 	local v
@@ -45,10 +44,6 @@ start_service() {
 	local data_dir
 	config_get data_dir main data_dir /etc/sponsorblocktv/data
 
-	"$SELECT_NATIVE" || {
-		logger -t sponsorblocktv "refusing to start: no compatible native HTTP module"
-		return 1
-	}
 
 	"$WRITE_CONFIG" "$data_dir" || {
 		logger -t sponsorblocktv "refusing to start: could not write config"

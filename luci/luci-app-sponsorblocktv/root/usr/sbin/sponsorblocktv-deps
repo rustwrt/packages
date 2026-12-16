@@ -1,23 +1,51 @@
 #!/bin/sh
 set -eu
-packages='sponsorblocktv ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle'
+
+# Package names here are intentionally architecture/firmware neutral. Native
+# ELF dependencies are checked by the same manifest resolver used at runtime.
+packages='sponsorblocktv flock ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle'
 if command -v opkg >/dev/null; then
     installed=$(awk '/^Package: / {p=$2} /^Status: / && $NF=="installed" {print p}' /usr/lib/opkg/status)
 elif command -v apk >/dev/null; then
     installed=$(apk info)
 else
-    echo 'No supported package manager' >&2; exit 1
+    echo 'No supported package manager' >&2
+    exit 1
 fi
+
 missing=0
 for pkg in $packages; do
     if ! printf '%s\n' "$installed" | grep -Fxq "$pkg"; then
-        echo "MISSING $pkg"; missing=1
+        echo "MISSING $pkg"
+        missing=1
     fi
 done
+
 if [ "$missing" = 0 ]; then
-    ucode -e 'import * as u from "/usr/lib/sponsorblocktv/util.uc"; u.info("deps", "runtime import verification ok")' || { echo 'Runtime import verification failed' >&2; exit 1; }
-    /usr/sbin/sponsorblocktv-select-native || { echo 'No compatible SponsorBlockTV native module is installed' >&2; exit 1; }
-    ucode -e 'REQUIRE_SEARCH_PATH = ["/usr/lib/sponsorblocktv/*.so"]; let c = require("sponsorblocktv_uclient").new("https://www.youtube.com/", null, {}); if (!c || !c.ssl_init({ verify: true, ca_files: ["/etc/ssl/certs/ca-certificates.crt"] })) exit(1);' || { echo 'Watch-page HTTPS module or TLS backend unavailable' >&2; exit 1; }
-    result=$(/usr/sbin/sponsorblocktv-cast-bridge self-test) || { echo "Rust Cast bridge self-test failed: $result" >&2; exit 1; }
+    # Select/validate the native ABI module before any other runtime check,
+    # including on a fresh install where the service is still disabled.
+    /usr/sbin/sponsorblocktv-select-native >/dev/null ||
+        { echo 'Native ABI selection failed' >&2; exit 1; }
+    ucode -e 'import * as u from "/usr/lib/sponsorblocktv/util.uc"; u.info("deps", "runtime import verification ok")' ||
+        { echo 'Runtime import verification failed' >&2; exit 1; }
+    ucode -e '
+        import * as native from "/usr/lib/sponsorblocktv/native-transport.uc";
+        let resolution = native.resolve_native_module();
+        if (!resolution.ok) {
+            printf("Native ABI resolver: %s\n", resolution.error);
+            exit(1);
+        }
+        let transport = native.load_transport();
+        let client = transport && transport.new("https://www.youtube.com/", null, {});
+        if (!client || !client.ssl_init({
+            verify: true,
+            ca_files: [ "/etc/ssl/certs/ca-certificates.crt" ]
+        })) {
+            printf("Native ABI selected but HTTPS/TLS initialization failed\n");
+            exit(1);
+        }
+    ' || { echo 'Watch-page HTTPS module or TLS backend unavailable' >&2; exit 1; }
+    result=$(/usr/sbin/sponsorblocktv-cast-bridge self-test) ||
+        { echo "Rust Cast bridge self-test failed: $result" >&2; exit 1; }
 fi
 exit 0
