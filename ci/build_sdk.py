@@ -244,6 +244,30 @@ def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Pat
     return prebuilt
 
 
+def strip_unneeded_kernel_packages(config: Path, keep: set[str]) -> None:
+    """Deselect SDK-default packages before building the selected ones.
+
+    The SDK .config selects the target's default package set (~1000
+    kmod-* modules, firewall4, libopenssl engine helpers, ...). None of
+    that is needed to build RustWRT user packages, but the dependency
+    graph still builds package/kernel/linux and crypto kmods, wasting
+    runner time and emitting the ignored modules.builtin.modinfo
+    Error 1. Removing every package selection except the selected
+    packages and re-running defconfig lets Kconfig re-select only the
+    dependencies a selected package truly needs; a package that really
+    depends on a kernel module still gets it back.
+    """
+    kept = []
+    for line in config.read_text(encoding="utf-8", errors="replace").splitlines():
+        match = re.match(r"^CONFIG_PACKAGE_([^=]+)=[ym]$", line)
+        if match and match.group(1) not in keep:
+            continue
+        if re.match(r"^CONFIG_DEFAULT_(?!TARGET_)[^=]+=y$", line):
+            continue
+        kept.append(line)
+    config.write_text("\n".join(kept) + "\n", encoding="utf-8")
+
+
 def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
     output.mkdir(parents=True, exist_ok=True)
     packages_output = output / "packages"
@@ -286,6 +310,8 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         with config.open("a", encoding="utf-8") as handle:
             for package in entry["packages"]:
                 handle.write(f"{package_symbol(str(package['name']))}=m\n")
+        live(["make", "defconfig"], sdk)
+        strip_unneeded_kernel_packages(config, set(selected))
         live(["make", "defconfig"], sdk)
         config_text = config.read_text(encoding="utf-8", errors="replace")
         actual_format = "apk" if re.search(r"^CONFIG_USE_APK=y$", config_text, re.M) else "ipk"

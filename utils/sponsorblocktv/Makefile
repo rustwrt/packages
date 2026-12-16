@@ -27,7 +27,7 @@ SPONSORBLOCKTV_NATIVE_BUNDLE_DIR?=
 # Conditional build-depends: external-Rust archs must not build rust/host
 # (it fails: no such target). ARCH is empty during feed scan, so use
 # Kconfig arch symbols instead of a make conditional.
-PKG_BUILD_DEPENDS:=!armeb:rust/host !mips64:rust/host !mips64el:rust/host ustream-ssl
+PKG_BUILD_DEPENDS:=aarch64:rust/host arm:rust/host i386:rust/host loongarch64:rust/host mips:rust/host mipsel:rust/host powerpc:rust/host powerpc64:rust/host riscv64:rust/host x86_64:rust/host ustream-ssl
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_FLAGS:=no-mips16
 

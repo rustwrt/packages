@@ -154,6 +154,30 @@ class SdkConfigurationTests(unittest.TestCase):
                 "# CONFIG_USE_APK is not set\n",
             )
 
+    def test_strip_default_packages_keeps_selected_and_target(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config = Path(temporary) / ".config"
+            config.write_text(
+                "CONFIG_TARGET_malta=y\n"
+                "CONFIG_DEFAULT_TARGET_malta_le64=y\n"
+                "CONFIG_DEFAULT_kmod-usb-core=y\n"
+                "CONFIG_DEFAULT_firewall4=y\n"
+                "CONFIG_PACKAGE_kmod-crypto-aes=m\n"
+                "CONFIG_PACKAGE_firewall4=y\n"
+                "CONFIG_PACKAGE_libopenssl-afalg=m\n"
+                "CONFIG_PACKAGE_sponsorblocktv=m\n"
+                "CONFIG_USE_APK=y\n",
+                encoding="utf-8",
+            )
+            build_sdk.strip_unneeded_kernel_packages(config, {"sponsorblocktv"})
+            self.assertEqual(
+                config.read_text(encoding="utf-8"),
+                "CONFIG_TARGET_malta=y\n"
+                "CONFIG_DEFAULT_TARGET_malta_le64=y\n"
+                "CONFIG_PACKAGE_sponsorblocktv=m\n"
+                "CONFIG_USE_APK=y\n",
+            )
+
     def test_disabled_config_replaces_prior_comment(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             config = Path(temporary) / ".config"
