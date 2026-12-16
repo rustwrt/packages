@@ -39,19 +39,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require publication keys before consuming build capacity
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PUBLISH_STABLE: ${{ inputs.publish_stable || false }}
-          OPKG_SIGNING_KEY: ${{ secrets.OPKG_SIGNING_KEY }}
-          OPKG_SIGNING_PUBLIC_KEY: ${{ secrets.OPKG_SIGNING_PUBLIC_KEY }}
-          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+      - name: Verify package-only publishing responsibility
         run: |
-          if [ "$EVENT_NAME" = push ] || [ "$PUBLISH_STABLE" = true ]; then
-            test -n "$OPKG_SIGNING_KEY" || { echo 'OPKG_SIGNING_KEY is not configured' >&2; exit 1; }
-            test -n "$OPKG_SIGNING_PUBLIC_KEY" || { echo 'OPKG_SIGNING_PUBLIC_KEY is not configured' >&2; exit 1; }
-            test -n "$APK_SIGNING_KEY" || { echo 'APK_SIGNING_KEY is not configured' >&2; exit 1; }
-          fi
+          # SDK builds binaries. rustwrt-site audits them and exclusively
+          # signs the published OPKG/APK repository indexes.
+          echo "Feed index signing belongs to rustwrt/rustwrt-site"
 
   plan:
     needs: preflight
@@ -69,12 +61,21 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Download previous verified state
+      - name: Download manifest and extract previous verified state
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/previous"
-          gh release download stable --repo "$GITHUB_REPOSITORY" --pattern build-state.json --dir "$RUNNER_TEMP/previous" || true
+          if gh release download stable --repo "$GITHUB_REPOSITORY" \
+              --pattern package-feed.json --dir "$RUNNER_TEMP/previous"; then
+            python - <<'PY'
+          import json, os, pathlib
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "previous"
+          manifest = json.loads((root / "package-feed.json").read_text())
+          state = manifest.get("build_state", {"entries": {}})
+          (root / "build-state.json").write_text(json.dumps(state) + "\n")
+          PY
+          fi
       - name: Discover packages, SDKs and affected dependency closure
         env:
           BEFORE_SHA: ${{ github.event.before }}
@@ -196,9 +197,16 @@ jobs:
         run: |
           # A partially failed shard can still contain completed SDK entries.
           # Only enqueue publication when a completed result.json exists.
-          if ! find "$RUNNER_TEMP/build/output" -name result.json -print -quit 2>/dev/null | grep -q .; then
-            echo "::notice::No completed SDK entries to publish from this shard"
+          # Success means at least one actual APK/IPK asset, not an SDK that
+          # only reported unsupported package selections.
+          status=0
+          python ci/has_built_packages.py --output "$RUNNER_TEMP/build/output" || status=$?
+          if [ "$status" -eq 1 ]; then
+            echo "::notice::Shard had no built APK/IPK; skipping incremental release"
             exit 0
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Shard output failed digest verification; cannot dispatch"
+            exit "$status"
           fi
           # Dispatch occurs after package-<shard> was uploaded successfully.
           # Independent publisher runs are serialized and rerun the dependency
@@ -208,4 +216,3 @@ jobs:
             --ref "$GITHUB_REF_NAME" \
             -f source_run_id="$SOURCE_RUN_ID" \
             -f source_sha="$SOURCE_SHA"
-

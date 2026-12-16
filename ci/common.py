@@ -21,7 +21,7 @@ def load_json(path: os.PathLike[str] | str, default: Any = None) -> Any:
     candidate = Path(path)
     if not candidate.exists():
         return default
-    return json.loads(candidate.read_text(encoding="utf-8"))
+    return json.loads(candidate.read_text(encoding="utf-8-sig"))
 
 
 def save_json(path: os.PathLike[str] | str, value: Any) -> None:

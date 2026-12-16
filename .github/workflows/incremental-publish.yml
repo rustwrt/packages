@@ -15,7 +15,6 @@ permissions:
   contents: write
   actions: read
 
-# Serialize the entire stable release transaction, never cancel a publisher.
 concurrency:
   group: rustwrt-incremental-stable
   cancel-in-progress: false
@@ -38,11 +37,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$EXPECTED_SHA" = "$(git rev-parse HEAD)" || {
-            echo "::notice::Source revision changed; this publisher will not mix commits"; exit 1;
+            echo "::notice::Source revision changed; publisher will not mix commits"; exit 1;
           }
           actual=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .head_sha)
           test "$EXPECTED_SHA" = "$actual"
-          # Only permit the primary RustWRT build workflow as artifact source.
           name=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .name)
           test "$name" = 'Build RustWRT packages'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -80,71 +78,50 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/assembly"
           python ci/assemble_abi.py --input "$RUNNER_TEMP/builds" --output "$RUNNER_TEMP/assembly"
-      - name: Require signing keys
-        if: steps.inventory.outputs.count != '0'
-        env:
-          OPKG_SIGNING_KEY: ${{ secrets.OPKG_SIGNING_KEY }}
-          OPKG_SIGNING_PUBLIC_KEY: ${{ secrets.OPKG_SIGNING_PUBLIC_KEY }}
-          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
-        run: |
-          test -n "$OPKG_SIGNING_KEY"
-          test -n "$OPKG_SIGNING_PUBLIC_KEY"
-          test -n "$APK_SIGNING_KEY"
-          mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s' "$OPKG_SIGNING_KEY" > "$RUNNER_TEMP/keys/opkg.sec"
-          printf '%s' "$OPKG_SIGNING_PUBLIC_KEY" > "$RUNNER_TEMP/keys/opkg.pub"
-          printf '%s' "$APK_SIGNING_KEY" > "$RUNNER_TEMP/keys/apk.pem"
-          chmod 600 "$RUNNER_TEMP/keys/opkg.sec" "$RUNNER_TEMP/keys/apk.pem"
-      - name: Prepare exact SDK APK and usign tools
-        if: steps.inventory.outputs.count != '0'
-        id: sdk
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends zstd
-          python ci/prepare_apk_tool.py \
-            --architectures "$RUNNER_TEMP/plan/architectures.json" \
-            --output "$RUNNER_TEMP/apk-sdk" \
-            --github-output "$GITHUB_OUTPUT"
-      - name: Verify, compose, sign and protect previous assets
+      - name: Compose package-only release for rustwrt-site
         if: steps.inventory.outputs.count != '0'
         id: prepare
         run: |
-          python ci/incremental_release.py \
+          mkdir -p "$RUNNER_TEMP/publication"
+          python ci/site_release.py \
             --plan "$RUNNER_TEMP/plan/plan.json" \
             --assembly "$RUNNER_TEMP/assembly/assembly.json" \
             --built-assets "$RUNNER_TEMP/assembly" \
             --stable-assets "$RUNNER_TEMP/current" \
-            --output "$RUNNER_TEMP/publication" \
+            --output "$RUNNER_TEMP/publication/staged" \
             --build-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --usign-key "$RUNNER_TEMP/keys/opkg.sec" \
-            --usign-public "$RUNNER_TEMP/keys/opkg.pub" \
-            --apk-key "$RUNNER_TEMP/keys/apk.pem" \
-            --apk-tools "${{ steps.sdk.outputs.apk_tools }}" \
-            --usign-tool "${{ steps.sdk.outputs.usign_tool }}" \
             --github-output "$GITHUB_OUTPUT"
-      - name: Upload signed assets; update stable metadata last
-        if: steps.prepare.outputs.has_update == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python ci/publish_release.py --assets "$RUNNER_TEMP/publication/generated/assets"
-      - name: Retire superseded files only after complete remote verification
+      - name: Publish verified APK/IPK and retire obsolete assets
         if: steps.prepare.outputs.has_update == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python ci/retire_incremental.py \
-            --retire "$RUNNER_TEMP/publication/retire-after-verified-publish.json" \
-            --manifest "$RUNNER_TEMP/publication/generated/assets/package-feed.json" \
-            --state "$RUNNER_TEMP/publication/generated/assets/build-state.json" \
-            --enabled
-      - name: Record publication evidence
+          current_sha=$(sha256sum "$RUNNER_TEMP/current/package-feed.json" | cut -d ' ' -f 1)
+          python ci/publish_site_release.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --staged "$RUNNER_TEMP/publication/staged" \
+            --previous "$RUNNER_TEMP/current" \
+            --expected-manifest-sha "$current_sha" \
+            --execute
+      - name: Notify rustwrt-site to rebuild and sign feeds
+        if: steps.prepare.outputs.has_update == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.BOOTSTRAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Cross-repository token unavailable; scheduled site refresh remains fallback"
+            exit 0
+          fi
+          gh api -X POST repos/rustwrt/rustwrt-site/dispatches \
+            -f event_type=rustwrt-stable-updated \
+            -f client_payload[upstream]=rustwrt/packages \
+            -f client_payload[tag]=stable \
+            -f client_payload[source_run_id]="${{ inputs.source_run_id }}"
+      - name: Record package publication evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: incremental-publication-${{ inputs.source_run_id }}-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/publication/retire-after-verified-publish.json
-            ${{ runner.temp }}/publication/generated/assets/package-feed.json
-            ${{ runner.temp }}/publication/generated/assets/SHA256SUMS
+          path: ${{ runner.temp }}/publication/staged/package-feed.json
           if-no-files-found: ignore
           retention-days: 30

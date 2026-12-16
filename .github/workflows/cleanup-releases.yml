@@ -1,10 +1,10 @@
-name: Cleanup RustWRT stable assets
+name: Audit RustWRT stable assets
 
 on:
   workflow_dispatch:
     inputs:
       apply:
-        description: Delete assets instead of producing a dry-run report
+        description: Delete assets not referenced by package-feed.json
         type: boolean
         default: false
   schedule:
@@ -12,14 +12,13 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 concurrency:
-  group: rustwrt-stable-release
+  group: rustwrt-incremental-stable
   cancel-in-progress: false
 
 jobs:
-  cleanup:
+  audit:
     if: github.repository == 'rustwrt/packages'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -27,15 +26,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Download current verified state
+      - name: Download authoritative manifest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/state"
-          gh release download stable --repo "$GITHUB_REPOSITORY" --pattern build-state.json --dir "$RUNNER_TEMP/state"
-      - name: Review legacy assets without deleting managed or still referenced packages
+          mkdir -p "$RUNNER_TEMP/release"
+          gh release download stable \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern package-feed.json \
+            --dir "$RUNNER_TEMP/release"
+      - name: Audit exact package-only inventory
         env:
           GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ inputs.apply || false }}
         run: |
-          echo "::notice::Legacy cleanup is dry-run only while incremental publisher owns deletions."
-          echo "::notice::Incremental publisher removes replaced package and feed assets after remote digest verification."
+          args=()
+          if [ "$APPLY" = true ]; then args+=(--execute); fi
+          python ci/cleanup_site_release.py \
+            --manifest "$RUNNER_TEMP/release/package-feed.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            "${args[@]}"
