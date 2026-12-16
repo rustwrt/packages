@@ -13,16 +13,15 @@ from common import canonical_json, load_json, safe_id, save_json, sha256_bytes, 
 FINGERPRINT_SCHEMA = 4
 
 
-# Changes to tests, cache eviction and release formatting do not change
-# compiled package bytes. These sources can affect ABI/package production and
-# therefore MUST invalidate any previously verified build.
+# Changes to tests, planning, cache eviction and release formatting do not
+# change compiled package bytes. The inputs below can affect ABI/package
+# production and therefore MUST invalidate any previously verified build.
 BUILD_PIPELINE_INPUTS = (
     "ci/build_sdk.py",
     "ci/build_shard.py",
     "ci/build_cache.py",
     "ci/sdk_cache.py",
     "ci/prepared_sdk_cache.py",
-    "ci/resolve_build_matrix.py",
     "ci/discover_architectures.py",
     "ci/discover_packages.py",
     "ci/package_formats.py",
@@ -150,16 +149,18 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
                     "sdk_sha256": sdk["sdk_sha256"],
                 }
                 old = previous_entries.get(key)
-                valid_old = old and old.get("fingerprint") == fingerprint and (
-                    old.get("assets") or old.get("status") == "unsupported"
-                )
+                reusable_old = old and (old.get("assets") or old.get("status") == "unsupported")
+                valid_old = reusable_old and old.get("fingerprint") == fingerprint
                 if valid_old and not full:
                     reused[key] = old
                     continue
-                if not full and package["name"] not in affected and old is not None:
-                    # SDK/config changes are represented by the fingerprint, so an unequal
-                    # old entry must be rebuilt even when the source diff is empty.
-                    pass
+                if not full and package["name"] not in affected:
+                    # Only the explicit affected-package closure may enter the build matrix.
+                    # Preserve a prior verified entry even when an older fingerprint schema
+                    # differs; a build-input/config change is classified globally upstream.
+                    if reusable_old:
+                        reused[key] = old
+                    continue
                 group_architecture = str(sdk["architecture"])
                 group_key = "|".join((str(track["id"]), group_architecture, str(sdk["sdk_sha256"])))
                 group = groups.setdefault(group_key, {

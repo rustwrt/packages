@@ -46,6 +46,7 @@ class PackageDiscoveryTests(unittest.TestCase):
             ".github/workflows/build-packages.yml",
             ".github/workflows/incremental-publish.yml",
             "ci/incremental_release.py",
+            "ci/resolve_build_matrix.py",
             "ci/site_release.py",
             "tests/ci/test_incremental_release.py",
         ], packages)
@@ -398,7 +399,11 @@ class PipelineFingerprintTests(unittest.TestCase):
                 {"files": ["utils/example/Makefile"], "packages": ["example"]}, False,
             )
             previous = {"entries": {
-                key: {**value, "assets": [{"name": "example.apk", "sha256": "b" * 64}]}
+                key: {
+                    **value,
+                    "fingerprint": "0" * 64,
+                    "assets": [{"name": "example.apk", "sha256": "b" * 64}],
+                }
                 for key, value in initial["expected"].items()
             }}
             reused = resolve_build_matrix.resolve(
@@ -408,6 +413,12 @@ class PipelineFingerprintTests(unittest.TestCase):
             self.assertEqual(reused["build_entry_count"], 0)
             self.assertEqual(reused["matrix"], {"include": []})
             self.assertEqual(set(reused["reused"]), set(initial["expected"]))
+            affected = resolve_build_matrix.resolve(
+                root, package_data, architecture_data, previous,
+                {"files": ["utils/example/Makefile"], "packages": ["example"]}, False,
+            )
+            self.assertEqual(affected["build_entry_count"], 1)
+            self.assertEqual(affected["reused"], {})
 
 
 class KwrtKconfigTests(unittest.TestCase):
