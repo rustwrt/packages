@@ -16,7 +16,7 @@ RustWRT distributes prebuilt OpenWrt packages; it does not build or fork firmwar
 
 `<channel>/<release>/<target>/<subtarget>/<architecture>/<package-manager>/`
 
-Each published feed must contain the correct package index and signatures for its package manager. Signing private keys stay outside Git; only public verification keys may be published.
+APK and IPK feeds are published side by side with separate native indexes: `packages.adb` for APK and `Packages.gz` for OPKG/IPK, each with its own signatures. Signing private keys stay outside Git; only public verification keys may be published.
 
 ## Workflow
 
@@ -31,4 +31,4 @@ The installer must identify `/etc/openwrt_release`, `opkg`/`apk`, architecture, 
 
 ## Repository roles
 
-Existing `net/`, `luci/`, `development/` and `tools/` remain package sources. `repository/config` stores policy; `scripts/compatibility` detects targets; `scripts/repository` handles index/sign/publish; `scripts/installer` contains onboarding; `tests/repository` validates feeds.
+Public package sources live in `net/`, `luci/` and `utils/`. Local-only development trees under `development/` are not published from this repository. `repository/config` stores policy; `scripts/compatibility` detects targets; `scripts/repository` handles index/sign/publish; `scripts/installer` contains onboarding; `tests/repository` validates feeds.

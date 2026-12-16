@@ -10,7 +10,7 @@ The repository builds packages only on GitHub Actions. A push to `main` discover
 
 Both tracks use the same discovered OpenWrt 25.x SDK inventory and target ABI. The IPK track applies the KWRT OPKG build mode (`CONFIG_USE_APK=n` plus the OPKG host tool) without substituting a 24.x toolchain. OpenWrt and ImmortalWrt are compatibility labels, not duplicate SDK build matrices.
 
-Package architecture comes from each SDK's official `profiles.json`; it is not a hard-coded CPU list. Native recipes build once per compatible package architecture. Recipes declaring `PKGARCH:=all` are built once per package-manager track. Resolved SDK entries are balanced into twelve external Actions shards (up to six running at once), so GitHub does not create one visible job per architecture. A package rejected by the SDK's own constraints is recorded as unsupported rather than silently omitted.
+Package architecture comes from each SDK's official `profiles.json`; it is not a hard-coded CPU list. Native recipes build once per compatible package architecture. Recipes declaring `PKGARCH:=all` are built once per package-manager track. Resolved SDK entries become matrix jobs grouped by architecture and package-manager track; GitHub Actions concurrency limits how many run at once, so additional jobs remain queued until a runner is available. A package rejected by the SDK's own constraints is recorded as unsupported rather than silently omitted.
 
 ## Incremental builds
 

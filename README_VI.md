@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Gói phần mềm cho OpenWrt từ 24.x trở lên.
+Gói phần mềm cho OpenWrt 25.12, phát hành qua feed APK và IPK có chữ ký.
 
 [Website](https://rustwrt.pages.dev/vi/) · [Gói phần mềm](https://rustwrt.pages.dev/vi/packages/) · [Kho gói](https://rustwrt.pages.dev/vi/feeds/) · [Cài đặt](https://rustwrt.pages.dev/vi/docs/customfeeds/)
 

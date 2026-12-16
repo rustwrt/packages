@@ -109,6 +109,10 @@ AGENTS.md
 /net/netbraid/
 /luci/luci-app-netbraid/
 /luci/luci-i18n-netbraid-*/
+/development/netbraid/
+
+# rustwrt-pkgmgr: local development until explicitly approved for publication
+/development/rustwrt-pkgmgr/
 
 # Local package release artifacts; publish via GitHub Releases only
 /releases/
