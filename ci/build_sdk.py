@@ -183,6 +183,23 @@ EXTERNAL_RUST_TARGETS = {
 }
 
 
+def prebuilt_cache_dir(entry, root: Path, architecture: str, target_arg: str) -> Path:
+    """Cache key for external-Rust binaries shared by APK/IPK entries."""
+    digest = hashlib.sha256()
+    digest.update(architecture.encode())
+    digest.update(EXTERNAL_RUST_TOOLCHAIN.encode())
+    digest.update(str(entry.get("sdk_sha256", "")).encode())
+    crate = root / "utils" / "sponsorblocktv" / "rust"
+    for path in sorted(crate.rglob("*")):
+        if path.is_file() and "target" not in path.relative_to(crate).parts:
+            digest.update(str(path.relative_to(crate)).encode())
+            digest.update(path.read_bytes())
+    if target_arg.endswith(".json"):
+        digest.update((root / target_arg).read_bytes())
+    cache_root = Path(os.environ.get("RUSTWRT_PREBUILT_CACHE_DIR", root / ".cache" / "rustwrt-prebuilt"))
+    return cache_root / f"{architecture}-{digest.hexdigest()[:16]}"
+
+
 def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Path | None:
     """Cross-build sponsorblocktv binaries for external-Rust architectures."""
     architecture = str(entry.get("architecture", ""))
@@ -190,6 +207,15 @@ def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Pat
     if spec is None:
         return None
     target_arg, target_name = spec
+    cache_dir = prebuilt_cache_dir(entry, root, architecture, target_arg)
+    binaries = ("sponsorblocktv-cast-bridge", "sponsorblocktv-engine")
+    if all((cache_dir / binary).is_file() for binary in binaries):
+        print(f"Reusing cached external-Rust prebuilt {cache_dir}", flush=True)
+        prebuilt = temporary / "prebuilt"
+        prebuilt.mkdir(parents=True, exist_ok=True)
+        for binary in binaries:
+            shutil.copy2(cache_dir / binary, prebuilt / binary)
+        return prebuilt
     if target_arg.endswith(".json"):
         target_arg = str(root / target_arg)
     # OpenSSL headers/libs must exist in the SDK staging dir before cargo.
@@ -264,7 +290,10 @@ def strip_unneeded_kernel_packages(config: Path, keep: set[str]) -> None:
             continue
         if re.match(r"^CONFIG_DEFAULT_(?!TARGET_)[^=]+=y$", line):
             continue
+        if re.match(r"^CONFIG_ALL(_KMODS|_NONSHARED)?=y$", line):
+            continue
         kept.append(line)
+    kept.extend(f"# CONFIG_{symbol} is not set" for symbol in ("ALL", "ALL_KMODS", "ALL_NONSHARED"))
     config.write_text("\n".join(kept) + "\n", encoding="utf-8")
 
 
@@ -312,6 +341,11 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
                 handle.write(f"{package_symbol(str(package['name']))}=m\n")
         live(["make", "defconfig"], sdk)
         strip_unneeded_kernel_packages(config, set(selected))
+        ccache_dir = os.environ.get("RUSTWRT_CCACHE_DIR")
+        if ccache_dir:
+            Path(ccache_dir).mkdir(parents=True, exist_ok=True)
+            set_config(config, "CONFIG_CCACHE", "y")
+            set_config(config, "CONFIG_CCACHE_DIR", f'"{ccache_dir}"')
         live(["make", "defconfig"], sdk)
         config_text = config.read_text(encoding="utf-8", errors="replace")
         actual_format = "apk" if re.search(r"^CONFIG_USE_APK=y$", config_text, re.M) else "ipk"

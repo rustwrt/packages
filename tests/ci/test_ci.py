@@ -166,6 +166,9 @@ class SdkConfigurationTests(unittest.TestCase):
                 "CONFIG_PACKAGE_firewall4=y\n"
                 "CONFIG_PACKAGE_libopenssl-afalg=m\n"
                 "CONFIG_PACKAGE_sponsorblocktv=m\n"
+                "CONFIG_ALL=y\n"
+                "CONFIG_ALL_KMODS=y\n"
+                "CONFIG_ALL_NONSHARED=y\n"
                 "CONFIG_USE_APK=y\n",
                 encoding="utf-8",
             )
@@ -175,7 +178,10 @@ class SdkConfigurationTests(unittest.TestCase):
                 "CONFIG_TARGET_malta=y\n"
                 "CONFIG_DEFAULT_TARGET_malta_le64=y\n"
                 "CONFIG_PACKAGE_sponsorblocktv=m\n"
-                "CONFIG_USE_APK=y\n",
+                "CONFIG_USE_APK=y\n"
+                "# CONFIG_ALL is not set\n"
+                "# CONFIG_ALL_KMODS is not set\n"
+                "# CONFIG_ALL_NONSHARED is not set\n",
             )
 
     def test_disabled_config_replaces_prior_comment(self) -> None:
