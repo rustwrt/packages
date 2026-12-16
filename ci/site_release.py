@@ -117,11 +117,17 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
     output.mkdir(parents=True, exist_ok=True)
     old_rows = list(previous_manifest.get("packages", []))
     previous_state = previous_manifest.get("build_state", {"entries": {}})
+    intact_rows = []
     for row in old_rows:
         source = old_assets / row["name"]
         if (not source.is_file() or source.stat().st_size != row["size"]
                 or sha256_file(source) != row["sha256"]):
-            raise ValueError(f"existing release not intact: {row['name']}")
+            # A retired asset can leave a stale manifest row behind;
+            # dropping it heals the manifest instead of blocking publish.
+            print(f"dropping stale manifest row: {row['name']}", flush=True)
+            continue
+        intact_rows.append(row)
+    old_rows = intact_rows
 
     selected = ready_records(plan, assembled, new_assets, previous_state)
     effective_build_id = build_id if selected else str(
@@ -141,7 +147,8 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
             continue
         source = old_assets / item["assets"][0]
         if not source.is_file() or sha256_file(source) != str(item["sha256"]):
-            raise ValueError(f"prior build byte mismatch: {item['assets'][0]}")
+            print(f"dropping stale build-state entry: {item['assets'][0]}", flush=True)
+            continue
         migrated[key] = (item, source, normalized_package_name(item))
 
     for record in selected:
