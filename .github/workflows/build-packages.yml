@@ -238,3 +238,21 @@ jobs:
             --ref "$GITHUB_REF_NAME" \
             -f source_run_id="$SOURCE_RUN_ID" \
             -f source_sha="$SOURCE_SHA"
+  publish-final:
+    needs: [plan, build]
+    if: always() && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || inputs.publish_stable == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch final incremental publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Close the race where the last shard's dispatch failed transiently
+          # or an earlier publish ran before the final artifact existed.
+          # Duplicate dispatches are harmless: publish concurrency keeps one
+          # pending run, which sees every completed artifact.
+          gh workflow run incremental-publish.yml --repo "$GITHUB_REPOSITORY" \
+            --ref "$GITHUB_REF_NAME" \
+            -f source_run_id="$GITHUB_RUN_ID" \
+            -f source_sha="$GITHUB_SHA"

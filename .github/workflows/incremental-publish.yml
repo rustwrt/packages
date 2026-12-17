@@ -10,6 +10,10 @@ on:
         description: Expected source commit for this build
         type: string
         required: true
+      publisher_sha:
+        description: Optional publisher revision pin (defaults to branch head at run start)
+        type: string
+        required: false
 
 permissions:
   contents: write
@@ -26,20 +30,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.source_sha }}
+          # Publisher code from branch head at run start, so a [skip ci]
+          # publish fix applies without rebuilding. source_sha stays
+          # artifact provenance, verified as an ancestor below.
+          ref: ${{ inputs.publisher_sha || github.ref_name }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Match this exact source revision
+      - name: Verify publisher descends from source revision
         env:
           EXPECTED_SHA: ${{ inputs.source_sha }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$EXPECTED_SHA" = "$(git rev-parse HEAD)" || {
-            echo "::notice::Source revision changed; publisher will not mix commits"; exit 1;
+          publisher_sha=$(git rev-parse HEAD)
+          git cat-file -e "$EXPECTED_SHA^{commit}"
+          git merge-base --is-ancestor "$EXPECTED_SHA" "$publisher_sha" || {
+            echo "::error::Publisher $publisher_sha is not a descendant of source $EXPECTED_SHA"; exit 1;
           }
+          echo "Publisher revision: $publisher_sha (source: $EXPECTED_SHA)"
           actual=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .head_sha)
           test "$EXPECTED_SHA" = "$actual"
           name=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .name)

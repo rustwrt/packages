@@ -13,24 +13,27 @@ def ready_records(plan: dict[str, Any], assembly: dict[str, Any],
     """Admit exact planned builds only when their RustWRT dependencies are ready."""
     expected = plan["expected"]
     records: dict[str, dict[str, Any]] = {}
-    planned_keys = {
-        str(item["state_key"]) for item in assembly["records"]
-        if str(item["state_key"]) in expected
-        and item["fingerprint"] == expected[str(item["state_key"])]["fingerprint"]
-    }
-    for item in assembly["records"]:
+    # Deterministic order so universal duplicates resolve identically
+    # regardless of shard completion order.
+    ordered = sorted(assembly["records"],
+                       key=lambda item: (str(item["state_key"]), str(item.get("sha256", ""))))
+    for item in ordered:
         key = str(item["state_key"])
-        if key not in expected or item["fingerprint"] != expected[key]["fingerprint"]:
+        if key not in expected:
+            raise ValueError(f"unplanned SDK result: {key}")
+        if item["fingerprint"] != expected[key]["fingerprint"]:
             # Universal packages are rebuilt in more than one shard; the
-            # duplicate carries that shard's entry fingerprint. When the
-            # exact planned build is also present, ignore the duplicate.
-            if key in planned_keys:
+            # duplicate carries that shard's entry fingerprint. Skip it and
+            # wait for the exact planned build instead of failing publish.
+            if expected[key].get("architecture") == "all":
                 continue
-            raise ValueError(f"unplanned SDK result or fingerprint mismatch: {key}")
+            raise ValueError(f"fingerprint mismatch: {key}")
         verified = verify_record(item, assets)
         if key in records and records[key]["sha256"] != verified["sha256"]:
+            if expected[key].get("architecture") == "all":
+                continue  # keep smallest-sha record (sorted order)
             raise ValueError(f"conflicting artifacts for state: {key}")
-        records[key] = verified
+        records.setdefault(key, verified)
 
     published = {
         key for key, entry in prior_state.get("entries", {}).items()

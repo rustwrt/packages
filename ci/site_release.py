@@ -152,6 +152,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
         migrated[key] = (item, source, normalized_package_name(item))
 
     live_names = {row["name"]: row["sha256"] for row in old_rows}
+    applied = 0
     for record in selected:
         key = str(record["state_key"])
         probe = {**plan["expected"][key], "control": record["control"], "assets": [record["asset"]]}
@@ -175,6 +176,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
             "abi_assembly": record.get("abi_assembly", "split"),
         }
         if supported(item):
+            applied += 1
             state["entries"][key] = item
             migrated[key] = (item, new_assets / record["asset"], normalized_package_name(item))
 
@@ -214,7 +216,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
     manifest = {
         "schema": 2,
         "channel": "stable",
-        "build_id": effective_build_id,
+        "build_id": build_id if applied else str(previous_manifest.get("build_id", effective_build_id)),
         "packages": sorted(retained + list(fresh.values()), key=lambda row: row["name"]),
         "apk_indexes": [],
         "feeds": [],
@@ -225,7 +227,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
     if len(package_names) != len(set(package_names)):
         raise ValueError("duplicate manifest filenames")
     save_json(output / "package-feed.json", manifest)
-    changed = bool(selected) or migration_changed or previous_manifest.get("schema") != 2 or "build_state" not in previous_manifest
+    changed = bool(applied) or migration_changed or previous_manifest.get("schema") != 2 or "build_state" not in previous_manifest
     print(
         "SITE RELEASE", len(manifest["packages"]), "packages;",
         len(selected), "new;", len(migrated), "state entries;",

@@ -136,9 +136,6 @@ class IncrementalSelectionTests(unittest.TestCase):
                  "sponsorblocktv", "sponsorblocktv"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class LiveAssetImmutabilityTests(unittest.TestCase):
     def test_same_name_rebuild_keeps_live_bytes(self):
         name = "luci-app-warp_0.1.0-r2_all_openwrt-25.12.ipk"
@@ -177,3 +174,38 @@ class LiveAssetImmutabilityTests(unittest.TestCase):
             rows = {row["name"]: row for row in manifest["packages"]}
             self.assertEqual(rows[name]["sha256"], old_sha)
             self.assertEqual((root / "out" / name).read_bytes(), old)
+
+class UniversalDuplicateTests(unittest.TestCase):
+    def _case(self, records):
+        key = "ipk-25|all|luci-app-x"
+        expected = {key: {"package": "luci-app-x", "track": "ipk-25",
+                          "architecture": "all", "fingerprint": "planned"}}
+        with mock.patch.object(publication, "verify_record", side_effect=lambda item, _: item):
+            return publication.ready_records({"expected": expected}, {"records": records}, Path("."), {"entries": {}})
+
+    def test_duplicate_alone_waits_instead_of_failing(self):
+        dup = {"state_key": "ipk-25|all|luci-app-x", "fingerprint": "other-shard",
+               "name": "luci-app-x", "format": "ipk", "control": {"Package": "luci-app-x"},
+               "asset": "x.ipk", "sha256": "a" * 64}
+        self.assertEqual(self._case([dup]), [])
+
+    def test_duplicate_same_fingerprint_different_sha_is_deterministic(self):
+        base = {"state_key": "ipk-25|all|luci-app-x", "fingerprint": "planned",
+                "name": "luci-app-x", "format": "ipk", "control": {"Package": "luci-app-x"},
+                "asset": "x.ipk"}
+        got = self._case([{**base, "sha256": "b" * 64}, {**base, "sha256": "a" * 64}])
+        self.assertEqual([r["sha256"] for r in got], ["a" * 64])
+
+
+class PublisherWorkflowTests(unittest.TestCase):
+    def test_publisher_not_pinned_to_source_revision(self):
+        text = (ROOT / ".github/workflows/incremental-publish.yml").read_text()
+        self.assertNotIn("ref: ${{ inputs.source_sha }}", text)
+        self.assertIn("merge-base --is-ancestor", text)
+        build = (ROOT / ".github/workflows/build-packages.yml").read_text()
+        self.assertIn("publish-final:", build)
+        self.assertIn("max-parallel: 19", build)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -126,6 +126,7 @@ def publish(repo: str, staged: Path, previous: Path,
         if not path.is_file() or sha256_file(path) != row["sha256"]:
             raise RuntimeError(f"rollback package missing or damaged: {row['name']}")
 
+    old_names = {row["name"] for row in old_manifest_data.get("packages", [])}
     for name in names:
         current = remote.get(name)
         path = staged / name
@@ -133,7 +134,16 @@ def publish(repo: str, staged: Path, previous: Path,
             current.get("digest") != "sha256:" + sha256_file(path)
             or current["size"] != path.stat().st_size
         ):
-            raise ValueError(f"package naming collision with live release: {name}")
+            if name in old_names:
+                raise ValueError(f"package naming collision with live release: {name}")
+            # Orphan from a crashed publish: uploaded but never referenced
+            # by the manifest. Manifest is the source of truth, so retire
+            # the orphan and upload the staged bytes instead of failing
+            # every subsequent publish.
+            print("RETIRE-ORPHAN", name, flush=True)
+            gh("api", "--method", "DELETE",
+               f"repos/{repo}/releases/assets/{current['id']}")
+            del remote[name]
 
     manifest_changed = False
     try:

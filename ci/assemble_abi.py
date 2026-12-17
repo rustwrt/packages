@@ -229,6 +229,13 @@ def main() -> None:
             for record in assembled:
                 source = Path(record["_source_dir"]) / record["asset"]
                 destination = args.output / record["asset"]
+                if destination.exists() and sha256_file(destination) != record["sha256"]:
+                    # Same asset name, different bytes: keep both under a
+                    # digest-qualified name instead of silently keeping the
+                    # first record's bytes for the second.
+                    stem, dot, suffix = record["asset"].rpartition(".")
+                    record["asset"] = f"{stem}--{record['sha256'][:12]}{dot}{suffix}"
+                    destination = args.output / record["asset"]
                 if not destination.exists():
                     shutil.copy2(source, destination)
         final_records.extend({key: value for key, value in record.items() if key != "_source_dir"} for record in assembled)
