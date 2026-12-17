@@ -5,8 +5,12 @@ from __future__ import annotations
 
 import json
 import re
+import os
+import os
 import shutil
 import subprocess
+import tarfile
+import tarfile
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -29,11 +33,50 @@ def parse_control(text: str) -> dict[str, str]:
 
 
 def _safe_tar_members(archive: Path) -> None:
-    result = subprocess.run(["tar", "-tf", str(archive)], check=True, text=True, stdout=subprocess.PIPE)
-    for name in result.stdout.splitlines():
-        path = Path(name)
-        if path.is_absolute() or ".." in path.parts:
-            raise ValueError(f"unsafe archive member: {name}")
+    with tarfile.open(archive) as tar:
+        for member in tar.getmembers():
+            path = Path(member.name)
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError(f"unsafe archive member: {member.name}")
+
+
+def _extract_tar(archive: Path, output: Path) -> None:
+    _safe_tar_members(archive)
+    with tarfile.open(archive) as tar:
+        for member in tar.getmembers():
+            target = output / member.name
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif member.issym():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.unlink(missing_ok=True)
+                try:
+                    os.symlink(member.linkname, target)
+                except OSError:
+                    target.write_text(member.linkname, encoding="utf-8")
+            elif member.isfile():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source = tar.extractfile(member)
+                target.write_bytes(source.read() if source else b"")
+                try:
+                    target.chmod(member.mode & 0o7777)
+                except OSError:
+                    pass
+
+
+def _extract_ar(package: Path, outer: Path) -> None:
+    data = package.read_bytes()
+    if not data.startswith(b"!<arch>\n"):
+        raise ValueError(f"invalid ar archive: {package}")
+    offset = 8
+    while offset + 60 <= len(data):
+        header = data[offset:offset + 60]
+        name = header[0:16].decode("ascii", "replace").strip().rstrip("/")
+        size = int(header[48:58].decode("ascii").strip() or "0")
+        body = data[offset + 60:offset + 60 + size]
+        if name and name not in ("/", "//"):
+            (outer / Path(name).name).write_bytes(body)
+        offset += 60 + size + (size % 2)
 
 
 def unpack_ipk(package: Path, destination: Path) -> tuple[Path, Path]:
@@ -47,19 +90,16 @@ def unpack_ipk(package: Path, destination: Path) -> tuple[Path, Path]:
     with package.open("rb") as handle:
         is_ar = handle.read(8) == b"!<arch>\n"
     if is_ar:
-        subprocess.run(["ar", "x", str(package)], cwd=outer, check=True)
+        _extract_ar(package, outer)
     else:
-        _safe_tar_members(package)
-        subprocess.run(["tar", "-xf", str(package), "-C", str(outer)], check=True)
+        _extract_tar(package, outer)
     control_archive = next(iter(sorted(outer.glob("control.tar.*"))), None)
     data_archive = next(iter(sorted(outer.glob("data.tar.*"))), None)
     if not control_archive or not data_archive:
         raise ValueError(f"invalid IPK members: {package}")
     for archive, output in ((control_archive, control), (data_archive, data)):
-        _safe_tar_members(archive)
-        subprocess.run(["tar", "-xf", str(archive), "-C", str(output)], check=True)
+        _extract_tar(archive, output)
     return control, data
-
 
 def inspect_ipk(package: Path) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="rustwrt-ipk-") as temporary:
