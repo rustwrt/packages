@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sys
+import hashlib
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ci"))
 
 import incremental_release as publication
+import site_release
 
 
 class IncrementalSelectionTests(unittest.TestCase):
@@ -135,3 +138,42 @@ class IncrementalSelectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LiveAssetImmutabilityTests(unittest.TestCase):
+    def test_same_name_rebuild_keeps_live_bytes(self):
+        name = "luci-app-warp_0.1.0-r2_all_openwrt-25.12.ipk"
+        old = b"live-bytes"
+        new = b"rebuilt-bytes!"
+        old_sha = hashlib.sha256(old).hexdigest()
+        key = "ipk-25|25.12.6|opkg|all|universal|luci-app-warp"
+        control = {"Package": "luci-app-warp", "Version": "0.1.0-r2",
+                   "Architecture": "all", "Depends": ""}
+        entry = {"package": "luci-app-warp", "format": "ipk",
+                 "firmware": "25.12.6", "architecture": "all",
+                 "track": "ipk-25", "manager": "opkg", "status": "built",
+                 "assets": [name], "sha256": old_sha, "size": len(old),
+                 "control": control, "fingerprint": "old"}
+        previous = {"build_id": "old", "packages": [{
+            "name": name, "package": "luci-app-warp", "version": "0.1.0-r2",
+            "format": "ipk", "arch": "all",
+            "firmware": {"version": "25.12.6"},
+            "sha256": old_sha, "size": len(old)}],
+            "build_state": {"entries": {key: entry}}}
+        plan = {"expected": {key: {**entry, "fingerprint": "new"}}}
+        record = {"state_key": key, "asset": "orig.ipk",
+                  "sha256": hashlib.sha256(new).hexdigest(), "size": len(new),
+                  "control": control, "original_filename": "orig.ipk",
+                  "abi_key": "all"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "old").mkdir(); (root / "new").mkdir()
+            (root / "old" / name).write_bytes(old)
+            (root / "new" / "orig.ipk").write_bytes(new)
+            with mock.patch.object(site_release, "ready_records",
+                                   return_value=[record]):
+                manifest, _ = site_release.produce(
+                    previous, root / "old", {}, root / "new", plan,
+                    root / "out", "new-build")
+            rows = {row["name"]: row for row in manifest["packages"]}
+            self.assertEqual(rows[name]["sha256"], old_sha)
+            self.assertEqual((root / "out" / name).read_bytes(), old)

@@ -151,8 +151,18 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
             continue
         migrated[key] = (item, source, normalized_package_name(item))
 
+    live_names = {row["name"]: row["sha256"] for row in old_rows}
     for record in selected:
         key = str(record["state_key"])
+        probe = {**plan["expected"][key], "control": record["control"], "assets": [record["asset"]]}
+        live_name = normalized_package_name(probe)
+        if live_name in live_names and live_names[live_name] != record["sha256"]:
+            # Same filename/version already published with different bytes
+            # (non-deterministic universal rebuild). Release assets are
+            # immutable: keep the live bytes; a real change must bump
+            # the package version/release.
+            print(f"keeping live asset, skipping rebuild: {live_name}", flush=True)
+            continue
         item = {
             **plan["expected"][key],
             "status": "built",
