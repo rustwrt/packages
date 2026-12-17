@@ -179,8 +179,30 @@ EXTERNAL_RUST_TARGETS = {
     # architecture: (cargo --target argument, target name for env vars)
     "armeb_xscale": ("ci/rust-targets/armeb-unknown-linux-musleabi.json", "armeb-unknown-linux-musleabi"),
     "mips64_mips64r2": ("mips64-openwrt-linux-musl", "mips64-openwrt-linux-musl"),
+    "mips64_octeonplus": ("mips64-openwrt-linux-musl", "mips64-openwrt-linux-musl"),
     "mips64el_mips64r2": ("ci/rust-targets/mips64el-openwrt-linux-musl.json", "mips64el-openwrt-linux-musl"),
 }
+
+
+def external_rust_spec(architecture: str) -> tuple[str, str] | None:
+    """Return the external-Rust target for a package architecture.
+
+    The SponsorBlockTV Makefile switches to external Rust by ARCH
+    (armeb/mips64/mips64el), so every architecture variant of those
+    families needs a target here; an exact-name miss must not silently
+    drop SPONSORBLOCKTV_PREBUILT_DIR and fail packaging. Variants share
+    the family target and link against their own SDK sysroot.
+    """
+    spec = EXTERNAL_RUST_TARGETS.get(architecture)
+    if spec is not None:
+        return spec
+    if architecture.startswith("armeb_"):
+        return EXTERNAL_RUST_TARGETS["armeb_xscale"]
+    if architecture.startswith("mips64el_"):
+        return EXTERNAL_RUST_TARGETS["mips64el_mips64r2"]
+    if architecture.startswith("mips64_"):
+        return EXTERNAL_RUST_TARGETS["mips64_mips64r2"]
+    return None
 
 
 def prebuilt_cache_dir(entry, root: Path, architecture: str, target_arg: str) -> Path:
@@ -203,7 +225,7 @@ def prebuilt_cache_dir(entry, root: Path, architecture: str, target_arg: str) ->
 def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Path | None:
     """Cross-build sponsorblocktv binaries for external-Rust architectures."""
     architecture = str(entry.get("architecture", ""))
-    spec = EXTERNAL_RUST_TARGETS.get(architecture)
+    spec = external_rust_spec(architecture)
     if spec is None:
         return None
     target_arg, target_name = spec
@@ -267,6 +289,11 @@ def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Pat
         if not source.is_file():
             raise RuntimeError(f"external Rust build produced no {binary}")
         shutil.copy2(source, prebuilt / binary)
+    # Populate the shared prebuilt cache so the paired APK/IPK entry and
+    # later runs reuse these binaries instead of rebuilding with cargo.
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    for binary in binaries:
+        shutil.copy2(prebuilt / binary, cache_dir / binary)
     return prebuilt
 
 
@@ -325,9 +352,10 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
             live(["./scripts/feeds", "install", "-p", "rustwrt", name], sdk)
         # SponsorBlockTV explicitly includes the rust host makefile from
         # feeds/packages/lang/rust; ensure its source package is installed.
-        if "sponsorblocktv" in selected and str(entry.get("architecture", "")) not in EXTERNAL_RUST_TARGETS:
+        external_rust = external_rust_spec(str(entry.get("architecture", ""))) is not None
+        if "sponsorblocktv" in selected and not external_rust:
             live(["./scripts/feeds", "install", "-p", "packages", "rust"], sdk)
-        if "sponsorblocktv" in selected and str(entry.get("architecture", "")) in EXTERNAL_RUST_TARGETS:
+        if "sponsorblocktv" in selected and external_rust:
             # External-Rust prebuild needs target OpenSSL in staging first.
             live(["./scripts/feeds", "install", "-p", "packages", "openssl"], sdk)
 
@@ -353,6 +381,18 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
             raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
         supported = []
         unsupported = []
+        # Cross-build external-Rust binaries once per entry. The prebuilt
+        # dir is passed to every package command below, not only to
+        # sponsorblocktv itself: a dependent package (luci-app) can pull
+        # sponsorblocktv into its own make invocation, which must not
+        # compile it without SPONSORBLOCKTV_PREBUILT_DIR.
+        prebuilt = None
+        if "sponsorblocktv" in selected and external_rust:
+            prebuilt = external_rust_prebuilt(entry, root, sdk, temporary)
+            if prebuilt is None:
+                raise RuntimeError(
+                    f"external Rust prebuilt unavailable for {entry.get('architecture')}"
+                )
         for package in entry["packages"]:
             name = str(package["name"])
             if f"{package_symbol(name)}=m" not in config_text and f"{package_symbol(name)}=y" not in config_text:
@@ -369,11 +409,10 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
             if source_cache:
                 Path(source_cache).mkdir(parents=True, exist_ok=True)
                 command.append(f"DL_DIR={source_cache}")
-            if name == "sponsorblocktv":
+            if name == "sponsorblocktv" or prebuilt is not None:
                 command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
-                prebuilt = external_rust_prebuilt(entry, root, sdk, temporary)
-                if prebuilt is not None:
-                    command.append(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}")
+            if prebuilt is not None:
+                command.append(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}")
             live(command, sdk)
             supported.append(package)
 

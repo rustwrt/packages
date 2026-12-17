@@ -184,6 +184,20 @@ class SdkConfigurationTests(unittest.TestCase):
                 "# CONFIG_ALL_NONSHARED is not set\n",
             )
 
+    def test_external_rust_spec_covers_every_mips64_variant(self) -> None:
+        # Makefile switches by ARCH=mips64, so octeonplus and any other
+        # mips64_* variant must resolve a target, not drop the prebuilt.
+        for architecture in ("mips64_mips64r2", "mips64_octeonplus", "mips64_future"):
+            with self.subTest(architecture=architecture):
+                self.assertEqual(
+                    build_sdk.external_rust_spec(architecture),
+                    ("mips64-openwrt-linux-musl", "mips64-openwrt-linux-musl"),
+                )
+        self.assertIsNotNone(build_sdk.external_rust_spec("armeb_xscale"))
+        self.assertIsNotNone(build_sdk.external_rust_spec("mips64el_mips64r2"))
+        self.assertIsNone(build_sdk.external_rust_spec("x86_64"))
+        self.assertIsNone(build_sdk.external_rust_spec("aarch64_cortex-a53"))
+
     def test_disabled_config_replaces_prior_comment(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             config = Path(temporary) / ".config"
