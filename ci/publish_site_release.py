@@ -117,6 +117,11 @@ def publish(repo: str, staged: Path, previous: Path,
         raise RuntimeError("no previous package-feed.json backup")
     old_manifest_data = load_json(old_manifest)
     for row in old_manifest_data.get("packages", []):
+        if row["name"] not in remote:
+            # Stale manifest row: asset already gone from stable, nothing to
+            # roll back. site_release drops such rows from the new manifest.
+            print("STALE-ROW", row["name"], flush=True)
+            continue
         path = previous / row["name"]
         if not path.is_file() or sha256_file(path) != row["sha256"]:
             raise RuntimeError(f"rollback package missing or damaged: {row['name']}")
@@ -154,7 +159,8 @@ def publish(repo: str, staged: Path, previous: Path,
         try:
             _, current = assets(repo)
             for row in old_manifest_data.get("packages", []):
-                upload(repo, previous / row["name"], current, mutable=False)
+                if (previous / row["name"]).is_file():
+                    upload(repo, previous / row["name"], current, mutable=False)
             upload(repo, old_manifest, current, mutable=True)
             print("ROLLBACK restored prior manifest and package bytes", flush=True)
         except Exception as rollback_error:

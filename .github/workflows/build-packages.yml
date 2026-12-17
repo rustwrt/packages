@@ -119,6 +119,9 @@ jobs:
     if: needs.plan.outputs.has_builds == 'true'
     strategy:
       fail-fast: false
+      # Reserve runner capacity so incremental publish runs dispatched by
+      # finished shards can start instead of queueing behind the matrix.
+      max-parallel: 18
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
