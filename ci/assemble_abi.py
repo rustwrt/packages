@@ -7,8 +7,10 @@ import argparse
 import hashlib
 import os
 import re
+import gzip
+import io
 import shutil
-import subprocess
+import tarfile
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -80,20 +82,57 @@ def write_control(path: Path, fields: dict[str, str]) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _write_tar_gz(root: Path, destination: Path, epoch: int) -> None:
+    with open(destination, "wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=raw, mtime=epoch) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+                paths = [root, *sorted(root.rglob("*"), key=lambda item: item.relative_to(root).as_posix())]
+                for path in paths:
+                    relative = "." if path == root else "./" + path.relative_to(root).as_posix()
+                    info = tarfile.TarInfo(relative)
+                    info.mtime = epoch
+                    info.uid = 0
+                    info.gid = 0
+                    info.uname = ""
+                    info.gname = ""
+                    if path.is_symlink():
+                        info.type = tarfile.SYMTYPE
+                        info.linkname = os.readlink(path)
+                        info.mode = 0o777
+                        tar.addfile(info)
+                    elif path.is_dir():
+                        info.type = tarfile.DIRTYPE
+                        info.mode = path.stat().st_mode & 0o7777
+                        tar.addfile(info)
+                    else:
+                        data = path.read_bytes()
+                        info.size = len(data)
+                        info.mode = path.stat().st_mode & 0o7777
+                        tar.addfile(info, io.BytesIO(data))
+
+
+def _write_ar(destination: Path, members: list[tuple[str, bytes]]) -> None:
+    with open(destination, "wb") as archive:
+        archive.write(b"!<arch>\n")
+        for name, data in members:
+            header = f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{0o100644:<8o}{len(data):<10}`\n"
+            archive.write(header.encode("ascii"))
+            archive.write(data)
+            if len(data) % 2:
+                archive.write(b"\n")
+
+
 def repack_ipk(control: Path, data: Path, destination: Path) -> None:
-    epoch = os.environ.get("SOURCE_DATE_EPOCH", "0")
+    epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "0"))
     with tempfile.TemporaryDirectory(prefix="rustwrt-repack-") as temporary_name:
         temporary = Path(temporary_name)
         control_tar = temporary / "control.tar.gz"
         data_tar = temporary / "data.tar.gz"
-        common = ["tar", "--sort=name", f"--mtime=@{epoch}", "--owner=0", "--group=0", "--numeric-owner", "-czf"]
-        subprocess.run(common + [str(control_tar), "-C", str(control), "."], check=True)
-        subprocess.run(common + [str(data_tar), "-C", str(data), "."], check=True)
-        (temporary / "debian-binary").write_text("2.0\n", encoding="ascii")
+        _write_tar_gz(control, control_tar, epoch)
+        _write_tar_gz(data, data_tar, epoch)
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.unlink(missing_ok=True)
-        subprocess.run(["ar", "rD", str(destination), "debian-binary", "control.tar.gz", "data.tar.gz"], cwd=temporary, check=True)
-
+        _write_ar(destination, [("debian-binary", b"2.0\n"), ("control.tar.gz", control_tar.read_bytes()), ("data.tar.gz", data_tar.read_bytes())])
 
 def assemble_group(records: list[dict[str, Any]], output_dir: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if len(records) < 2 or any(record["format"] != "ipk" for record in records):
