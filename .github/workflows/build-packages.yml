@@ -79,13 +79,19 @@ jobs:
         env:
           BEFORE_SHA: ${{ github.event.before }}
           FULL_REBUILD: ${{ inputs.full_rebuild || false }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           mkdir -p "$RUNNER_TEMP/plan"
           python ci/discover_packages.py --output "$RUNNER_TEMP/plan/packages.json"
           python ci/discover_architectures.py --output "$RUNNER_TEMP/plan/architectures.json"
           base="$BEFORE_SHA"
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-            base=$(git rev-parse HEAD^ 2>/dev/null || git hash-object -t tree /dev/null)
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] &&
+                [ -n "$DEFAULT_BRANCH" ] && [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+              base=$(git merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH")
+            else
+              base=$(git rev-parse HEAD^ 2>/dev/null || git hash-object -t tree /dev/null)
+            fi
           fi
           full=()
           if [ "$FULL_REBUILD" = true ]; then full=(--full); fi

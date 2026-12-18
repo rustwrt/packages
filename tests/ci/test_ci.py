@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -116,6 +117,31 @@ class PackageDiscoveryTests(unittest.TestCase):
                 result = detect_changes.resolve([path], packages)
                 self.assertTrue(result["global_change"])
                 self.assertEqual(result["packages"], expected)
+
+    def test_exact_sponsorblocktv_builder_scope(self) -> None:
+        packages = discover_packages.discover(ROOT)
+        path, old, new = next(iter(detect_changes.SCOPED_TRANSITIONS))
+        calls = [
+            subprocess.CompletedProcess([], 0, old + "\n"),
+            subprocess.CompletedProcess([], 0, new + "\n"),
+        ]
+        with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
+            scoped = detect_changes.scoped_changes(ROOT, "old", "new", [path])
+        result = detect_changes.resolve([path], packages, scoped=scoped)
+        self.assertFalse(result["global_change"])
+        self.assertEqual(result["packages"], ["luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi"])
+        calls[1] = subprocess.CompletedProcess([], 0, "unexpected\n")
+        with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
+            unknown = detect_changes.scoped_changes(ROOT, "old", "new", [path])
+        self.assertTrue(detect_changes.resolve([path], packages, scoped=unknown)["global_change"])
+
+    def test_deleted_package_file_counts_as_change(self) -> None:
+        with mock.patch.object(detect_changes.subprocess, "check_output",
+                               return_value="luci/luci-app-warp/deleted file\0"):
+            files = detect_changes.git_files(ROOT, "old", "new")
+        self.assertEqual(files, ["luci/luci-app-warp/deleted file"])
+        result = detect_changes.resolve(files, discover_packages.discover(ROOT))
+        self.assertEqual(result["packages"], ["luci-app-warp", "luci-i18n-warp-vi"])
 
 
 class ArchitectureTests(unittest.TestCase):
@@ -512,12 +538,31 @@ class PipelineFingerprintTests(unittest.TestCase):
             self.assertEqual(reused["build_entry_count"], 0)
             self.assertEqual(reused["matrix"], {"include": []})
             self.assertEqual(set(reused["reused"]), set(initial["expected"]))
+            for key, row in reused["expected"].items():
+                self.assertEqual(row["fingerprint"], previous["entries"][key]["fingerprint"])
             affected = resolve_build_matrix.resolve(
                 root, package_data, architecture_data, previous,
                 {"files": ["utils/example/Makefile"], "packages": ["example"]}, False,
             )
             self.assertEqual(affected["build_entry_count"], 1)
             self.assertEqual(affected["reused"], {})
+            original_track = architecture_data["tracks"][0]
+            last_track = {**original_track, "abi_family": "25.12",
+                          "sdks": [{**original_track["sdks"][0], "sdk_sha256": "b" * 64}]}
+            both = {"tracks": [original_track, last_track]}
+            with_new_sdk = resolve_build_matrix.resolve(
+                root, package_data, both, previous, {"packages": ["example"]}, False,
+            )
+            self.assertEqual(with_new_sdk["build_entry_count"], 1)
+            self.assertEqual(len(with_new_sdk["expected"]), 1)
+            self.assertEqual(len(with_new_sdk["matrix"]["include"][0]["entries"][0]["packages"]), 1)
+            unchanged = resolve_build_matrix.resolve(
+                root, package_data, both, previous, {"packages": []}, False,
+            )
+            self.assertEqual(unchanged["build_entry_count"], 0)
+            self.assertEqual(set(unchanged["reused"]), set(previous["entries"]))
+            self.assertEqual(unchanged["expected"], reused["expected"])
+
 
 
 class KwrtKconfigTests(unittest.TestCase):
