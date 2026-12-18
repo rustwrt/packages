@@ -24,6 +24,61 @@ import build_cache  # noqa: E402
 import prune_cache  # noqa: E402
 
 
+class SponsorBlockTVSdkTests(unittest.TestCase):
+    def test_prepares_daemon_even_when_only_luci_output_is_selected(self) -> None:
+        recipes = {item["name"]: item for item in discover_packages.discover(ROOT)}
+        self.assertIn("sponsorblocktv", recipes["luci-app-sponsorblocktv"]["local_dependencies"])
+        self.assertIn("luci-app-sponsorblocktv", recipes["luci-i18n-sponsorblocktv-vi"]["local_dependencies"])
+        cases = [
+            ("luci-app-sponsorblocktv", "mips64_mips64r2", "openssl"),
+            ("luci-i18n-sponsorblocktv-vi", "mips64el_mips64r2", "openssl"),
+            ("sponsorblocktv", "armeb_xscale", "openssl"),
+            ("luci-app-sponsorblocktv", "x86_64", "rust"),
+            ("warp", "mips64_mips64r2", None),
+        ]
+        for name, architecture, requirement in cases:
+            with self.subTest(name=name, architecture=architecture), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                sdk = directory / "sdk"
+                sdk.mkdir()
+                (sdk / ".config").touch()
+                asset = directory / "mock.ipk"
+                asset.write_bytes(b"mock")
+                prebuilt = directory / "prebuilt"
+                entry = {
+                    "architecture": architecture, "format": "ipk", "sdk_sha256": "0" * 64,
+                    "sdk_id": "example-sdk", "track": "ipk-25", "firmware": "25.12.6",
+                    "packages": [{"name": name, "published_architecture": "all", "fingerprint": "0" * 64}],
+                }
+                with (
+                    mock.patch.object(build_sdk, "restore_extracted_sdk", return_value=sdk),
+                    mock.patch.object(build_sdk, "update_feeds"),
+                    mock.patch.object(build_sdk, "prepare_sdk_mode") as prepare,
+                    mock.patch.object(build_sdk, "live") as live,
+                    mock.patch.object(build_sdk, "external_rust_prebuilt", return_value=prebuilt) as external,
+                    mock.patch.object(build_sdk, "apk_tool", return_value=None),
+                    mock.patch.object(build_sdk, "collect_package", return_value=asset) as collect,
+                    mock.patch.object(build_sdk, "inspect_ipk", return_value={"fields": {}}),
+                ):
+                    events = mock.Mock()
+                    events.attach_mock(live, "live")
+                    events.attach_mock(prepare, "prepare")
+                    events.attach_mock(external, "external")
+                    result = build_sdk.build(entry, ROOT, directory / "output")
+                self.assertEqual([item["name"] for item in result["built"]], [name])
+                collect.assert_called_once_with(sdk, name, "ipk")
+                commands = [call.args[0] for call in live.call_args_list]
+                extras = [cmd[-1] for cmd in commands if cmd[:4] == ["./scripts/feeds", "install", "-p", "packages"]]
+                self.assertEqual(extras, [requirement] if requirement else [])
+                if requirement:
+                    feed = mock.call.live(["./scripts/feeds", "install", "-p", "packages", requirement], sdk)
+                    self.assertLess(events.mock_calls.index(feed), events.mock_calls.index(mock.call.prepare(sdk, entry)))
+                compile_cmd = next(cmd for cmd in commands if cmd[1].endswith("/compile"))
+                self.assertEqual("SPONSORBLOCKTV_NATIVE_ABI=example-sdk" in compile_cmd, requirement is not None)
+                self.assertEqual(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}" in compile_cmd, requirement == "openssl")
+                self.assertEqual(external.call_count, int(requirement == "openssl"))
+
+
 class PackageDiscoveryTests(unittest.TestCase):
     def test_repository_classification(self) -> None:
         packages = {item["name"]: item for item in discover_packages.discover(ROOT)}
