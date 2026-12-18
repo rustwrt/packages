@@ -103,6 +103,9 @@ jobs:
             --output "$RUNNER_TEMP/publication/staged" \
             --build-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --github-output "$GITHUB_OUTPUT"
+      - name: Test manifest rollback before publishing
+        if: steps.prepare.outputs.has_update == 'true'
+        run: python -m unittest discover -s tests/ci -p test_publish_rollback.py
       - name: Publish verified APK/IPK and retire obsolete assets
         if: steps.prepare.outputs.has_update == 'true'
         env:

@@ -79,10 +79,15 @@ def write_control(path: Path, fields: dict[str, str]) -> None:
         pieces = value.splitlines() or [""]
         lines.append(f"{key}: {pieces[0]}")
         lines.extend(piece if piece.startswith((" ", "\t")) else " " + piece for piece in pieces[1:])
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
-def _write_tar_gz(root: Path, destination: Path, epoch: int) -> None:
+def _tar_modes(archive: Path) -> dict[str, int]:
+    with tarfile.open(archive) as tar:
+        return {member.name.removeprefix("./").rstrip("/"): member.mode for member in tar}
+
+
+def _write_tar_gz(root: Path, destination: Path, epoch: int, modes: dict[str, int], *, control: bool = False) -> None:
     with open(destination, "wb") as raw:
         with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=raw, mtime=epoch) as gz:
             with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
@@ -95,6 +100,10 @@ def _write_tar_gz(root: Path, destination: Path, epoch: int) -> None:
                     info.gid = 0
                     info.uname = ""
                     info.gname = ""
+                    key = "." if path == root else path.relative_to(root).as_posix()
+                    # Windows stat loses Unix execute bits; read them from the
+                    # input tar and do not emit group/world-writable root files.
+                    mode = modes.get(key, path.lstat().st_mode) & 0o7755
                     if path.is_symlink():
                         info.type = tarfile.SYMTYPE
                         info.linkname = os.readlink(path)
@@ -102,37 +111,47 @@ def _write_tar_gz(root: Path, destination: Path, epoch: int) -> None:
                         tar.addfile(info)
                     elif path.is_dir():
                         info.type = tarfile.DIRTYPE
-                        info.mode = path.stat().st_mode & 0o7777
+                        info.mode = mode
                         tar.addfile(info)
                     else:
                         data = path.read_bytes()
                         info.size = len(data)
-                        info.mode = path.stat().st_mode & 0o7777
+                        info.mode = 0o755 if control and key in {"preinst", "postinst", "prerm", "postrm"} else mode
                         tar.addfile(info, io.BytesIO(data))
 
 
-def _write_ar(destination: Path, members: list[tuple[str, bytes]]) -> None:
-    with open(destination, "wb") as archive:
-        archive.write(b"!<arch>\n")
-        for name, data in members:
-            header = f"{name + '/':<16}{0:<12}{0:<6}{0:<6}{0o100644:<8o}{len(data):<10}`\n"
-            archive.write(header.encode("ascii"))
-            archive.write(data)
-            if len(data) % 2:
-                archive.write(b"\n")
+def _write_ipk_outer(destination: Path, members: list[tuple[str, bytes]], epoch: int) -> None:
+    # OpenWrt opkg reads an outer gzip-compressed tar, not a Debian ar archive.
+    with destination.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=raw, mtime=epoch) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+                for name, payload in members:
+                    member = tarfile.TarInfo("./" + name)
+                    member.mode = 0o644
+                    member.uid = member.gid = 0
+                    member.mtime = epoch
+                    member.size = len(payload)
+                    tar.addfile(member, io.BytesIO(payload))
 
 
-def repack_ipk(control: Path, data: Path, destination: Path) -> None:
+def repack_ipk(control: Path, data: Path, destination: Path, *,
+               control_modes: dict[str, int] | None = None,
+               data_modes: dict[str, int] | None = None) -> None:
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "0"))
     with tempfile.TemporaryDirectory(prefix="rustwrt-repack-") as temporary_name:
         temporary = Path(temporary_name)
         control_tar = temporary / "control.tar.gz"
         data_tar = temporary / "data.tar.gz"
-        _write_tar_gz(control, control_tar, epoch)
-        _write_tar_gz(data, data_tar, epoch)
+        _write_tar_gz(control, control_tar, epoch, control_modes or {}, control=True)
+        _write_tar_gz(data, data_tar, epoch, data_modes or {})
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.unlink(missing_ok=True)
-        _write_ar(destination, [("debian-binary", b"2.0\n"), ("control.tar.gz", control_tar.read_bytes()), ("data.tar.gz", data_tar.read_bytes())])
+        _write_ipk_outer(destination, [
+            ("debian-binary", b"2.0\n"),
+            ("control.tar.gz", control_tar.read_bytes()),
+            ("data.tar.gz", data_tar.read_bytes()),
+        ], epoch)
+
 
 def assemble_group(records: list[dict[str, Any]], output_dir: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if len(records) < 2 or any(record["format"] != "ipk" for record in records):
@@ -156,7 +175,11 @@ def assemble_group(records: list[dict[str, Any]], output_dir: Path) -> tuple[lis
             return records, {"status": "split", "reason": "non-mergeable-dependencies-differ"}
 
         base_control, base_data, base_control_file = workspaces[0]
+        base_outer = base_control.parent / "outer"
+        control_modes = _tar_modes(next(base_outer.glob("control.tar.*")))
+        data_modes = _tar_modes(next(base_outer.glob("data.tar.*")))
         for _, data, _ in workspaces[1:]:
+            other_modes = _tar_modes(next((data.parent / "outer").glob("data.tar.*")))
             for module in data.glob("usr/lib/sponsorblocktv/abi/*/sponsorblocktv_uclient.so"):
                 relative = module.relative_to(data)
                 destination = base_data / relative
@@ -164,6 +187,9 @@ def assemble_group(records: list[dict[str, Any]], output_dir: Path) -> tuple[lis
                 if destination.exists() and file_digest(destination) != file_digest(module):
                     return records, {"status": "split", "reason": "abi-directory-collision"}
                 shutil.copy2(module, destination)
+                key = relative.as_posix()
+                if key in other_modes:
+                    data_modes[key] = other_modes[key]
         fields = dict(controls[0])
         if dependencies:
             fields["Depends"] = dependencies
@@ -172,7 +198,7 @@ def assemble_group(records: list[dict[str, Any]], output_dir: Path) -> tuple[lis
         original = records[0]["original_filename"]
         asset = "multiabi--" + identity[:16] + "--" + original
         destination = output_dir / asset
-        repack_ipk(base_control, base_data, destination)
+        repack_ipk(base_control, base_data, destination, control_modes=control_modes, data_modes=data_modes)
         merged = []
         for record in records:
             merged.append({

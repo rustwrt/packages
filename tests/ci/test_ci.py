@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +23,61 @@ import sdk_cache  # noqa: E402
 import prepared_sdk_cache  # noqa: E402
 import build_cache  # noqa: E402
 import prune_cache  # noqa: E402
+
+
+class SponsorBlockTVSdkTests(unittest.TestCase):
+    def test_prepares_daemon_even_when_only_luci_output_is_selected(self) -> None:
+        recipes = {item["name"]: item for item in discover_packages.discover(ROOT)}
+        self.assertIn("sponsorblocktv", recipes["luci-app-sponsorblocktv"]["local_dependencies"])
+        self.assertIn("luci-app-sponsorblocktv", recipes["luci-i18n-sponsorblocktv-vi"]["local_dependencies"])
+        cases = [
+            ("luci-app-sponsorblocktv", "mips64_mips64r2", "openssl"),
+            ("luci-i18n-sponsorblocktv-vi", "mips64el_mips64r2", "openssl"),
+            ("sponsorblocktv", "armeb_xscale", "openssl"),
+            ("luci-app-sponsorblocktv", "x86_64", "rust"),
+            ("warp", "mips64_mips64r2", None),
+        ]
+        for name, architecture, requirement in cases:
+            with self.subTest(name=name, architecture=architecture), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                sdk = directory / "sdk"
+                sdk.mkdir()
+                (sdk / ".config").touch()
+                asset = directory / "mock.ipk"
+                asset.write_bytes(b"mock")
+                prebuilt = directory / "prebuilt"
+                entry = {
+                    "architecture": architecture, "format": "ipk", "sdk_sha256": "0" * 64,
+                    "sdk_id": "example-sdk", "track": "ipk-25", "firmware": "25.12.6",
+                    "packages": [{"name": name, "published_architecture": "all", "fingerprint": "0" * 64}],
+                }
+                with (
+                    mock.patch.object(build_sdk, "restore_extracted_sdk", return_value=sdk),
+                    mock.patch.object(build_sdk, "update_feeds"),
+                    mock.patch.object(build_sdk, "prepare_sdk_mode") as prepare,
+                    mock.patch.object(build_sdk, "live") as live,
+                    mock.patch.object(build_sdk, "external_rust_prebuilt", return_value=prebuilt) as external,
+                    mock.patch.object(build_sdk, "apk_tool", return_value=None),
+                    mock.patch.object(build_sdk, "collect_package", return_value=asset) as collect,
+                    mock.patch.object(build_sdk, "inspect_ipk", return_value={"fields": {}}),
+                ):
+                    events = mock.Mock()
+                    events.attach_mock(live, "live")
+                    events.attach_mock(prepare, "prepare")
+                    events.attach_mock(external, "external")
+                    result = build_sdk.build(entry, ROOT, directory / "output")
+                self.assertEqual([item["name"] for item in result["built"]], [name])
+                collect.assert_called_once_with(sdk, name, "ipk")
+                commands = [call.args[0] for call in live.call_args_list]
+                extras = [cmd[-1] for cmd in commands if cmd[:4] == ["./scripts/feeds", "install", "-p", "packages"]]
+                self.assertEqual(extras, [requirement] if requirement else [])
+                if requirement:
+                    feed = mock.call.live(["./scripts/feeds", "install", "-p", "packages", requirement], sdk)
+                    self.assertLess(events.mock_calls.index(feed), events.mock_calls.index(mock.call.prepare(sdk, entry)))
+                compile_cmd = next(cmd for cmd in commands if cmd[1].endswith("/compile"))
+                self.assertEqual("SPONSORBLOCKTV_NATIVE_ABI=example-sdk" in compile_cmd, requirement is not None)
+                self.assertEqual(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}" in compile_cmd, requirement == "openssl")
+                self.assertEqual(external.call_count, int(requirement == "openssl"))
 
 
 class PackageDiscoveryTests(unittest.TestCase):
@@ -61,6 +117,31 @@ class PackageDiscoveryTests(unittest.TestCase):
                 result = detect_changes.resolve([path], packages)
                 self.assertTrue(result["global_change"])
                 self.assertEqual(result["packages"], expected)
+
+    def test_exact_sponsorblocktv_builder_scope(self) -> None:
+        packages = discover_packages.discover(ROOT)
+        path, old, new = next(iter(detect_changes.SCOPED_TRANSITIONS))
+        calls = [
+            subprocess.CompletedProcess([], 0, old + "\n"),
+            subprocess.CompletedProcess([], 0, new + "\n"),
+        ]
+        with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
+            scoped = detect_changes.scoped_changes(ROOT, "old", "new", [path])
+        result = detect_changes.resolve([path], packages, scoped=scoped)
+        self.assertFalse(result["global_change"])
+        self.assertEqual(result["packages"], ["luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi"])
+        calls[1] = subprocess.CompletedProcess([], 0, "unexpected\n")
+        with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
+            unknown = detect_changes.scoped_changes(ROOT, "old", "new", [path])
+        self.assertTrue(detect_changes.resolve([path], packages, scoped=unknown)["global_change"])
+
+    def test_deleted_package_file_counts_as_change(self) -> None:
+        with mock.patch.object(detect_changes.subprocess, "check_output",
+                               return_value="luci/luci-app-warp/deleted file\0"):
+            files = detect_changes.git_files(ROOT, "old", "new")
+        self.assertEqual(files, ["luci/luci-app-warp/deleted file"])
+        result = detect_changes.resolve(files, discover_packages.discover(ROOT))
+        self.assertEqual(result["packages"], ["luci-app-warp", "luci-i18n-warp-vi"])
 
 
 class ArchitectureTests(unittest.TestCase):
@@ -457,12 +538,31 @@ class PipelineFingerprintTests(unittest.TestCase):
             self.assertEqual(reused["build_entry_count"], 0)
             self.assertEqual(reused["matrix"], {"include": []})
             self.assertEqual(set(reused["reused"]), set(initial["expected"]))
+            for key, row in reused["expected"].items():
+                self.assertEqual(row["fingerprint"], previous["entries"][key]["fingerprint"])
             affected = resolve_build_matrix.resolve(
                 root, package_data, architecture_data, previous,
                 {"files": ["utils/example/Makefile"], "packages": ["example"]}, False,
             )
             self.assertEqual(affected["build_entry_count"], 1)
             self.assertEqual(affected["reused"], {})
+            original_track = architecture_data["tracks"][0]
+            last_track = {**original_track, "abi_family": "25.12",
+                          "sdks": [{**original_track["sdks"][0], "sdk_sha256": "b" * 64}]}
+            both = {"tracks": [original_track, last_track]}
+            with_new_sdk = resolve_build_matrix.resolve(
+                root, package_data, both, previous, {"packages": ["example"]}, False,
+            )
+            self.assertEqual(with_new_sdk["build_entry_count"], 1)
+            self.assertEqual(len(with_new_sdk["expected"]), 1)
+            self.assertEqual(len(with_new_sdk["matrix"]["include"][0]["entries"][0]["packages"]), 1)
+            unchanged = resolve_build_matrix.resolve(
+                root, package_data, both, previous, {"packages": []}, False,
+            )
+            self.assertEqual(unchanged["build_entry_count"], 0)
+            self.assertEqual(set(unchanged["reused"]), set(previous["entries"]))
+            self.assertEqual(unchanged["expected"], reused["expected"])
+
 
 
 class KwrtKconfigTests(unittest.TestCase):

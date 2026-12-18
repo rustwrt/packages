@@ -115,7 +115,10 @@ def publish(repo: str, staged: Path, previous: Path,
     old_manifest = previous / "package-feed.json"
     if not old_manifest.is_file():
         raise RuntimeError("no previous package-feed.json backup")
+    if sha256_file(old_manifest) != expected_manifest_digest:
+        raise RuntimeError("previous manifest backup does not match stable snapshot")
     old_manifest_data = load_json(old_manifest)
+    rollback_packages = {}
     for row in old_manifest_data.get("packages", []):
         if row["name"] not in remote:
             # Stale manifest row: asset already gone from stable, nothing to
@@ -125,6 +128,7 @@ def publish(repo: str, staged: Path, previous: Path,
         path = previous / row["name"]
         if not path.is_file() or sha256_file(path) != row["sha256"]:
             raise RuntimeError(f"rollback package missing or damaged: {row['name']}")
+        rollback_packages[row["name"]] = (path, "sha256:" + row["sha256"])
 
     old_names = {row["name"] for row in old_manifest_data.get("packages", [])}
     for name in names:
@@ -145,13 +149,16 @@ def publish(repo: str, staged: Path, previous: Path,
                f"repos/{repo}/releases/assets/{current['id']}")
             del remote[name]
 
-    manifest_changed = False
+    manifest_path = staged / "package-feed.json"
+    staged_digest = "sha256:" + sha256_file(manifest_path)
+    manifest_attempted = False
     try:
         for file in sorted(staged.iterdir()):
             if file.is_file() and file.name != "package-feed.json":
                 upload(repo, file, remote, mutable=False)
-        upload(repo, staged / "package-feed.json", remote, mutable=True)
-        manifest_changed = True
+        # clobber deletes the old asset before uploading its replacement.
+        manifest_attempted = True
+        upload(repo, manifest_path, remote, mutable=True)
         for name in to_delete:
             _, latest = assets(repo)
             item = latest.get(name)
@@ -163,16 +170,29 @@ def publish(repo: str, staged: Path, previous: Path,
         print("PACKAGE RELEASE VERIFIED", len(names), "packages", flush=True)
         return len(names), len(to_delete)
     except Exception:
-        if not manifest_changed:
+        if not manifest_attempted:
             raise
         print("ERROR: attempting manifest and package rollback", flush=True)
         try:
-            _, current = assets(repo)
-            for row in old_manifest_data.get("packages", []):
-                if (previous / row["name"]).is_file():
-                    upload(repo, previous / row["name"], current, mutable=False)
+            current_release_id, current = assets(repo)
+            active = current.get("package-feed.json")
+            if current_release_id != _release_id or (
+                active and active.get("digest") not in {
+                    baseline["digest"], staged_digest
+                }
+            ):
+                raise RuntimeError("stable changed during publish; refusing rollback overwrite")
+            for path, _ in rollback_packages.values():
+                upload(repo, path, current, mutable=False)
             upload(repo, old_manifest, current, mutable=True)
-            print("ROLLBACK restored prior manifest and package bytes", flush=True)
+            restored_release_id, restored = assets(repo)
+            if restored_release_id != _release_id:
+                raise RuntimeError("stable release changed before rollback verification")
+            for path, digest in [(old_manifest, baseline["digest"]), *rollback_packages.values()]:
+                item = restored.get(path.name)
+                if not item or item.get("digest") != digest or item.get("size") != path.stat().st_size:
+                    raise RuntimeError(f"rollback verification failed: {path.name}")
+            print("ROLLBACK verified prior manifest and previously present package bytes", flush=True)
         except Exception as rollback_error:
             print("CRITICAL rollback could not complete", repr(rollback_error), flush=True)
         raise

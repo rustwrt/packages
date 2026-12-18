@@ -324,6 +324,13 @@ def strip_unneeded_kernel_packages(config: Path, keep: set[str]) -> None:
     config.write_text("\n".join(kept) + "\n", encoding="utf-8")
 
 
+# The SDK compiles runtime dependencies even when the planner is only
+# collecting LuCI outputs. Their recipes ultimately depend on the daemon.
+SPONSORBLOCKTV_BUILD_ROOTS = frozenset({
+    "sponsorblocktv", "luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi",
+})
+
+
 def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
     output.mkdir(parents=True, exist_ok=True)
     packages_output = output / "packages"
@@ -353,9 +360,10 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         # SponsorBlockTV explicitly includes the rust host makefile from
         # feeds/packages/lang/rust; ensure its source package is installed.
         external_rust = external_rust_spec(str(entry.get("architecture", ""))) is not None
-        if "sponsorblocktv" in selected and not external_rust:
+        needs_sponsorblocktv = not SPONSORBLOCKTV_BUILD_ROOTS.isdisjoint(selected)
+        if needs_sponsorblocktv and not external_rust:
             live(["./scripts/feeds", "install", "-p", "packages", "rust"], sdk)
-        if "sponsorblocktv" in selected and external_rust:
+        if needs_sponsorblocktv and external_rust:
             # External-Rust prebuild needs target OpenSSL in staging first.
             live(["./scripts/feeds", "install", "-p", "packages", "openssl"], sdk)
 
@@ -387,7 +395,7 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         # sponsorblocktv into its own make invocation, which must not
         # compile it without SPONSORBLOCKTV_PREBUILT_DIR.
         prebuilt = None
-        if "sponsorblocktv" in selected and external_rust:
+        if needs_sponsorblocktv and external_rust:
             prebuilt = external_rust_prebuilt(entry, root, sdk, temporary)
             if prebuilt is None:
                 raise RuntimeError(
@@ -409,9 +417,9 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
             if source_cache:
                 Path(source_cache).mkdir(parents=True, exist_ok=True)
                 command.append(f"DL_DIR={source_cache}")
-            if name == "sponsorblocktv" or prebuilt is not None:
+            if name in SPONSORBLOCKTV_BUILD_ROOTS:
                 command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
-            if prebuilt is not None:
+            if prebuilt is not None and name in SPONSORBLOCKTV_BUILD_ROOTS:
                 command.append(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}")
             live(command, sdk)
             supported.append(package)

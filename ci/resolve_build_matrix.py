@@ -125,10 +125,25 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
     reused: dict[str, dict[str, object]] = {}
     pipeline_digest = build_pipeline_fingerprint(root)
 
-    for track in architecture_data["tracks"]:
+    tracks = [track for track in architecture_data["tracks"] if track["sdks"]]
+    # Multiple SDK groups can share a firmware/manager (e.g. official and
+    # custom MIPS). Keep the existing canonical last representative only.
+    universal_owners = {}
+    universal_abis: dict[str, set[tuple[str, str]]] = {}
+    for index, track in enumerate(tracks):
+        family = state_key(track, "all", "universal", "")
+        universal_owners[family] = index
+        abi = str(track.get("abi_family", track["series"]))
+        universal_abis.setdefault(family, set()).update(
+            (str(item["sdk_sha256"]), abi) for item in track["sdks"]
+        )
+    for index, track in enumerate(tracks):
         sdks = track["sdks"]
         representative = sorted(sdks, key=lambda item: str(item["architecture"]))[0]
         for package in packages:
+            if (package["kind"] == "universal" and
+                    universal_owners[state_key(track, "all", "universal", "")] != index):
+                continue
             targets = [("all", representative)] if package["kind"] == "universal" else [
                 (str(sdk["architecture"]), sdk) for sdk in sdks
             ]
@@ -160,8 +175,26 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
                     # Only the explicit affected-package closure may enter the build matrix.
                     # Preserve a prior verified entry even when an older fingerprint schema
                     # differs; a build-input/config change is classified globally upstream.
-                    if reusable_old:
+                    if not reusable_old or not old.get("fingerprint"):
+                        continue
+                    metadata = expected[key]
+                    same_identity = all(
+                        old.get(field) == value for field, value in metadata.items()
+                        if field not in ("fingerprint", "sdk_sha256", "abi_family")
+                    )
+                    old_abi = (old.get("sdk_sha256"), old.get("abi_family"))
+                    same_sdk = old_abi == (metadata["sdk_sha256"], metadata["abi_family"])
+                    known_universal_sdk = (
+                        architecture == "all" and old_abi in
+                        universal_abis[state_key(track, "all", "universal", "")]
+                    )
+                    if same_identity and (same_sdk or known_universal_sdk):
                         reused[key] = old
+                        # The published bytes keep their existing identity.
+                        # Dependency readiness must not expect an unbuilt digest.
+                        metadata["fingerprint"] = old["fingerprint"]
+                        metadata["sdk_sha256"] = old["sdk_sha256"]
+                        metadata["abi_family"] = old["abi_family"]
                     continue
                 group_architecture = str(sdk["architecture"])
                 group_key = "|".join((str(track["id"]), group_architecture, str(sdk["sdk_sha256"])))

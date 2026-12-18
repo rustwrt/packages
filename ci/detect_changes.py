@@ -16,6 +16,16 @@ from resolve_build_matrix import BUILD_PIPELINE_INPUTS
 GLOBAL_FILES = frozenset(BUILD_PIPELINE_INPUTS)
 GLOBAL_PREFIXES = ("repository/config/",)
 
+# Reviewed byte-exact transition: only the LuCI build gains daemon prerequisites.
+# A different edit to this shared builder is still treated as global.
+SCOPED_TRANSITIONS = {
+    ("ci/build_sdk.py", "96bbbcf71f554c713319b939a1a65916852e44d9",
+     "14f52f1e3f83beea49c3a5d35144e526a27b19d0"): frozenset({
+         "luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi",
+     }),
+}
+
+
 
 def affects_all_packages(path: str) -> bool:
     return path in GLOBAL_FILES or any(path.startswith(prefix) for prefix in GLOBAL_PREFIXES)
@@ -24,23 +34,43 @@ def affects_all_packages(path: str) -> bool:
 def git_files(root: Path, base: str, head: str) -> list[str]:
     try:
         output = subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=ACMRTUXB", base, head, "--"],
+            ["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"],
             cwd=root,
             text=True,
             stderr=subprocess.STDOUT,
         )
     except subprocess.CalledProcessError as exc:
         raise SystemExit(f"unable to diff {base}..{head}: {exc.output}") from exc
-    return sorted({line.strip() for line in output.splitlines() if line.strip()})
+    return sorted(set(output.split("\0")) - {""})
 
 
-def resolve(files: list[str], packages: list[dict[str, object]], full: bool = False) -> dict[str, object]:
+def scoped_changes(root: Path, base: str, head: str, files: list[str]) -> dict[str, frozenset[str]]:
+    result = {}
+    for path, old, new in SCOPED_TRANSITIONS:
+        if path not in files:
+            continue
+        blobs = []
+        for ref in (base, head):
+            command = subprocess.run(["git", "rev-parse", "--verify", f"{ref}:{path}"],
+                                     cwd=root, capture_output=True, text=True, check=False)
+            blobs.append(command.stdout.strip() if command.returncode == 0 else None)
+        if blobs == [old, new]:
+            result[path] = SCOPED_TRANSITIONS[path, old, new]
+    return result
+
+
+def resolve(files: list[str], packages: list[dict[str, object]], full: bool = False,
+            scoped: dict[str, frozenset[str]] | None = None) -> dict[str, object]:
     all_names = {str(package["name"]) for package in packages}
     selected: set[str] = set(all_names if full else ())
-    global_change = full or any(affects_all_packages(path) for path in files)
+    scoped = scoped or {}
+    global_change = full or any(affects_all_packages(path) and path not in scoped for path in files)
     if global_change:
         selected.update(all_names)
     else:
+        for path in files:
+            if path in scoped:
+                selected.update(scoped[path] & all_names)
         for package in packages:
             prefix = str(package["path"]).rstrip("/") + "/"
             if any(path.startswith(prefix) for path in files):
@@ -75,7 +105,8 @@ def main() -> None:
     args = parser.parse_args()
     package_data = load_json(args.packages)
     files = git_files(args.root.resolve(), args.base, args.head)
-    result = resolve(files, package_data["packages"], args.full)
+    scoped = scoped_changes(args.root.resolve(), args.base, args.head, files)
+    result = resolve(files, package_data["packages"], args.full, scoped)
     save_json(args.output, result)
     print("Affected packages:", ", ".join(result["packages"]) or "none")
 
