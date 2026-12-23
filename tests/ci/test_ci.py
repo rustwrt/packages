@@ -118,22 +118,42 @@ class PackageDiscoveryTests(unittest.TestCase):
                 self.assertTrue(result["global_change"])
                 self.assertEqual(result["packages"], expected)
 
-    def test_exact_sponsorblocktv_builder_scope(self) -> None:
+    def test_exact_scoped_transitions(self) -> None:
         packages = discover_packages.discover(ROOT)
-        path, old, new = next(iter(detect_changes.SCOPED_TRANSITIONS))
-        calls = [
-            subprocess.CompletedProcess([], 0, old + "\n"),
-            subprocess.CompletedProcess([], 0, new + "\n"),
-        ]
-        with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
-            scoped = detect_changes.scoped_changes(ROOT, "old", "new", [path])
-        result = detect_changes.resolve([path], packages, scoped=scoped)
-        self.assertFalse(result["global_change"])
-        self.assertEqual(result["packages"], ["luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi"])
-        calls[1] = subprocess.CompletedProcess([], 0, "unexpected\n")
-        with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
-            unknown = detect_changes.scoped_changes(ROOT, "old", "new", [path])
-        self.assertTrue(detect_changes.resolve([path], packages, scoped=unknown)["global_change"])
+        for (path, old, new), expected in detect_changes.SCOPED_TRANSITIONS.items():
+            with self.subTest(path=path):
+                calls = [
+                    subprocess.CompletedProcess([], 0, old + "\n"),
+                    subprocess.CompletedProcess([], 0, new + "\n"),
+                ]
+                with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
+                    scoped = detect_changes.scoped_changes(ROOT, "old", "new", [path])
+                result = detect_changes.resolve([path], packages, scoped=scoped)
+                self.assertFalse(result["global_change"])
+                # Scoped packages plus their reverse local dependencies.
+                self.assertTrue(set(expected) <= set(result["packages"]))
+                self.assertNotIn("sponsorblocktv", result["packages"])
+                calls[1] = subprocess.CompletedProcess([], 0, "unexpected\n")
+                with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
+                    unknown = detect_changes.scoped_changes(ROOT, "old", "new", [path])
+                self.assertTrue(detect_changes.resolve([path], packages, scoped=unknown)["global_change"])
+
+    def test_warp_vi_is_selectable_and_release_is_pinned(self) -> None:
+        # HIDDEN/DEFAULT LUCI_LANG_vi made the Kconfig symbol prompt-less, so
+        # CONFIG_PACKAGE_luci-i18n-warp-vi=m was dropped by make defconfig in
+        # both tracks and the .ipk was never built (run 50306376582).
+        makefile = (ROOT / "luci/luci-i18n-warp-vi/Makefile").read_text(encoding="utf-8")
+        self.assertNotIn("HIDDEN:=", makefile)
+        self.assertNotIn("DEFAULT:=LUCI_LANG", makefile)
+        # The SDK release must stay pinned to the custom-SDK release: a
+        # "latest" track slides to the next point release upstream and
+        # invalidates every reused package identity.
+        targets = json.loads((ROOT / "ci/targets.json").read_text(encoding="utf-8"))
+        pinned = {sdk["release"] for sdk in targets["custom_sdks"]}
+        self.assertEqual(len(pinned), 1)
+        for track in targets["tracks"]:
+            if "release" in track:
+                self.assertEqual(track["release"], next(iter(pinned)))
 
     def test_deleted_package_file_counts_as_change(self) -> None:
         with mock.patch.object(detect_changes.subprocess, "check_output",

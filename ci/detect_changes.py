@@ -23,6 +23,14 @@ SCOPED_TRANSITIONS = {
      "14f52f1e3f83beea49c3a5d35144e526a27b19d0"): frozenset({
          "luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi",
      }),
+    # Pinning apk-25 from "latest" to the already-published 25.12.6 changes
+    # no SDK bytes (latest had slid to 25.12.7 upstream); it only stops the
+    # warp-vi fix build from sliding firmware. A real point-release bump
+    # is a different blob pair and stays global.
+    ("ci/targets.json", "5312c0be1ae173e705bb8f7bfcb6b459a6f276ac",
+     "154a99aa72c8462978d5b6491fca8287b350a541"): frozenset({
+         "luci-i18n-warp-vi",
+     }),
 }
 
 

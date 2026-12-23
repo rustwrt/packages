@@ -10,7 +10,7 @@
       "manager": "apk",
       "format": "apk",
       "sdk_mode": "standard",
-      "release": "latest",
+      "release": "25.12.6",
       "compatible_firmwares": [
         "OpenWrt 25.x APK",
         "ImmortalWrt 25.x APK"

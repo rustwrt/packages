@@ -10,14 +10,16 @@ PKG_BUILD_DEPENDS += luci-base/host
 
 include $(INCLUDE_DIR)/package.mk
 
+# No HIDDEN/DEFAULT LUCI_LANG_vi here: a prompt-less symbol ignores the
+# CONFIG_PACKAGE_...=m selection, so make defconfig dropped this package
+# in both the APK and IPK tracks and no .ipk was ever built.
 define Package/luci-i18n-warp-vi
   SECTION:=luci
   CATEGORY:=LuCI
+  SUBMENU:=5. Translations
   TITLE:=Vietnamese translation for Cloudflare WARP
   DEPENDS:=+luci-app-warp +luci-i18n-base-vi
   PKGARCH:=all
-  HIDDEN:=1
-  DEFAULT:=LUCI_LANG_vi
 endef
 
 define Build/Compile
