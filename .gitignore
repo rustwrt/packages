@@ -102,9 +102,6 @@ Desktop.ini
 /repository/keys/*private*
 /repository/keys/*secret*
 
-# Local agent instructions
-AGENTS.md
-
 # NetBraid: local development, not ready for publication
 /net/netbraid/
 /luci/luci-app-netbraid/
