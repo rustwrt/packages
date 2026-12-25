@@ -91,7 +91,8 @@ verify_https() {
  public_ip="$(printf '%s\n' "$trace" | sed -n 's/^ip=//p' | head -n 1)"
  warp="$(printf '%s\n' "$trace" | sed -n 's/^warp=//p' | head -n 1)"
  case "$public_ip" in ''|*[!0-9a-fA-F.:]*) return 1;; esac
- [ "$warp" = on ] && alive || return 1
+ case "$warp" in on|plus) ;; *) return 1;; esac
+ alive || return 1
  printf '%s %s\n' "$(date +%s)" "$public_ip" > "$dir/health$family"
 }
 # Require repeatable small-packet success and large-packet loss.

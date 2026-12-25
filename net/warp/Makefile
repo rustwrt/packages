@@ -1,8 +1,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=warp
-PKG_VERSION:=0.1.0
-PKG_RELEASE:=2
+PKG_VERSION:=0.2.0
+PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKGARCH:=all
 
@@ -13,7 +13,7 @@ define Package/warp
   SECTION:=net
   CATEGORY:=Network
   TITLE:=Cloudflare WARP protocol and registration backend
-  DEPENDS:=+ucode +ucode-mod-fs +coreutils-stat +netifd +wireguard-tools +kmod-wireguard +ip-full +jshn +flock +curl +ca-bundle
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-uci +coreutils-stat +netifd +wireguard-tools +kmod-wireguard +ip-full +jshn +flock +curl +ca-bundle
   CONFLICTS:=cloudflare-warp warp-proto warp-reg-lua
 endef
 
@@ -23,6 +23,7 @@ endef
 define Package/warp/install
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/etc/uci-defaults/90-warp-ipv6 $(1)/etc/uci-defaults/90-warp-ipv6
+	$(INSTALL_BIN) ./files/etc/uci-defaults/91-warp-profile-ids $(1)/etc/uci-defaults/91-warp-profile-ids
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/lib/warp
 	$(INSTALL_BIN) ./files/usr/sbin/warp-reg $(1)/usr/sbin/warp-reg
 	$(INSTALL_DATA) ./files/usr/lib/warp/warp-reg.uc $(1)/usr/lib/warp/warp-reg.uc

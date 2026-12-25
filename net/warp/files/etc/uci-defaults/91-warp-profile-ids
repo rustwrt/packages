@@ -1,0 +1,3 @@
+#!/bin/sh
+# Local-only migration; do not restart networking or register new devices.
+/usr/sbin/warp-reg migrate-profiles

@@ -1,8 +1,22 @@
 {
   "luci-app-warp": {
-    "description": "Read Cloudflare WARP interface status",
+    "description": "Read Cloudflare WARP status and manage saved device profiles",
     "read": {
-      "ubus": { "luci.warp": [ "status", "status_all" ] }
+      "ubus": {
+        "luci.warp": [
+          "status",
+          "status_all",
+          "profiles",
+          "profile_list"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "luci.warp": [
+          "delete_profile"
+        ]
+      }
     }
   }
 }

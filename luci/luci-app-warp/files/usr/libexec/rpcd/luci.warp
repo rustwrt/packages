@@ -4,6 +4,8 @@ import { cursor } from 'uci';
 import { connect } from 'ubus';
 
 function name_ok(s,n) { return type(s)=='string' && length(s)<=n && match(s,/^[A-Za-z0-9_][A-Za-z0-9_-]*$/); }
+function uuid_ok(s) { return type(s)=='string'&&match(s,/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/); }
+function profile_ref_ok(s) { return uuid_ok(s)||(name_ok(s,32)&&s!='new'&&!match(s,/^new-/)); }
 function device_ok(s) { return type(s)=='string'&&length(s)<=15&&match(s,/^[A-Za-z0-9_.-]+$/); }
 function read(path,limit) {
     let f=fs.open(path,'r'); if (!f) return null;
@@ -60,7 +62,7 @@ function status_for(c,b,iface) {
     } else { i.error_code='NETIFD_UNAVAILABLE'; i.error='Network interface status unavailable'; }
     if (session) {
         let account=mode=='random'?'/tmp/warp/random-'+iface+'.json':
-            mode=='custom'&&name_ok(session.account,32)?'/etc/warp-reg/accounts/'+session.account+'.json':null;
+            mode=='custom'&&uuid_ok(session.device_id)?'/etc/warp-reg/accounts/'+session.device_id+'.json':null;
         let stored=account?decode(read(account,65536)):null;
         if (stored&&type(stored.device_id)=='string'&&match(stored.device_id,/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/)&&type(stored.access_token)=='string'&&length(stored.access_token)) {
             i.account_stored=true; i.device_id_masked=substr(stored.device_id,0,4)+'...'+substr(stored.device_id,-4);
@@ -99,13 +101,104 @@ function status_for(c,b,iface) {
     if(i.up) refresh(i,p4[1],p6[1]);
     return i;
 }
+function valid_license(s) { return type(s)=='string'&&match(s,/^[A-Za-z0-9]{8}-[A-Za-z0-9]{8}-[A-Za-z0-9]{8}$/); }
+function valid_profile_name(s) { return type(s)=='string'&&length(s)<=128&&length(s)>0&&!match(s,/[[:cntrl:]]/); }
+function hostname_device_name() {
+    let hostname=trim(read('/proc/sys/kernel/hostname',256)||'');
+    return valid_profile_name(hostname)?hostname:'OpenWrt';
+}
+function profile_usage(id,aliases) {
+    let used=[],c=cursor();
+    c.foreach('network','interface',function(section) {
+        let iface=section['.name'];
+        if (section.proto!='warp'||!name_ok(iface,15)) return;
+        let selected=section.account_profile,b=decode(read('/etc/warp-reg/binding-'+iface+'.json',4096)),ref=null;
+        if (selected&&selected!='new'&&!match(selected,/^new-/)) ref=selected;
+        else if (b&&(!selected||b.request==selected)) ref=b.account;
+        if (profile_ref_ok(ref)&&(aliases[ref]||ref)==id) push(used,iface);
+    });
+    for (let entry in fs.lsdir('/tmp/warp')||[]) {
+        let m=match(entry,/^session-([A-Za-z0-9_-]+)$/);
+        if (!m) continue;
+        let session=decode(read('/tmp/warp/'+entry+'/session.json',65536));
+        if (session&&session.device_id==id&&index(used,m[1])<0) push(used,m[1]);
+    }
+    return used;
+}
+function delete_profile(ref,scope) {
+    if (!uuid_ok(ref)) return {error:'INVALID_DEVICE'};
+    // Require explicit Cloudflare deletion. Cached pages cannot silently
+    // discard local credentials without removing the remote registration.
+    if (scope!='cloudflare') return {error:'INVALID_SCOPE'};
+    let p=fs.popen('/usr/sbin/warp-reg delete-profile-remote '+ref+' 2>/dev/null','r');
+    if (!p) return {error:'DELETE_FAILED'};
+    let output=trim(p.read(256)||''),rc=p.close();
+    if (rc==0) {
+        if (output=='PROFILE_REMOTE_DELETED') return {ok:true,remote:'deleted'};
+        if (output=='PROFILE_REMOTE_ABSENT') return {ok:true,remote:'already_absent'};
+    }
+    let remote=match(output,/^REMOTE_(READ|DELETE|VERIFY)_HTTP_([0-9]{3})$/);
+    if (remote) return {error:remote[1]=='VERIFY'?'CLOUDFLARE_VERIFY_FAILED':'CLOUDFLARE_DELETE_FAILED',http_status:remote[2],phase:remote[1]};
+    if (output=='REMOTE_REMOVED_USED') return {error:'CLOUDFLARE_REMOVED_PROFILE_IN_USE'};
+    if (output=='REMOTE_IDENTITY_MISMATCH') return {error:'CLOUDFLARE_IDENTITY_MISMATCH'};
+    if (output=='REMOTE_RECEIPT_FAILED') return {error:'CLOUDFLARE_RECEIPT_FAILED'};
+    return {error:rc==76?'PROFILE_IN_USE':rc==77?'PROFILE_NOT_FOUND':rc==75?'TRY_AGAIN':'DELETE_FAILED'};
+}
+function profiles_for(iface) {
+    if (iface!=null&&!name_ok(iface,15)) return {error:'invalid interface'};
+    let dir='/etc/warp-reg/accounts',items=[],seen={},aliases={};
+    let entries=fs.stat(dir)?fs.lsdir(dir):[];
+    if (type(entries)!='array') return {error:'profile list unavailable'};
+    for (let file in entries) {
+        let m=match(file,/^([A-Za-z0-9_-]+)[.]json$/);
+        if (!m||!profile_ref_ok(m[1])) continue;
+        let a=decode(read(dir+'/'+file,65536));
+        if (!a||!uuid_ok(a.device_id)||type(a.access_token)!='string'||!length(a.access_token)) continue;
+        // Deduplicate old aliases; the canonical filename wins on metadata.
+        let id=a.device_id;
+        if (m[1]!=id) aliases[m[1]]=id;
+        if (seen[id]==null||m[1]==id) seen[id]={ref:id,device_id:id,
+            device_id_masked:substr(id,0,4)+'...'+substr(id,-4),
+            profile_name:valid_profile_name(a.profile_name)?a.profile_name:null,
+            remote_delete_pending:a.remote_delete_accepted==true,
+            license_key:valid_license(a.issued_license)?a.issued_license:null};
+    }
+    let legacy=decode(read('/etc/warp-reg/profile-aliases.json',1048576));
+    for (let alias in legacy||{}) {
+        let id=legacy[alias];
+        if (profile_ref_ok(alias)&&uuid_ok(id)&&seen[id]!=null) aliases[alias]=id;
+    }
+    for (let id in seen) push(items,seen[id]);
+    sort(items,function(a,b){return a.ref<b.ref?-1:a.ref>b.ref?1:0;});
+    let hostname=hostname_device_name();
+    if (iface==null) {
+        let list=[];
+        for (let item in items) push(list,{ref:item.ref,device_id:item.device_id,
+            profile_name:item.profile_name||hostname,remote_delete_pending:item.remote_delete_pending,used_by:profile_usage(item.ref,aliases)});
+        return {profiles:list,hostname:hostname};
+    }
+    let binding=decode(read('/etc/warp-reg/binding-'+iface+'.json',4096));
+    let bound=binding&&profile_ref_ok(binding.account)?aliases[binding.account]||binding.account:null;
+    let lp=decode(read('/etc/warp-reg/license-'+iface+'.json',8192));
+    let np=decode(read('/etc/warp-reg/device-name-'+iface+'.json',8192));
+    let error=lp&&type(lp.last_error)=='string'&&match(lp.last_error,/^[0-9]{3}$/)?lp.last_error:null;
+    return {profiles:items,aliases:aliases,bound:bound,hostname:hostname,
+        binding_request:binding&&name_ok(binding.request,32)?binding.request:null,
+        preferred_license:lp&&valid_license(lp.license_key)?lp.license_key:null,
+        preferred_name:np&&valid_profile_name(np.device_name)?np.device_name:null,license_error:error,
+        license_applied:lp&&type(lp.applied_device_id)=='string'?true:false};
+}
 function main() {
-    if(ARGV[0]=='list') { print('{"status":{"interface":""},"status_all":{}}\n'); return; }
-    if(ARGV[0]!='call'||(ARGV[1]!='status'&&ARGV[1]!='status_all')) {print('{}\n');return;}
-    let req=fs.stdin.read(4097);
-    if(type(req)!='string'||length(req)>4096||!decode(req)) {print('{"error":"invalid request"}\n');return;}
-    let c=cursor(),b=connect();
-    if(ARGV[1]=='status') {printf('%J\n',status_for(c,b,decode(req).interface));return;}
+    if(ARGV[0]=='list') { print('{"status":{"interface":""},"status_all":{},"profiles":{"interface":""},"profile_list":{},"delete_profile":{"ref":"","scope":""}}\n'); return; }
+    if(ARGV[0]!='call'||(ARGV[1]!='status'&&ARGV[1]!='status_all'&&ARGV[1]!='profiles'&&ARGV[1]!='profile_list'&&ARGV[1]!='delete_profile')) {print('{}\n');return;}
+    let raw=fs.stdin.read(4097),req=decode(raw);
+    if(type(raw)!='string'||length(raw)>4096||!req) {print('{"error":"invalid request"}\n');return;}
+    let c=cursor();
+    if(ARGV[1]=='profiles') {printf('%J\n',profiles_for(req.interface));return;}
+    if(ARGV[1]=='profile_list') {printf('%J\n',profiles_for(null));return;}
+    if(ARGV[1]=='delete_profile') {printf('%J\n',delete_profile(req.ref,req.scope));return;}
+    let b=connect();
+    if(ARGV[1]=='status') {printf('%J\n',status_for(c,b,req.interface));return;}
     let items=[];
     c.foreach('network','interface',function(s) {
         if(s.proto=='warp'&&name_ok(s['.name'],15)) push(items,status_for(c,b,s['.name']));

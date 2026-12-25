@@ -228,3 +228,263 @@ msgstr "%s ngày trước"
 msgctxt "luci-app-warp"
 msgid "Unavailable"
 msgstr "Không khả dụng"
+
+msgctxt "luci-app-warp"
+msgid "License key (optional)"
+msgstr "License key (tùy chọn)"
+
+msgctxt "luci-app-warp"
+msgid "Save license key"
+msgstr "Lưu License key"
+
+msgctxt "luci-app-warp"
+msgid "Forget saved license"
+msgstr "Bỏ License đã lưu"
+
+msgctxt "luci-app-warp"
+msgid "Loading license settings..."
+msgstr "Đang tải cấu hình License..."
+
+msgctxt "luci-app-warp"
+msgid "Save the WARP interface first, then reopen its license settings."
+msgstr "Lưu Interface WARP trước, sau đó mở lại cấu hình License."
+
+msgctxt "luci-app-warp"
+msgid "License configured; applied on next connection."
+msgstr "Đã lưu License; áp dụng vào lần kết nối tiếp theo."
+
+msgctxt "luci-app-warp"
+msgid "No license configured; Cloudflare assigns the account automatically."
+msgstr "Chưa lưu License; Cloudflare tự cấp tài khoản."
+
+msgctxt "luci-app-warp"
+msgid "License settings are unavailable."
+msgstr "Không thể tải cấu hình License."
+
+msgctxt "luci-app-warp"
+msgid "Enter a valid WARP license key."
+msgstr "Nhập License key WARP hợp lệ."
+
+msgctxt "luci-app-warp"
+msgid "Forget the saved license preference? This does not unlink the Cloudflare account."
+msgstr "Bỏ cấu hình License đã lưu? Thao tác này không hủy liên kết tài khoản Cloudflare."
+
+msgctxt "luci-app-warp"
+msgid "Saving license settings..."
+msgstr "Đang lưu cấu hình License..."
+
+msgctxt "luci-app-warp"
+msgid "Could not save license settings. Check the key and permissions."
+msgstr "Không thể lưu cấu hình License. Kiểm tra key và quyền truy cập."
+
+msgctxt "luci-app-warp"
+msgid "Optional: link an existing Cloudflare WARP license. Device ID is always assigned automatically."
+msgstr "Tùy chọn: liên kết License WARP Cloudflare có sẵn. Device ID luôn được tự động cấp."
+
+msgctxt "luci-app-warp"
+msgid "Device name (optional)"
+msgstr "Tên thiết bị (tùy chọn)"
+
+msgctxt "luci-app-warp"
+msgid "Save device name"
+msgstr "Lưu tên thiết bị"
+
+msgctxt "luci-app-warp"
+msgid "Forget saved device name"
+msgstr "Bỏ tên thiết bị đã lưu"
+
+msgctxt "luci-app-warp"
+msgid "Loading device name settings..."
+msgstr "Đang tải cấu hình tên thiết bị..."
+
+msgctxt "luci-app-warp"
+msgid "Save the WARP interface first, then reopen its device name settings."
+msgstr "Lưu Interface WARP trước, sau đó mở lại cấu hình tên thiết bị."
+
+msgctxt "luci-app-warp"
+msgid "Device name saved; verified on next connection."
+msgstr "Đã lưu tên thiết bị; xác minh trong lần kết nối tiếp theo."
+
+msgctxt "luci-app-warp"
+msgid "No custom device name configured."
+msgstr "Chưa cấu hình tên thiết bị tùy chọn."
+
+msgctxt "luci-app-warp"
+msgid "Device name settings are unavailable."
+msgstr "Không thể tải cấu hình tên thiết bị."
+
+msgctxt "luci-app-warp"
+msgid "Enter a device name up to 128 bytes (no control characters)."
+msgstr "Nhập tên thiết bị tối đa 128 byte (không có ký tự điều khiển)."
+
+msgctxt "luci-app-warp"
+msgid "Forget the saved device name? This does not rename the existing Cloudflare device."
+msgstr "Bỏ tên thiết bị đã lưu? Thao tác này không đổi tên thiết bị hiện có trên Cloudflare."
+
+msgctxt "luci-app-warp"
+msgid "Saving device name..."
+msgstr "Đang lưu tên thiết bị..."
+
+msgctxt "luci-app-warp"
+msgid "Could not save device name. Check the value and permissions."
+msgstr "Không thể lưu tên thiết bị. Kiểm tra giá trị và quyền truy cập."
+
+msgctxt "luci-app-warp"
+msgid "Optional display name for the Cloudflare device. Device ID and License key are unchanged."
+msgstr "Tên hiển thị tùy chọn cho thiết bị Cloudflare. Device ID và License key không thay đổi."
+
+msgctxt "luci-app-warp"
+msgid "Device profile"
+msgstr "Profile thiết bị"
+
+msgctxt "luci-app-warp"
+msgid "Register new device"
+msgstr "Đăng ký thiết bị mới"
+
+msgctxt "luci-app-warp"
+msgid "Profile unavailable"
+msgstr "Profile không khả dụng"
+
+msgctxt "luci-app-warp"
+msgid "Display name for a newly registered Cloudflare device."
+msgstr "Tên hiển thị cho thiết bị Cloudflare đăng ký mới."
+
+msgctxt "luci-app-warp"
+msgid "Leave empty to use the Cloudflare-issued license. The key appears after a successful connection when available."
+msgstr "Để trống để dùng License do Cloudflare cấp. Key sẽ xuất hiện sau khi kết nối thành công nếu API cung cấp."
+
+msgctxt "luci-app-warp"
+msgid "Automatic (Cloudflare-issued)"
+msgstr "Tự động (Cloudflare cấp)"
+
+msgctxt "luci-app-warp"
+msgid "Last license binding error"
+msgstr "Lỗi liên kết License gần nhất"
+
+msgctxt "luci-app-warp"
+msgid "A device profile may be shared across interfaces. Simultaneous tunnels may affect each other’s connectivity."
+msgstr "Có thể dùng chung profile thiết bị cho nhiều interface. Các đường hầm chạy đồng thời có thể ảnh hưởng kết nối của nhau."
+
+msgctxt "luci-app-warp"
+msgid "Unnamed device"
+msgstr "Thiết bị chưa có tên"
+
+msgctxt "luci-app-warp"
+msgid "Leave empty to use the router hostname as the device name."
+msgstr "Bỏ trống để dùng hostname của router làm tên thiết bị."
+
+msgctxt "luci-app-warp"
+msgid "Device profiles"
+msgstr "Profile thiết bị"
+
+msgctxt "luci-app-warp"
+msgid "Delete saved device profile"
+msgstr "Xóa profile thiết bị đã lưu"
+
+msgctxt "luci-app-warp"
+msgid "This removes the local saved profile and credentials. The Cloudflare device is not deleted."
+msgstr "Thao tác này xóa profile và thông tin xác thực đã lưu trên router, không xóa thiết bị trên Cloudflare."
+
+msgctxt "luci-app-warp"
+msgid "Disconnect and remove the profile from all interface configurations before deleting it."
+msgstr "Ngắt kết nối và bỏ chọn profile khỏi cấu hình của tất cả interface trước khi xóa."
+
+msgctxt "luci-app-warp"
+msgid "This device profile is still used by an interface."
+msgstr "Profile này vẫn đang được một interface sử dụng."
+
+msgctxt "luci-app-warp"
+msgid "This device profile no longer exists."
+msgstr "Profile thiết bị này không còn tồn tại."
+
+msgctxt "luci-app-warp"
+msgid "Device profile is busy; try again."
+msgstr "Profile đang bận, hãy thử lại."
+
+msgctxt "luci-app-warp"
+msgid "Could not delete the device profile."
+msgstr "Không thể xóa profile thiết bị."
+
+msgctxt "luci-app-warp"
+msgid "Device profiles are unavailable."
+msgstr "Không thể tải danh sách profile thiết bị."
+
+msgctxt "luci-app-warp"
+msgid "No saved device profiles"
+msgstr "Không có profile thiết bị đã lưu"
+
+msgctxt "luci-app-warp"
+msgid "Used by: %s"
+msgstr "Đang được sử dụng bởi: %s"
+
+msgctxt "luci-app-warp"
+msgid "Not in use"
+msgstr "Không được sử dụng"
+
+msgctxt "luci-app-warp"
+msgid "Delete"
+msgstr "Xóa"
+
+msgctxt "luci-app-warp"
+msgid "Cancel"
+msgstr "Hủy"
+
+msgctxt "luci-app-warp"
+msgid "Refresh"
+msgstr "Làm mới"
+
+msgctxt "luci-app-warp"
+msgid "Device Profiles"
+msgstr "Profile thiết bị"
+
+msgctxt "luci-app-warp"
+msgid "Cloudflare request failed (HTTP %s). The local profile was kept."
+msgstr "Yêu cầu Cloudflare thất bại (HTTP %s). Profile local được giữ nguyên."
+
+msgctxt "luci-app-warp"
+msgid "Cloudflare accepted deletion but verification failed (HTTP %s). The local profile was kept; try again."
+msgstr "Cloudflare đã chấp nhận xóa nhưng chưa xác minh được (HTTP %s). Profile local được giữ lại; hãy thử lại."
+
+msgctxt "luci-app-warp"
+msgid "Cloudflare removed the device, but the profile is now used by an interface. The local profile was kept."
+msgstr "Cloudflare đã xóa thiết bị nhưng một interface đang dùng profile này. Profile local được giữ lại."
+
+msgctxt "luci-app-warp"
+msgid "Cloudflare device identity did not match. The local profile was kept."
+msgstr "Device ID phía Cloudflare không khớp. Profile local được giữ lại."
+
+msgctxt "luci-app-warp"
+msgid "Cloudflare accepted deletion, but the local deletion receipt could not be saved."
+msgstr "Cloudflare đã chấp nhận xóa nhưng không thể lưu kết quả xác nhận local."
+
+msgctxt "luci-app-warp"
+msgid "Device deleted from Cloudflare and router."
+msgstr "Đã xóa thiết bị khỏi Cloudflare và router."
+
+msgctxt "luci-app-warp"
+msgid "Device was already absent from Cloudflare. Local profile deleted."
+msgstr "Thiết bị không còn trên Cloudflare. Đã xóa profile local."
+
+msgctxt "luci-app-warp"
+msgid "Delete local only"
+msgstr "Chỉ xóa local"
+
+msgctxt "luci-app-warp"
+msgid "Delete from Cloudflare and router"
+msgstr "Xóa khỏi Cloudflare và router"
+
+msgctxt "luci-app-warp"
+msgid "Delete from Cloudflare deregisters the device, then removes the local profile after verification. Delete local only leaves the Cloudflare registration unchanged."
+msgstr "Xóa khỏi Cloudflare sẽ hủy đăng ký thiết bị, sau đó xóa profile local khi xác minh thành công. Chỉ xóa local không thay đổi đăng ký Cloudflare."
+
+msgctxt "luci-app-warp"
+msgid "Cloudflare deletion pending verification"
+msgstr "Đang chờ xác minh xóa phía Cloudflare"
+
+msgctxt "luci-app-warp"
+msgid "This deregisters the device from Cloudflare. The local profile will be removed only after deletion is verified."
+msgstr "Thao tác này hủy đăng ký thiết bị trên Cloudflare. Profile trên router chỉ bị xóa sau khi xác minh thành công."
+
+msgctxt "luci-app-warp"
+msgid "Reload this page before deleting a device."
+msgstr "Hãy tải lại trang trước khi xóa thiết bị."

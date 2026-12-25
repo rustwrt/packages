@@ -7,7 +7,7 @@
  init_proto "$@" ""
 }
 proto_warp_init_config() {
- proto_config_add_string 'endpoint' 'tunlink'
+ proto_config_add_string 'endpoint' 'tunlink' 'account_profile' 'license_key' 'device_name'
  proto_config_add_int 'mtu' 'keepalive'
  proto_config_add_boolean 'defaultroute' 'ipv6'
  proto_config_add_array 'dns'
@@ -271,8 +271,8 @@ proto_warp_setup() {
  underlay_dev=''; created=0; warp_child=''
  warp_name_ok "$config" || { proto_notify_error "$config" INVALID_NAME; proto_block_restart "$config"; return 1; }
  config_load network
- # Each interface gets its own persistent device; reconnects reuse it and
- # rotate the ephemeral tunnel key. Legacy UCI account options are ignored.
+ # The registration backend selects an existing profile or creates a new one.
+ # Interfaces selecting the same profile reuse its live WireGuard key.
  account="fresh-$config"
  sessionCommand=fresh-session
  config_get endpoint_override "$config" endpoint
