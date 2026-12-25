@@ -86,31 +86,36 @@ def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[st
 
 
 def shard_entries(entries: list[dict[str, object]], requested: int | None = None) -> list[dict[str, object]]:
-    """Automatically create as many shards as needed, max two SDK entries each.
+    """Run independent SDK/format entries in parallel by default.
 
-    Pair APK and IPK only when the underlying archive URL and digest match.
-    This is a packaging limit, not a concurrency or runner quota.
+    A pristine SDK archive is shared by digest across formats, but each
+    build gets its own runner and staging directory. Only pack matching
+    SDK entries together when the Actions 256-job limit requires it.
+    Keep legacy paired cache IDs so existing verified caches remain usable.
     """
     from collections import defaultdict
     grouped: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     for entry in entries:
         grouped[(str(entry["sdk_sha256"]), str(entry["sdk_url"]))].append(entry)
-    pairs: list[list[dict[str, object]]] = []
+    matrix = []
+    pack = len(entries) > 256
     for key in sorted(grouped):
         sdk_entries = sorted(grouped[key], key=lambda item: str(item["id"]))
+        # Preserve former pair identities for migration of warm caches.
         for offset in range(0, len(sdk_entries), 2):
-            pairs.append(sdk_entries[offset:offset+2])
-    matrix = []
-    for packed in pairs:
-        # Key by contents rather than total shard count, so changing SDK
-        # inventory does not invalidate the caches of unchanged pairs.
-        identity = "-".join(str(item["id"]) for item in packed)
-        matrix.append({
-            "id": "sdk-" + safe_id(identity),
-            "entry_count": len(packed),
-            "tracks": "+".join(sorted({str(item["track"]) for item in packed})),
-            "entries": packed,
-        })
+            pair = sdk_entries[offset:offset+2]
+            legacy_id = "sdk-" + safe_id("-".join(str(item["id"]) for item in pair))
+            jobs = [pair] if pack else [[item] for item in pair]
+            for job in jobs:
+                identity = "-".join(str(item["id"]) for item in job)
+                matrix.append({
+                    "id": "sdk-" + safe_id(identity),
+                    "entry_count": len(job),
+                    "tracks": "+".join(sorted({str(item["track"]) for item in job})),
+                    "sdk_sha256": key[0],
+                    "legacy_cache_id": legacy_id,
+                    "entries": job,
+                })
     return matrix
 
 

@@ -689,7 +689,7 @@ class MatrixTests(unittest.TestCase):
         second = resolve_build_matrix.resolve(ROOT, self.packages, self.architectures, previous, {"packages": [], "files": []}, False)
         self.assertEqual(second["matrix"]["include"], [])
 
-    def test_same_sdk_apk_ipk_entries_share_shard(self) -> None:
+    def test_same_sdk_apk_ipk_entries_run_in_parallel_share_cache(self) -> None:
         entries = [
             {"id": "apk-a", "track": "apk", "sdk_sha256": "1" * 64,
              "sdk_url": "https://example.test/a", "packages": [{"name": "a"}]},
@@ -699,11 +699,15 @@ class MatrixTests(unittest.TestCase):
              "sdk_url": "https://example.test/b", "packages": [{"name": "b"}]},
         ]
         matrix = resolve_build_matrix.shard_entries(entries, 3)
-        self.assertEqual(len(matrix), 2)
-        self.assertTrue(all(shard["entry_count"] <= 2 for shard in matrix))
+        self.assertEqual(len(matrix), 3)
+        self.assertTrue(all(shard["entry_count"] == 1 for shard in matrix))
+        pair = [job for job in matrix if job["sdk_sha256"] == "1" * 64]
+        self.assertEqual(len(pair), 2)
+        self.assertEqual(len({job["legacy_cache_id"] for job in pair}), 1)
+        self.assertEqual(len({job["id"] for job in pair}), 2)
+        self.assertEqual(len({job["sdk_sha256"] for job in pair}), 1)
 
-
-    def test_one_sdk_group_per_shard_when_capacity_allows(self) -> None:
+    def test_one_sdk_entry_per_shard_when_capacity_allows(self) -> None:
         entries = []
         for number in range(32):
             for track in ("apk", "ipk"):
@@ -715,8 +719,8 @@ class MatrixTests(unittest.TestCase):
                     "packages": [{"name": "sample"}],
                 })
         matrix = resolve_build_matrix.shard_entries(entries, 64)
-        self.assertEqual(len(matrix), 32)
-        self.assertTrue(all(shard["entry_count"] == 2 for shard in matrix))
+        self.assertEqual(len(matrix), 64)
+        self.assertTrue(all(shard["entry_count"] == 1 for shard in matrix))
         self.assertEqual(sum(shard["entry_count"] for shard in matrix), 64)
 
     def test_automatic_shards_handle_more_than_two_entries_per_sdk(self) -> None:
@@ -726,9 +730,23 @@ class MatrixTests(unittest.TestCase):
             for i in range(5)
         ]
         matrix = resolve_build_matrix.shard_entries(entries)
-        self.assertEqual(sorted(shard["entry_count"] for shard in matrix), [1, 2, 2])
+        self.assertEqual(sorted(shard["entry_count"] for shard in matrix), [1, 1, 1, 1, 1])
         self.assertEqual({item["id"] for shard in matrix for item in shard["entries"]},
                          {item["id"] for item in entries})
+
+    def test_matrix_limit_fallback_only_pairs_matching_sdks(self) -> None:
+        entries = [
+            {"id": f"{track}-{number}", "track": track,
+             "sdk_sha256": f"{number+1:064x}",
+             "sdk_url": f"https://example.test/sdk-{number}",
+             "packages": [{"name": "pkg"}]}
+            for number in range(129) for track in ("apk", "ipk")
+        ]
+        matrix = resolve_build_matrix.shard_entries(entries)
+        self.assertEqual(len(matrix), 129)
+        self.assertTrue(all(job["entry_count"] == 2 for job in matrix))
+        self.assertTrue(all(len({e["sdk_sha256"] for e in job["entries"]}) == 1 for job in matrix))
+        self.assertEqual(len({e["id"] for job in matrix for e in job["entries"]}), 258)
 
     def test_sdk_entries_are_balanced_into_bounded_shards(self) -> None:
         sdks = []
@@ -753,7 +771,8 @@ class MatrixTests(unittest.TestCase):
         }
         result = resolve_build_matrix.resolve(ROOT, self.packages, architectures, None, self.changes, False)
         shards = result["matrix"]["include"]
-        self.assertEqual(len(shards), 5)
+        self.assertEqual(len(shards), 10)
+        self.assertTrue(all(shard["entry_count"] == 1 for shard in shards))
         packed = [entry["id"] for shard in shards for entry in shard["entries"]]
         self.assertEqual(len(packed), result["build_entry_count"])
         self.assertEqual(len(packed), len(set(packed)))
