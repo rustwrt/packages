@@ -52,14 +52,18 @@ struct State {
     submitted: HashSet<String>,
     devices: BTreeMap<String, Value>,
     dirty: bool,
+    incomplete: bool,
 }
 impl State {
     fn new() -> Self {
-        Self { candidates: BTreeMap::new(), paired: HashSet::new(), submitted: HashSet::new(), devices: BTreeMap::new(), dirty:true }
+        Self { candidates: BTreeMap::new(), paired: HashSet::new(), submitted: HashSet::new(), devices: BTreeMap::new(), dirty:true, incomplete:false }
     }
     fn candidate(&mut self, candidate: Candidate) {
-        if self.candidates.len() >= MAX_RECEIVERS && !self.candidates.contains_key(&candidate.uuid) { return; }
+        if self.candidates.len() >= MAX_RECEIVERS && !self.candidates.contains_key(&candidate.uuid) { self.incomplete=true; return; }
         if self.candidates.get(&candidate.uuid) == Some(&candidate) { return; }
+        if self.submitted.contains(&candidate.uuid) && self.candidates.get(&candidate.uuid).is_some_and(|old| old.host != candidate.host) {
+            self.incomplete = true;
+        }
         // At most one probe per UUID per scan, even if mDNS changes its host.
         // A changed endpoint remains visible; a fresh scan can retry it.
         self.candidates.insert(candidate.uuid.clone(), candidate);
@@ -177,10 +181,14 @@ impl Drop for Mdns {
     }
 }
 
+fn scan_complete(in_time: bool, incomplete: bool, submitted: usize, candidates: usize, inflight: usize) -> bool {
+    in_time && !incomplete && submitted == candidates && inflight == 0
+}
+
 pub(crate) fn discover(lan: Arc<LanInfo>, deadline: Instant, publish: &mut dyn FnMut(&Value) -> Result<()>) -> Result<Value> {
     let mut state = State::new();
     state.publish(publish)?;
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<bool> {
         let mdns = Mdns(ServiceDaemon::new()?);
         mdns.0.disable_interface(IfKind::All)?;
         // Interface names enable IPv4 and IPv6 mDNS on trusted LAN devices only.
@@ -233,14 +241,21 @@ pub(crate) fn discover(lan: Arc<LanInfo>, deadline: Instant, publish: &mut dyn F
         }
         if let Some(pool) = &mut pool { pool.drain(&mut state); }
         state.publish(publish)?;
-        Ok(())
+        Ok(scan_complete(Instant::now() < deadline, state.incomplete,
+            state.submitted.len(), state.candidates.len(), pool.as_ref().map_or(0, |p| p.inflight)))
     })();
-    if let Err(error) = result {
-        if state.candidates.is_empty() && state.devices.is_empty() {
-            return Ok(json!({"error":format!("discovery_failed: {error}")}));
+    let complete = match result {
+        Ok(complete) => complete,
+        Err(error) => {
+            if state.candidates.is_empty() && state.devices.is_empty() {
+                return Ok(json!({"error":format!("discovery_failed: {error}"),"complete":false}));
+            }
+            false
         }
-    }
-    Ok(state.snapshot())
+    };
+    let mut final_snapshot=state.snapshot();
+    final_snapshot["complete"]=json!(complete);
+    Ok(final_snapshot)
 }
 
 #[cfg(test)]
@@ -276,7 +291,7 @@ mod tests {
     }
     #[test] fn candidate_budget_bounds_a_large_network() {
         let mut state=State::new(); for n in 0..200 { state.candidate(candidate(n,"TV")); }
-        assert_eq!(state.candidates.len(),128); assert_eq!(state.snapshot()["unpaired"].as_array().unwrap().len(),128);
+        assert_eq!(state.candidates.len(),128); assert!(state.incomplete); assert_eq!(state.snapshot()["unpaired"].as_array().unwrap().len(),128);
     }
     #[test] fn unchanged_candidates_do_not_publish_duplicate_progress() {
         let mut state=State::new(); let mut publications=Vec::new();
@@ -294,8 +309,15 @@ mod tests {
     #[test] fn changed_endpoint_discards_old_probe_without_repeated_probes() {
         let mut state=State::new(); let c=candidate(1,"TV"); state.candidate(c.clone()); state.submitted.insert(c.uuid.clone());
         let mut changed=c.clone(); changed.host="192.168.1.99".parse().unwrap(); state.candidate(changed);
-        assert!(state.submitted.contains(&c.uuid)); state.completed(&c,Some("old_screen_id".into()));
+        assert!(state.submitted.contains(&c.uuid)); assert!(state.incomplete); state.completed(&c,Some("old_screen_id".into()));
         assert_eq!(state.snapshot()["devices"],json!([]));
+    }
+    #[test] fn completion_requires_all_work_and_no_known_truncation() {
+        assert!(scan_complete(true,false,2,2,0));
+        assert!(!scan_complete(false,false,2,2,0));
+        assert!(!scan_complete(true,true,2,2,0));
+        assert!(!scan_complete(true,false,1,2,0));
+        assert!(!scan_complete(true,false,2,2,1));
     }
     #[test] fn uuid_and_text_inputs_are_normalized() {
         assert_eq!(normalize_uuid("0123456789ABCDEF0123456789ABCDEF").unwrap(),"01234567-89ab-cdef-0123-456789abcdef");

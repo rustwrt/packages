@@ -85,7 +85,7 @@ function store_locked(section, screen_id, name) {
     let existing=filter(sections,(d)=>d.type=='device' && d.name==plan.section)[0];
     let new_device=!existing || util.trim(existing.options.screen_id||'')!=screen_id;
     section=plan.section;
-    if(plan.unchanged)return section;
+    if(plan.unchanged || (!new_device && (!name || name==(existing.options.name||''))))return {section:section,changed:false};
     if(new_device)name=unique_device_name(sections,name,section);
 	if (!section) {
 		let created = util.trim(uci_output([ 'add', PACKAGE, section_type(section) ]));
@@ -101,10 +101,21 @@ function store_locked(section, screen_id, name) {
         uci(['set',PACKAGE+'.'+section+'.'+key+'='+NEW_TV_POLICY[key]]);
 	uci([ 'commit', PACKAGE ]);
 	fs.chmod('/etc/config/sponsorblocktv',0600);
-	return section;
+	return {section:section,changed:true};
 }
 
-function store_device(section,screen_id,name) {
+// CLI commit only persists UCI. Ask this exact service to reload under
+// rc.common's procd lock, with the init script's running-only guard.
+// A successful command does not prove that the TV is connected.
+function request_reload() {
+    let proc=fs.popen('/etc/init.d/sponsorblocktv reload running-only', 'r');
+    if(!proc)return 'reload_failed';
+    proc.read('all');
+    let rc=proc.close();
+    return rc==0?'reload_requested':rc==3?'stopped':'reload_failed';
+}
+
+function store_device_result(section,screen_id,name) {
     let lock='/tmp/sbtv-pair-lock';
     if(!fs.mkdir(lock,0700)) {
         let st=fs.lstat(lock);
@@ -115,6 +126,14 @@ function store_device(section,screen_id,name) {
     try {result=store_locked(section,screen_id,name);} catch(e){error=e;}
     fs.rmdir(lock);
     if(error)die(error);
+    result.activation='unchanged';
+    if(result.changed){
+        try{result.activation=request_reload();}catch(e){result.activation='reload_failed';}
+        if(result.activation=='reload_failed')util.warn('pair','TV saved; service reload request failed');
+    }
     return result;
 }
-export { store_device, section_exists, section_type, plan_device, unique_device_name };
+function store_device(section,screen_id,name) {
+    return store_device_result(section,screen_id,name).section;
+}
+export { store_device, store_device_result, section_exists, section_type, plan_device, unique_device_name };

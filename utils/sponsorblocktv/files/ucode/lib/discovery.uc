@@ -40,13 +40,15 @@ function discover_youtube_devices(opts) {
     let pending=1+length(ips), finished=false, seen={}, candidates={}, scans=[];
     function emit(d) {
         d=normalize_device(d,true);
-        if(finished || !d || seen[d.screen_id] || length(keys(seen))>=128)return;
+        if(finished || !d || seen[d.screen_id])return;
+        if(length(keys(seen))>=128){if(opts.on_warning)opts.on_warning('Screen ID discovery limit reached');return;}
         seen[d.screen_id]=true;
         if(opts.on_device)try{opts.on_device(d);}catch(e){util.warn('discovery','Device consumer failed');}
     }
     function candidate(d) {
         d=normalize_device(d,false);
-        if(finished || !d || (!candidates[d.id] && length(keys(candidates))>=128))return;
+        if(finished || !d)return;
+        if(!candidates[d.id] && length(keys(candidates))>=128){if(opts.on_warning)opts.on_warning('Receiver discovery limit reached');return;}
         let key=sprintf('%.J',d);if(length(key)>4096)return;
         if(candidates[d.id]==key) return;
         candidates[d.id]=key;
@@ -55,18 +57,19 @@ function discover_youtube_devices(opts) {
     function done() {
         if (!finished && --pending==0) { finished=true; if(opts.on_done) opts.on_done(); }
     }
-    function read_cast() {
+    function read_cast(final) {
         try {
-            let st=fs.lstat(opts.cast_path);if(!st || st.type!='file' || st.size>262144)return null;
+            let st=fs.lstat(opts.cast_path);if(!st || st.type!='file' || st.size>262144)return final?'Discovery snapshot unavailable':null;
             let data=json(fs.readfile(opts.cast_path)||'{}');
             if(type(data?.unpaired)=='array')for(let d in slice(data.unpaired,0,128))candidate(d);
             if(type(data?.devices)=='array')for(let d in slice(data.devices,0,128))emit(d);
-            return data.error;
-        } catch(e) { return null; }
+            return data.error || (final && data.complete!==true?'Discovery incomplete':null);
+        } catch(e) { return final?'Discovery snapshot invalid':null; }
     }
     let probe_count=0, probe_hosts={};
     function cast_hint(d) {
-        if(finished || probe_count>=8 || !valid_ipv4(d?.host) || probe_hosts[d.host])return;
+        if(finished || !valid_ipv4(d?.host) || probe_hosts[d.host])return;
+        if(probe_count>=8){if(opts.on_warning)opts.on_warning('Cast probe limit reached');return;}
         let uid=lc(replace(d.uuid||'',/^uuid:/i,''));
         if(!match(uid,/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/))return;
         probe_hosts[d.host]=true;probe_count++;pending++;
@@ -90,10 +93,10 @@ function discover_youtube_devices(opts) {
         if(!child)done();
     }
     let cast_done=false;
-    let timer=uloop.interval(350,read_cast);
+    let timer=uloop.interval(350,()=>read_cast(false));
     let proc=uloop.process('/usr/sbin/sponsorblocktv-cast-bridge',['discover',opts.cast_path],{},(status)=>{
         if(cast_done || finished)return;cast_done=true;
-        timer.cancel(); let err=read_cast();
+        timer.cancel(); let err=read_cast(true);
         if(status!=0 || err) { if(opts.on_warning) opts.on_warning('mDNS: '+(err||status)); }
         done();
     });
@@ -110,8 +113,29 @@ function discover_youtube_devices(opts) {
     }
     return {stop:()=>{if(finished)return;finished=true;timer.cancel();for(let scan in scans)scan.stop();}};
 }
+// Receiver identity is deliberately stronger than IP or display name alone.
+// Never replace or delete a saved Screen ID from inferred receiver identity.
+function receiver_uuid(d){
+    let u=lc(replace(d?.uuid||'',/^uuid:/i,''));
+    if(!match(u,/^([a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/))return null;
+    return replace(u,/-/g,'');
+}
+function same_receiver(a,b){
+    let uid=receiver_uuid(a);
+    return uid && uid==receiver_uuid(b) && valid_ipv4(a?.host) && a.host==b?.host;
+}
+function ambiguous_screen(snapshot,d){
+    if(type(snapshot?.devices)!='array' || !d?.screen_id)return false;
+    for(let other in snapshot.devices)
+        if(other?.screen_id && other.screen_id!=d.screen_id && same_receiver(d,other))return true;
+    return false;
+}
+function has_ambiguous_screens(snapshot){
+    for(let d in snapshot?.devices||[])if(ambiguous_screen(snapshot,d))return true;
+    return false;
+}
 function select_scan_device(snapshot,scan_id,screen_id){
-    if(type(snapshot)!='object' || snapshot.scan_id!=scan_id || type(snapshot.devices)!='array')return null;
+    if(type(snapshot)!='object' || snapshot.scan_id!=scan_id || snapshot.pending!==false || snapshot.complete!==true || type(snapshot.devices)!='array')return null;
     if(type(screen_id)!='string' || !match(screen_id,/^[A-Za-z0-9_-]{8,128}$/))return null;
     for(let d in snapshot.devices)if(d?.screen_id==screen_id)return d;
     return null;
@@ -123,7 +147,7 @@ function scan_device_info(d,paired){
     return out;
 }
 function select_scan_candidate(snapshot,scan_id,id){
-    if(type(snapshot)!='object' || snapshot.scan_id!=scan_id || snapshot.pending!==false || type(snapshot.unpaired)!='array')return null;
+    if(type(snapshot)!='object' || snapshot.scan_id!=scan_id || snapshot.pending!==false || snapshot.complete!==true || type(snapshot.unpaired)!='array')return null;
     if(type(id)!='string' || !match(id,/^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/))return null;
     for(let d in snapshot.unpaired)
         if(d?.id==id && d.source=='Cast' && d.port==8009 && valid_ipv4(d.host))return d;
@@ -137,14 +161,14 @@ function select_add_target(snapshot,scan_id,selector){
         let candidate=select_scan_candidate(snapshot,scan_id,id);
         if(candidate)return {candidate:candidate};
         // A receiver may become ready between displaying the row and clicking Add.
-        if(snapshot?.scan_id==scan_id && snapshot.pending===false &&
+        if(snapshot?.scan_id==scan_id && snapshot.pending===false && snapshot.complete===true &&
            type(snapshot.devices)=='array' && match(id,/^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/))
             for(let d in snapshot.devices)
                 if(d?.id==id && d.source=='Cast' && select_scan_device(snapshot,scan_id,d.screen_id))
-                    return {device:d};
+                    return ambiguous_screen(snapshot,d)?{ambiguous:true}:{device:d};
         return null;
     }
     let device=select_scan_device(snapshot,scan_id,selector);
-    return device?{device:device}:null;
+    return device?(ambiguous_screen(snapshot,device)?{ambiguous:true}:{device:device}):null;
 }
-export { discover_youtube_devices, normalize_device, valid_ipv4, select_scan_device, select_scan_candidate, select_add_target, scan_device_info };
+export { discover_youtube_devices, normalize_device, valid_ipv4, select_scan_device, select_scan_candidate, select_add_target, scan_device_info, ambiguous_screen, has_ambiguous_screens };
