@@ -213,11 +213,11 @@ function profileManager(initial) {
         data.profiles.forEach(function(p) {
             var used = Array.isArray(p.used_by) ? p.used_by : [];
             var btn = E('button', {'class':'btn cbi-button-negative','type':'button','disabled':(!canWrite || used.length) ? '' : null,
-                'click':function() { if (canWrite && !used.length) confirmDelete(p); }}, tr('Delete'));
+                style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function() { if (canWrite && !used.length) confirmDelete(p); }}, tr('Delete'));
             btn.disabled = !canWrite || used.length > 0;
-            var backup = E('button', {'class':'btn cbi-button-action','type':'button','click':function() { if (canWrite && !p.remote_delete_pending) confirmBackup(p); }}, tr('Back up'));
+            var backup = E('button', {'class':'btn cbi-button-action','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function() { if (canWrite && !p.remote_delete_pending) confirmBackup(p); }}, tr('Back up'));
             backup.disabled = !canWrite || p.remote_delete_pending === true;
-            var edit=E('button',{'class':'btn','type':'button','click':function(){if(canWrite&&!p.remote_delete_pending)confirmModel(p);}},tr('Edit model'));
+            var edit=E('button',{'class':'btn','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function(){if(canWrite&&!p.remote_delete_pending)confirmModel(p);}},tr('Edit model'));
             edit.disabled=!canWrite||p.remote_delete_pending===true;
             var details = [
                 E('strong', {}, p.profile_name || data.hostname || 'OpenWrt'),
@@ -227,18 +227,18 @@ function profileManager(initial) {
             ];
             if (p.remote_delete_pending === true)
                 details.push(E('div', {'class':'small'}, tr('Cloudflare deletion pending verification')));
-            content.appendChild(E('div', {style:'border:1px solid var(--border-color,#ddd);border-radius:6px;padding:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px'}, [
+            content.appendChild(E('div', {style:'box-sizing:border-box;min-width:0;border:1px solid var(--border-color-medium,var(--border-color,rgba(128,128,128,.35)));border-radius:6px;padding:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px'}, [
                 E('div', {style:'min-width:0;flex:1 1 220px;overflow-wrap:anywhere'}, details),
-                E('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},[edit,backup,btn])
+                E('div',{style:'display:flex;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%'},[edit,backup,btn])
             ]));
         });
     }
     update(initial);
     return { node: E('div', {}, [
         E('p', {}, tr('Disconnect and remove the profile from all interface configurations before deleting it.')),
-        E('div',{style:'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px'},[
-            E('button',{'class':'btn cbi-button-action','type':'button','disabled':canWrite?null:'','click':function() { if (canWrite) confirmImport(); }},tr('Import profile')),
-            E('button',{'class':'btn cbi-button-action','type':'button','disabled':canWrite?null:'','click':function() { if (canWrite) confirmBackup(null); }},tr('Back up all'))
+        E('div',{style:'display:flex;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%;margin-bottom:12px'},[
+            E('button',{'class':'btn cbi-button-action','type':'button','disabled':canWrite?null:'',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function() { if (canWrite) confirmImport(); }},tr('Import profile')),
+            E('button',{'class':'btn cbi-button-action','type':'button','disabled':canWrite?null:'',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function() { if (canWrite) confirmBackup(null); }},tr('Back up all'))
         ]),
         content
     ]), refresh: refresh };
@@ -261,13 +261,14 @@ function ago(t, duration) {
     return (duration ? _('%s days', 'luci-app-warp') : _('%s days ago', 'luci-app-warp')).replace('%s', Math.floor(seconds / 86400));
 }
 function field(label, value) {
-    return E('div', { style: 'min-width:0;padding:8px 0;display:grid;grid-template-columns:minmax(110px,42%) minmax(0,1fr);gap:12px;align-items:start' }, [
-        E('strong', {}, label),
-        E('span', { style: 'overflow-wrap:anywhere' }, value == null || value === '' ? '-' : String(value))
+    // Wrap label and value onto separate lines when two columns no longer fit.
+    return E('div', { style: 'min-width:0;padding:8px 0;display:flex;flex-wrap:wrap;column-gap:12px;row-gap:4px;align-items:flex-start' }, [
+        E('strong', { style: 'flex:1 1 42%;min-width:min(100%,110px);overflow-wrap:anywhere' }, label),
+        E('span', { style: 'flex:1 1 130px;min-width:0;overflow-wrap:anywhere' }, value == null || value === '' ? '-' : String(value))
     ]);
 }
 function group(title, entries) {
-    return E('section', { style: 'padding:16px 20px;border-top:1px solid #e5e7eb' }, [
+    return E('section', { style: 'min-width:0;padding:16px clamp(12px,4vw,20px);border-top:1px solid var(--border-color-medium,var(--border-color,rgba(128,128,128,.35)))' }, [
         E('h3', { style: 'margin:0 0 8px;font-size:1.05em' }, title),
         E('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));column-gap:24px' }, entries)
     ]);
@@ -276,11 +277,16 @@ function card(i) {
     var handshakeAge = Date.now() / 1000 - Number(i.latest_handshake);
     var connected = i.state === 'up' && Number(i.latest_handshake) > 0 && handshakeAge >= -5 && handshakeAge < 180;
     var health = i.state !== 'up' ? (i.pending ? _('Connecting', 'luci-app-warp') : i.error_code ? _('Error', 'luci-app-warp') + ': ' + i.error_code : i.available === false ? _('Unavailable', 'luci-app-warp') : _('Down', 'luci-app-warp')) : (connected ? ((i.internet_ipv4 || i.internet_ipv6) ? _('Internet verified recently', 'luci-app-warp') : _('Handshake received; Internet unverified', 'luci-app-warp')) : (i.error_code === 'HANDSHAKE_TIMEOUT' ? _('Handshake timeout', 'luci-app-warp') : _('Interface up; handshake pending or stale', 'luci-app-warp')));
-    return E('section', { style: 'border:1px solid #d1d5db;border-radius:8px;overflow:hidden;margin-bottom:20px' }, [
-        E('div', { style: 'background:#f3f4f5;padding:14px 20px;display:flex;align-items:center;gap:10px' }, [
-            E('span', { style: 'width:11px;height:11px;border-radius:50%;background:' + (connected ? '#27c327' : '#999') }),
-            E('strong', { style: 'font-size:1.2em' }, i.interface || i.name || 'warp'),
-            E('span', { style: 'margin-left:auto' }, health)
+    // The surrounding LuCI theme owns foreground/background colors, including
+    // theme switches while polling redraws this card. Never paint a light header
+    // behind inherited dark-theme text.
+    return E('section', { 'class': 'warp-status-card', style: 'box-sizing:border-box;min-width:0;border:1px solid var(--border-color-medium,var(--border-color,rgba(128,128,128,.35)));border-radius:8px;overflow:hidden;margin-bottom:20px' }, [
+        E('div', { 'class': 'warp-status-header', style: 'background:transparent;color:inherit;padding:14px clamp(12px,4vw,20px);display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0' }, [
+            E('span', { style: 'display:flex;align-items:center;gap:10px;max-width:100%;min-width:0' }, [
+                E('span', { 'aria-hidden':'true', style: 'flex:0 0 11px;width:11px;height:11px;border-radius:50%;background:' + (connected ? '#27c327' : '#999') }),
+                E('strong', { style: 'font-size:1.2em;min-width:0;overflow-wrap:anywhere' }, i.interface || i.name || 'warp')
+            ]),
+            E('span', { style: 'flex:1 1 160px;min-width:0;overflow-wrap:anywhere' }, health)
         ]),
         group(_('Connection', 'luci-app-warp'), [
             field(_('Interface', 'luci-app-warp'), i.interface || i.name),

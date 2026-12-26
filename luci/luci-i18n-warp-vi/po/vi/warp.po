@@ -385,116 +385,153 @@ msgctxt "luci-app-warp"
 msgid "Reload this page before deleting a device."
 msgstr "Hãy tải lại trang trước khi xóa thiết bị."
 
+msgctxt "luci-app-warp"
 msgid "Device model"
 msgstr "Model thiết bị"
 
+msgctxt "luci-app-warp"
 msgid "Used when registering a new device. The default is the current operating system and version. Existing device profiles keep their registered model."
 msgstr "Dùng khi đăng ký thiết bị mới. Mặc định là hệ điều hành và phiên bản hiện tại. Profile hiện có giữ model đã đăng ký."
 
+msgctxt "luci-app-warp"
 msgid "Enter a device model up to 128 bytes (no control characters)."
 msgstr "Nhập model thiết bị tối đa 128 byte (không chứa ký tự điều khiển)."
 
+msgctxt "luci-app-warp"
 msgid "WARP off"
 msgstr "WARP tắt"
 
+msgctxt "luci-app-warp"
 msgid "Unknown"
 msgstr "Chưa xác định"
 
 msgid "No"
 msgstr "Không"
 
+msgctxt "luci-app-warp"
 msgid "A device profile with this Device ID already exists. It was not replaced."
 msgstr "Profile có Device ID này đã tồn tại. Không ghi đè."
 
+msgctxt "luci-app-warp"
 msgid "Cloudflare could not verify this profile credential or identity."
 msgstr "Cloudflare không xác minh được thông tin đăng ký hoặc danh tính thiết bị."
 
+msgctxt "luci-app-warp"
 msgid "Invalid or unsupported device profile backup."
 msgstr "Bản sao lưu profile không hợp lệ hoặc không được hỗ trợ."
 
+msgctxt "luci-app-warp"
 msgid "Could not back up or import the device profile."
 msgstr "Không thể sao lưu hoặc nhập profile thiết bị."
 
+msgctxt "luci-app-warp"
 msgid "Device profile backup downloaded."
 msgstr "Đã tải bản sao lưu profile thiết bị."
 
+msgctxt "luci-app-warp"
 msgid "Download backup"
 msgstr "Tải bản sao lưu"
 
+msgctxt "luci-app-warp"
 msgid "Back up device profile"
 msgstr "Sao lưu profile thiết bị"
 
+msgctxt "luci-app-warp"
 msgid "This backup contains the device access token. Keep it private and store it securely. Anyone with the token can control this registration."
 msgstr "Bản sao lưu chứa access token của thiết bị. Giữ riêng tư và lưu trữ an toàn. Ai có token đều có thể điều khiển đăng ký này."
 
+msgctxt "luci-app-warp"
 msgid "Could not read the backup file."
 msgstr "Không thể đọc tệp sao lưu."
 
+msgctxt "luci-app-warp"
 msgid "Import profile"
 msgstr "Nhập profile"
 
+msgctxt "luci-app-warp"
 msgid "Import device profile"
 msgstr "Nhập profile thiết bị"
 
+msgctxt "luci-app-warp"
 msgid "Device profile backup"
 msgstr "Bản sao lưu profile thiết bị"
 
+msgctxt "luci-app-warp"
 msgid "Back up"
 msgstr "Sao lưu"
 
+msgctxt "luci-app-warp"
 msgid "Back up all"
 msgstr "Sao lưu tất cả"
 
+msgctxt "luci-app-warp"
 msgid "Back up all device profiles"
 msgstr "Sao lưu tất cả profile thiết bị"
 
+msgctxt "luci-app-warp"
 msgid "Back up every saved device profile (up to 16 profiles and 24 KiB). A pending deletion or invalid profile prevents the complete backup."
 msgstr "Sao lưu toàn bộ profile đã lưu (tối đa 16 profile và 24 KiB). Nếu có profile đang chờ xóa hoặc không hợp lệ thì không sao lưu toàn bộ."
 
+msgctxt "luci-app-warp"
 msgid "Choose a nonempty JSON backup no larger than 24 KiB."
 msgstr "Chọn bản sao lưu JSON không rỗng, tối đa 24 KiB."
 
+msgctxt "luci-app-warp"
 msgid "Import one or more WARP profiles (up to 16). Every device ID and token is verified before saving. No new device is registered."
 msgstr "Nhập một hoặc nhiều profile WARP (tối đa 16). Mỗi Device ID và token được xác minh trước khi lưu. Không đăng ký thiết bị mới."
 
+msgctxt "luci-app-warp"
 msgid "Backup exceeds the supported limit or contains an invalid profile. Try individual backups."
 msgstr "Bản sao lưu vượt giới hạn hoặc có profile không hợp lệ. Hãy thử sao lưu từng profile."
 
+msgctxt "luci-app-warp"
 msgid "%s saved device profiles."
 msgstr "%s profile thiết bị đã lưu."
 
+msgctxt "luci-app-warp"
 msgid "%s device profile(s) imported and verified."
 msgstr "Đã nhập và xác minh %s profile thiết bị."
 
+msgctxt "luci-app-warp"
 msgid "Edit model"
 msgstr "Sửa model"
 
+msgctxt "luci-app-warp"
 msgid "Edit device model"
 msgstr "Sửa model thiết bị"
 
+msgctxt "luci-app-warp"
 msgid "Save model"
 msgstr "Lưu model"
 
+msgctxt "luci-app-warp"
 msgid "This changes only the model of the existing Cloudflare device, not its ID or session keys."
 msgstr "Chỉ thay đổi model của thiết bị Cloudflare hiện có, không đổi Device ID hoặc khóa phiên."
 
+msgctxt "luci-app-warp"
 msgid "Device model updated and verified."
 msgstr "Đã cập nhật và xác minh model thiết bị."
 
+msgctxt "luci-app-warp"
 msgid "Cloudflare model update could not be verified. Reconnect or retry to refresh the profile."
 msgstr "Không thể xác minh cập nhật model trên Cloudflare. Hãy kết nối lại hoặc thử lại để làm mới profile."
 
+msgctxt "luci-app-warp"
 msgid "Account Plan"
 msgstr "Gói tài khoản"
 
+msgctxt "luci-app-warp"
 msgid "Connection Mode"
 msgstr "Chế độ kết nối"
 
+msgctxt "luci-app-warp"
 msgid "Free"
 msgstr "Miễn phí"
 
+msgctxt "luci-app-warp"
 msgid "Off"
 msgstr "Tắt"
 
+msgctxt "luci-app-warp"
 msgid "Mixed"
 msgstr "Hỗn hợp"
