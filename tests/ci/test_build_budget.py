@@ -158,6 +158,9 @@ class CiBudgetTests(unittest.TestCase):
             160655381799:("arm_cortex-a7","ipk",128),
             160655381809:("powerpc64_e5500","apk",123),
             160655381811:("x86_64","ipk",115),
+            160655381817:("powerpc64_e5500","ipk",137),
+            160655381822:("arm_arm1176jzf-s_vfp","apk",113),
+            160655381824:("x86_64","apk",159),
         }
         r={**recipe("sponsorblocktv","native"),"release":"4"}
         by_name={r["name"]:r}
@@ -185,7 +188,13 @@ class CiBudgetTests(unittest.TestCase):
         paired={j["entries"][0]["architecture"]:j["estimated_minutes"]
                 for j in resolve_build_matrix.shard_entries(entries,estimates=estimates)
                 if len(j["entries"])==2}
-        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276,"arm_cortex-a7":227})
+        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276,"arm_cortex-a7":227,"powerpc64_e5500":245,"x86_64":259})
+        # Use the entire catalog including older slower seeds for scheduling,
+        # rather than falsely lowering the conservative estimate to the latest pair.
+        x86=[e for e in entries if e["architecture"]=="x86_64"]
+        full_costs={e["id"]:build_budget.calibrated_timing(e,by_name,build_budget.timing_catalog(),now=now) for e in x86}
+        self.assertEqual(full_costs,{"apk-x86_64":159,"ipk-x86_64":161})
+        self.assertEqual(len(resolve_build_matrix.shard_entries(x86,estimates=full_costs)),2)
 
     def test_general_history_policy_max_fresh_and_fail_closed(self):
         r = {**recipe("example", "native"),"release":"1"}
