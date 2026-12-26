@@ -990,6 +990,112 @@
         "track": "ipk-25",
         "vendor": "kwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17926441977,
+          "artifact_zip_sha256": "0fc432d9084d941929ddeb60b5ad9f24ab8c7b6f9547a2271d401c68e78963d3",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T17:49:11Z",
+          "conclusion": "success",
+          "elapsed_seconds": 6351,
+          "job_id": 160655381772,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "4ea13f8a8c0666b9ad37dbeab017e6d63b1a549e48b4f067ec4608d6a3fb3e83"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "4ea13f8a8c0666b9ad37dbeab017e6d63b1a549e48b4f067ec4608d6a3fb3e83",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a9",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a9",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "bcm53xx-generic-arm_cortex-a9",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "291c0899a045a963aa5f610e885b9eb335cfeb5c8478c9c431770ba9cdbc98bf",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm53xx/generic/openwrt-sdk-25.12.6-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "bcm53xx",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17925888615,
+          "artifact_zip_sha256": "580b7dd0b2913c5c2bfb7ab4f26d0700995aaf53b7d039eb5c02c40ed49f8c26",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T17:40:16Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5642,
+          "job_id": 160655381792,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "715ab9d925cb76c2b23e1b27a3274bf9f481c2cb01eb3a8ad64b6b2a2eb6e55d"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "715ab9d925cb76c2b23e1b27a3274bf9f481c2cb01eb3a8ad64b6b2a2eb6e55d",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a7",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a7",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "mediatek-mt7629-arm_cortex-a7",
+        "sdk_mode": "standard",
+        "sdk_sha256": "3cebd10c450c2a487e5b07c6dacd4c9187bc4c699ce2daadd4c84726b55dd1f4",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/mt7629/openwrt-sdk-25.12.6-mediatek-mt7629_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "mt7629",
+        "target": "mediatek",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
     }
   ]
 }
