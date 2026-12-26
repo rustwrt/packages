@@ -12,7 +12,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from build_budget import JOB_BUDGET_MINUTES, paired_estimate, split_entries
+from build_budget import (
+    JOB_BUDGET_MINUTES, PRISTINE_WAIT_MIN_SECONDS, PRISTINE_WAIT_MAX_SECONDS,
+    PRISTINE_RETRY_RESERVE_MINUTES, paired_estimate, split_entries,
+)
 from common import canonical_json, load_json, safe_id, save_json, sha256_bytes, tree_hash
 
 FINGERPRINT_SCHEMA = 4
@@ -266,18 +269,24 @@ def annotate_pristine_peers(matrix: list[dict[str, object]]) -> None:
             raise ValueError("mixed SDK identity in planned shard")
         groups[next(iter(identities))].append(shard)
     for peers in groups.values():
-        # Reserve up to six minutes for optional prewarm/wait within the
-        # existing 300-minute hard timeout. Do not delay a near-budget job.
-        eligible = [job for job in peers
-                    if int(job.get("estimated_minutes", JOB_BUDGET_MINUTES)) <= JOB_BUDGET_MINUTES - 6]
+        # Allow a bounded wait only if it fits alongside the normal estimate
+        # and retry/step overhead. This also covers the leader's existing
+        # <6 minute prewarm budget. Near-cap jobs build directly.
+        def wait_budget(job):
+            remaining = JOB_BUDGET_MINUTES - int(job.get("estimated_minutes", JOB_BUDGET_MINUTES))
+            return min(PRISTINE_WAIT_MAX_SECONDS, max(0, remaining - PRISTINE_RETRY_RESERVE_MINUTES) * 60)
+        eligible = [job for job in peers if wait_budget(job) >= PRISTINE_WAIT_MIN_SECONDS]
         leader = min(eligible, key=lambda item: str(item["id"])) if len(eligible) >= 2 else None
         for job in peers:
             job["pristine_peer_count"] = len(peers)
             job["pristine_role"] = "direct"
             job["pristine_leader_name"] = ""
+            job["pristine_wait_seconds"] = 0
             if leader is not None and job in eligible:
                 job["pristine_role"] = "leader" if job is leader else "follower"
                 job["pristine_leader_name"] = str(leader["display_name"])
+                if job is not leader:
+                    job["pristine_wait_seconds"] = wait_budget(job)
 
 
 def build_display_name(entries: list[dict[str, object]]) -> str:

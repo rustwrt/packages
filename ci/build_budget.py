@@ -4,6 +4,11 @@ from __future__ import annotations
 from common import canonical_json, sha256_bytes
 
 JOB_BUDGET_MINUTES = 300
+# Follower may poll for 5–10 minutes if the planned job has room.
+# Leave two minutes for the retry restore and one minute of step overhead.
+PRISTINE_WAIT_MIN_SECONDS = 300
+PRISTINE_WAIT_MAX_SECONDS = 600
+PRISTINE_RETRY_RESERVE_MINUTES = 3
 # Runner checkout/cache/upload overhead is shared only within a matching
 # SDK job; each format still uses a separate clean SDK workspace.
 RUNNER_OVERHEAD_MINUTES = 15

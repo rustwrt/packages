@@ -35,12 +35,25 @@ class PeerTests(unittest.TestCase):
         roles={j["id"]:(j["pristine_role"],j["pristine_peer_count"],j["pristine_leader_name"]) for j in jobs}
         self.assertEqual(roles,{"A":("leader",3,"A"),"B":("follower",3,"A"),
                                 "C":("direct",3,""),"D":("direct",1,""),"E":("direct",1,"")})
+        self.assertEqual({j["id"]:j["pristine_wait_seconds"] for j in jobs},{"A":0,"B":600,"C":0,"D":0,"E":0})
         for job in jobs:
-            for key in ("pristine_role","pristine_peer_count","pristine_leader_name"):
+            for key in ("pristine_role","pristine_peer_count","pristine_leader_name","pristine_wait_seconds"):
                 job.pop(key)
         self.assertEqual(jobs,baseline)
         jobs.reverse();annotate_pristine_peers(jobs)
         self.assertEqual(next(j for j in jobs if j["id"]=="A")["pristine_role"],"leader")
+
+    def test_wait_budget_near_cap(self):
+        def job(name, estimate):
+            return {"id":name,"display_name":name,"estimated_minutes":estimate,"sdk_sha256":"a"*64,
+                    "entries":[{"sdk_sha256":"a"*64,"sdk_url":"u"}]}
+        jobs=[job("A",285),job("B",287),job("C",288),job("D",292),job("E",293),job("F",300)]
+        annotate_pristine_peers(jobs)
+        self.assertEqual([(j["pristine_role"],j["pristine_wait_seconds"]) for j in jobs],
+            [("leader",0),("follower",600),("follower",540),("follower",300),("direct",0),("direct",0)])
+        for j in jobs:
+            if j["pristine_role"]=="follower":
+                self.assertLessEqual(j["estimated_minutes"] + j["pristine_wait_seconds"]/60 + 3,300)
 
     def test_mixed_sdk_shard_rejected(self):
         with self.assertRaises(ValueError):
@@ -54,7 +67,7 @@ class WaitTests(unittest.TestCase):
         self.key="rustwrt-pristine-v2-Linux-"+("a"*64)+"-"+("b"*64)+"-"+self.run
         self.args=(self.repo,self.ref,self.key,self.run,"Leader")
         self.cache={"key":self.key,"ref":self.ref}
-        self.calls=[];self.pauses=[]
+        self.calls=[];self.pauses=[];self.now=100.0
     def fixture(self, rows, status="in_progress"):
         remaining=iter(rows)
         def fetch(endpoint, deadline, limit):
@@ -63,30 +76,47 @@ class WaitTests(unittest.TestCase):
                 return json.dumps({"actions_caches":next(remaining,[])}).encode()
             return json.dumps({"jobs":[{"name":"Leader","status":status}]}).encode()
         return fetch
-    def test_hot_exact_or_prefix_hint_skips_wait(self):
-        for key in (self.key,self.key[:-3]+"122"):
-            self.calls.clear()
-            self.assertTrue(warm.wait_for_cache(*self.args,
-                fetch=self.fixture([[{**self.cache,"key":key}]]),pause=self.pauses.append))
-            self.assertEqual(len(self.calls),1);self.assertEqual(self.pauses,[])
+    def pause(self, seconds):
+        self.pauses.append(seconds)
+        self.now += seconds
+    def wait(self, rows, status="in_progress", seconds=600):
+        return warm.wait_for_cache(*self.args,wait_seconds=seconds,
+            fetch=self.fixture(rows,status),pause=self.pause,monotonic=lambda:self.now)
+    def test_exact_hint_skips_wait_old_prefix_not_enough(self):
+        self.assertTrue(self.wait([[self.cache]]))
+        self.assertEqual(len(self.calls),1);self.assertEqual(self.pauses,[])
+        self.calls.clear()
+        self.assertFalse(self.wait([[{**self.cache,"key":self.key[:-3]+"122"}]],"completed"))
+        self.assertEqual(self.pauses,[])
     def test_late_leader_success_and_eviction_fallback(self):
-        self.assertTrue(warm.wait_for_cache(*self.args,
-            fetch=self.fixture([[],[],[self.cache]]),pause=self.pauses.append))
-        self.assertEqual(len(self.pauses),2)
+        self.assertTrue(self.wait([[],[],[self.cache]]))
+        self.assertEqual(self.pauses,[10,10])
         self.pauses.clear()
-        self.assertFalse(warm.wait_for_cache(*self.args,
-            fetch=self.fixture([[{**self.cache,"ref":"refs/heads/other"}]],"completed"),pause=self.pauses.append))
+        self.assertFalse(self.wait([[{**self.cache,"ref":"refs/heads/other"}]],"completed"))
+        self.assertEqual(self.pauses,[])
+    def test_leader_completed_after_save_race(self):
+        self.assertTrue(self.wait([[],[self.cache]],"completed"))
         self.assertEqual(self.pauses,[])
     def test_no_running_leader_or_api_failure_fast_fallback(self):
         for status in ("queued","completed","cancelled"):
-            self.assertFalse(warm.wait_for_cache(*self.args,fetch=self.fixture([[]],status),pause=self.pauses.append))
+            self.assertFalse(self.wait([[]],status))
         def fail(*args,**kwargs):raise ValueError("API error")
-        self.assertFalse(warm.wait_for_cache(*self.args,fetch=fail,pause=self.pauses.append))
+        self.assertFalse(warm.wait_for_cache(*self.args,fetch=fail,
+            pause=self.pause,monotonic=lambda:self.now))
         self.assertEqual(self.pauses,[])
     def test_bounded_wait_when_leader_never_saves(self):
-        self.assertFalse(warm.wait_for_cache(*self.args,fetch=self.fixture([[]]*10),pause=self.pauses.append))
-        self.assertLessEqual(len(self.calls),20)
-        self.assertLessEqual(sum(self.pauses),warm.WAIT_SECONDS)
+        for seconds in (300,600):
+            self.pauses.clear();self.calls.clear()
+            self.assertFalse(self.wait([],seconds=seconds))
+            self.assertEqual(sum(self.pauses),seconds)
+            self.assertLessEqual(len(self.calls),seconds//10+seconds//30)
+    def test_cache_visible_after_previous_75_sec_limit(self):
+        self.assertTrue(self.wait([[]]*31+[[self.cache]],seconds=600))
+        self.assertEqual(sum(self.pauses),310)
+    def test_invalid_wait_no_api(self):
+        for seconds in (0,299,601):
+            self.assertFalse(self.wait([],seconds=seconds))
+        self.assertEqual(self.calls,[])
 
 
 class PrepareTests(unittest.TestCase):
@@ -127,6 +157,10 @@ class WorkflowTests(unittest.TestCase):
         text=(ROOT/".github/workflows/build-packages.yml").read_text()
         self.assertIn("matrix.pristine_role == 'follower' && steps.pristine-sdk.outputs.cache-matched-key == ''",text)
         self.assertIn("matrix.pristine_role == 'leader' && steps.pristine-sdk.outputs.cache-matched-key == ''",text)
+        self.assertIn("WAIT_SECONDS: ${{ matrix.pristine_wait_seconds }}",text)
+        self.assertIn('--wait-seconds "$WAIT_SECONDS"',text)
+        retry=text.split("      - name: Retry pristine restore")[1].split("      - name: Restore completed build cache")[0]
+        self.assertNotIn("restore-keys:",retry)
         self.assertIn("max-parallel: 19",text);self.assertIn("timeout-minutes: 300",text)
         self.assertIn("steps.early-pristine-proof.outputs.cache-hit != 'true'",text)
         self.assertNotIn("steps.early-pristine-save.outcome != 'success'",text)

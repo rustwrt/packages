@@ -214,14 +214,16 @@ jobs:
           key: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
           restore-keys: |
             rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-
-      - name: Wait briefly for shared cold SDK leader
+      - name: Wait up to 10 minutes for shared cold SDK leader
+        timeout-minutes: 11
         if: matrix.pristine_role == 'follower' && steps.pristine-sdk.outputs.cache-matched-key == ''
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_KEY: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
           LEADER_NAME: ${{ matrix.pristine_leader_name }}
-        run: python ci/prewarm_sdk.py wait --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$CACHE_KEY" --run "$GITHUB_RUN_ID" --leader-name "$LEADER_NAME"
+          WAIT_SECONDS: ${{ matrix.pristine_wait_seconds }}
+        run: python ci/prewarm_sdk.py wait --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$CACHE_KEY" --run "$GITHUB_RUN_ID" --leader-name "$LEADER_NAME" --wait-seconds "$WAIT_SECONDS"
       - name: Retry pristine restore for shared cold SDK
         id: pristine-retry
         timeout-minutes: 2
@@ -231,8 +233,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/rustwrt-cache/sdk-extracted
           key: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
-          restore-keys: |
-            rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-
       - name: Restore completed build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

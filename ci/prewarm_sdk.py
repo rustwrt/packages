@@ -21,7 +21,9 @@ from prune_cache import disk_bytes
 from candidate_count import get_api, MAX_METADATA_BYTES
 
 MAX_CACHE_BYTES = 4096 * 1024 * 1024
-WAIT_SECONDS = 75
+from build_budget import PRISTINE_WAIT_MIN_SECONDS, PRISTINE_WAIT_MAX_SECONDS
+POLL_SECONDS = 10
+LEADER_CHECK_SECONDS = 30
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 CACHE_KEY = re.compile(r"rustwrt-pristine-v2-[A-Za-z]+-[a-f0-9]{64}-[a-f0-9]{64}-[0-9]+")
 
@@ -55,18 +57,16 @@ def available_cache(repo, ref, key, run, deadline, fetch):
     suffix = "-" + run
     if not key.endswith(suffix):
         raise ValueError("cache key does not match source run")
-    prefix = key[:-len(run)]
-    endpoint = (f"repos/{repo}/actions/caches?per_page=100&key={quote(prefix, safe='')}"
+    endpoint = (f"repos/{repo}/actions/caches?per_page=100&key={quote(key, safe='')}"
                 f"&ref={quote(ref, safe='')}")
     result = json.loads(fetch(endpoint, deadline, limit=MAX_METADATA_BYTES))
     rows = result["actions_caches"]
     if not isinstance(rows, list) or len(rows) > 100:
         raise ValueError("invalid cache inventory")
-    # Older prefix matches are safe hints too: the action still restores and
-    # the SDK helper rehashes the actual contents. Inventory alone is no trust.
-    return any(item.get("ref") == ref and isinstance(item.get("key"), str)
-               and item["key"].startswith(prefix) and CACHE_KEY.fullmatch(item["key"])
-               for item in rows)
+    # Initial restore may already have hit a verified compatible old key.
+    # Waiting is only for this peer group's exact current-run cache key.
+    # Inventory alone is no trust; the restore/build still rehashes contents.
+    return any(item.get("ref") == ref and item.get("key") == key for item in rows)
 
 
 def leader_running(repo, run, leader_name, deadline, fetch):
@@ -83,23 +83,35 @@ def leader_running(repo, run, leader_name, deadline, fetch):
     return False
 
 
-def wait_for_cache(repo, ref, key, run, leader_name, fetch=get_api, pause=time.sleep):
+def wait_for_cache(repo, ref, key, run, leader_name, wait_seconds=PRISTINE_WAIT_MAX_SECONDS,
+                   fetch=get_api, pause=time.sleep, monotonic=time.monotonic):
     if (not REPO.fullmatch(repo) or not run.isdecimal() or not CACHE_KEY.fullmatch(key)
-            or not key.endswith("-" + run) or not ref.startswith("refs/") or not leader_name):
+            or not key.endswith("-" + run) or not ref.startswith("refs/") or not leader_name
+            or not isinstance(wait_seconds, int)
+            or not PRISTINE_WAIT_MIN_SECONDS <= wait_seconds <= PRISTINE_WAIT_MAX_SECONDS):
         return False
-    deadline = time.monotonic() + WAIT_SECONDS
+    deadline = monotonic() + wait_seconds
+    next_leader_check = 0
     try:
-        for _ in range(10):
+        # The time deadline is authoritative; iteration cap is independent
+        # defence against clocks/mocks which fail to advance.
+        for _ in range(wait_seconds // POLL_SECONDS + 1):
+            if monotonic() >= deadline:
+                break
             if available_cache(repo, ref, key, run, deadline, fetch):
                 return True
-            # Do not queue behind a job which is not running, was cancelled,
-            # or has finished without a visible cache.
-            if not leader_running(repo, run, leader_name, deadline, fetch):
-                return False
-            remain = deadline - time.monotonic()
+            if monotonic() >= next_leader_check:
+                # Recheck leader periodically rather than twice per poll.
+                # Do not wait on a queued, cancelled or completed leader.
+                if not leader_running(repo, run, leader_name, deadline, fetch):
+                    # Check once more in case the leader saved and completed
+                    # between the previous cache poll and the job status call.
+                    return available_cache(repo, ref, key, run, deadline, fetch)
+                next_leader_check = monotonic() + LEADER_CHECK_SECONDS
+            remain = deadline - monotonic()
             if remain <= 0:
                 break
-            pause(min(6, remain))
+            pause(min(POLL_SECONDS, remain))
     except Exception:
         # Cache optimization must never hide or block the ordinary build.
         return False
@@ -115,6 +127,7 @@ def main():
     wait = sub.add_parser("wait")
     for name in ("repo", "ref", "key", "run", "leader-name"):
         wait.add_argument("--" + name, required=True)
+    wait.add_argument("--wait-seconds", type=int, required=True)
     args = parser.parse_args()
     if args.action == "prepare":
         ready = prepare(json.loads(args.shard.read_text(encoding="utf-8")))
@@ -125,7 +138,7 @@ def main():
         else:
             print("Pristine SDK not eligible for early save; ordinary build remains available")
     else:
-        available = wait_for_cache(args.repo, args.ref, args.key, args.run, args.leader_name)
+        available = wait_for_cache(args.repo, args.ref, args.key, args.run, args.leader_name, args.wait_seconds)
         print("Shared pristine cache now visible" if available else "Shared cache not visible; restoring once then cold fallback")
 
 
