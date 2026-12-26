@@ -8,6 +8,11 @@ on:
         type: number
         required: false
         default: 0
+      release_packages:
+        description: Exact authorized package scope for a scoped release source run; blank for standard publication
+        type: string
+        required: false
+        default: ''
       source_run_id:
         description: Build workflow run that produced the verified SDK artifacts
         type: string
@@ -68,6 +73,16 @@ jobs:
           github-token: ${{ github.token }}
           name: build-plan-${{ inputs.source_run_id }}
           path: ${{ runner.temp }}/plan
+      - name: Verify source release scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          RELEASE_PACKAGES: ${{ inputs.release_packages || '' }}
+        run: |
+          source_event=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .event)
+          python ci/release_scope.py --plan "$RUNNER_TEMP/plan/plan.json" \
+            --packages "$RUNNER_TEMP/plan/packages.json" --source-event "$source_event" \
+            --authorized-packages="$RELEASE_PACKAGES"
       - name: Discover completed package artifacts
         id: inventory
         env:
@@ -97,8 +112,21 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/assembly"
           python ci/assemble_abi.py --input "$RUNNER_TEMP/builds" --output "$RUNNER_TEMP/assembly"
-      - name: Compose package-only release for rustwrt-site
+      - name: Verify scoped release completeness and unaffected stable provenance
+        id: release_ready
         if: steps.inventory.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          RELEASE_PACKAGES: ${{ inputs.release_packages || '' }}
+        run: |
+          source_event=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .event)
+          python ci/release_scope.py --plan "$RUNNER_TEMP/plan/plan.json" \
+            --packages "$RUNNER_TEMP/plan/packages.json" --source-event "$source_event" \
+            --authorized-packages="$RELEASE_PACKAGES" --stable-manifest "$RUNNER_TEMP/current/package-feed.json" \
+            --assembly "$RUNNER_TEMP/assembly/assembly.json" --github-output "$GITHUB_OUTPUT"
+      - name: Compose package-only release for rustwrt-site
+        if: steps.inventory.outputs.count != '0' && steps.release_ready.outputs.ready == 'true'
         id: prepare
         run: |
           mkdir -p "$RUNNER_TEMP/publication"
@@ -110,6 +138,19 @@ jobs:
             --output "$RUNNER_TEMP/publication/staged" \
             --build-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --github-output "$GITHUB_OUTPUT"
+      - name: Verify composed scoped release preserves unrelated assets
+        if: steps.prepare.outputs.has_update == 'true' && inputs.release_packages != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          RELEASE_PACKAGES: ${{ inputs.release_packages || '' }}
+        run: |
+          source_event=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .event)
+          python ci/release_scope.py --plan "$RUNNER_TEMP/plan/plan.json" \
+            --packages "$RUNNER_TEMP/plan/packages.json" --source-event "$source_event" \
+            --authorized-packages="$RELEASE_PACKAGES" --stable-manifest "$RUNNER_TEMP/current/package-feed.json" \
+            --staged-manifest "$RUNNER_TEMP/publication/staged/package-feed.json" \
+            --assembly "$RUNNER_TEMP/assembly/assembly.json"
       - name: Count newly admitted package binaries
         id: publish_count
         if: steps.prepare.outputs.has_update == 'true'

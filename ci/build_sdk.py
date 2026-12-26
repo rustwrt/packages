@@ -96,15 +96,51 @@ def package_symbol(name: str) -> str:
     return "CONFIG_PACKAGE_" + name
 
 
-def collect_package(sdk: Path, name: str, extension: str) -> Path | None:
-    candidates = []
+def selected_versions(sdk: Path, names: list[str]) -> dict[str, str]:
+    """Read exact versions evaluated by the SDK metadata scan, including dynamic recipes."""
+    if not names:
+        return {}
+    wanted = set(names)
+    versions: dict[str, str] = {}
+    current = None
+    for line in (sdk / "tmp/.packageinfo").read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("Package: "):
+            current = line.removeprefix("Package: ").strip()
+        elif line.startswith("Source-Makefile: "):
+            current = None
+        elif current in wanted and line.startswith("Version: "):
+            version = line.removeprefix("Version: ").strip()
+            if not version or current in versions:
+                raise RuntimeError(f"ambiguous SDK metadata version for {current}")
+            versions[current] = version
+    if set(versions) != wanted:
+        raise RuntimeError(f"missing SDK metadata versions: {sorted(wanted - set(versions))}")
+    return versions
+
+
+def collect_package(sdk: Path, name: str, extension: str, architecture: str,
+                    version: str, before: dict[Path, tuple[int, int, int, int]],
+                    tool: Path | None) -> tuple[Path, dict[str, object]]:
+    """Select exactly one fresh artifact with the recipe's actual package identity."""
+    matches = []
     for path in sdk.glob(f"bin/**/*.{extension}"):
-        filename = path.name
-        if filename.startswith(name + "_") or filename.startswith(name + "-"):
-            candidates.append(path)
-    if not candidates:
-        return None
-    return sorted(candidates, key=lambda path: (path.stat().st_mtime_ns, path.name))[-1]
+        if not path.name.startswith((name + "_", name + "-")):
+            continue
+        if path in before and package_stamp(path) == before[path]:
+            continue
+        inspection = inspect_ipk(path) if extension == "ipk" else inspect_apk(path, tool)
+        fields = inspection.get("fields", {})
+        if fields.get("Package") != name:
+            continue  # another legitimate package shares the filename prefix
+        actual_arch = fields.get("Architecture")
+        arch_ok = actual_arch in {"all", "noarch"} if architecture == "all" else actual_arch == architecture
+        if fields.get("Version") != version or not arch_ok:
+            raise RuntimeError(f"SDK output version/architecture mismatch for {name}: "
+                               f"{fields.get('Version')}/{actual_arch} != {version}/{architecture}")
+        matches.append((path, inspection))
+    if len(matches) != 1:
+        raise RuntimeError(f"expected one fresh {extension} for {name}, found {len(matches)}")
+    return matches[0]
 
 
 def apk_tool(sdk: Path) -> Path | None:
@@ -331,6 +367,59 @@ SPONSORBLOCKTV_BUILD_ROOTS = frozenset({
 })
 
 
+AGGREGATE_TARGET = "rustwrt-ci-compile"
+
+
+def compile_selected_packages(sdk: Path, names: list[str], entry: dict[str, object],
+                              prebuilt: Path | None) -> None:
+    """Compile selected recipes in the same inner SDK Make DAG.
+
+    Multiple outer Make goals invoke separate recursive Make processes in
+    OpenWrt's toplevel.mk. Add one goal to the disposable extracted SDK's
+    OPENWRT_BUILD branch instead, retaining normal prerequisite/config checks.
+    Never edit the pristine SDK cache or disable dependency scheduling.
+    """
+    if not names:
+        return
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+\-]*", name) for name in names):
+        raise ValueError("invalid package name for SDK compile target")
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate selected package build target")
+    targets = [f"package/feeds/rustwrt/{name}/compile" for name in names]
+    makefile = sdk / "Makefile"
+    original = makefile.read_bytes()
+    # The SDK's inner branch imports package/Makefile exactly once.
+    marker = b"  include package/Makefile\n"
+    if original.count(marker) != 1 or AGGREGATE_TARGET.encode() in original:
+        raise RuntimeError("unsupported SDK Makefile layout for aggregate compile")
+    branch = original.find(b"\nelse\n  include rules.mk\n")
+    if branch < 0 or original.find(marker) < branch:
+        raise RuntimeError("SDK package include is outside expected inner build branch")
+    injected = (
+        f"\n.PHONY: {AGGREGATE_TARGET}\n"
+        f"{AGGREGATE_TARGET}: {' '.join(targets)}\n"
+    ).encode("ascii")
+    command = ["make", AGGREGATE_TARGET, "-j4", "V=sc"]
+    source_cache = os.environ.get("RUSTWRT_SOURCE_CACHE_DIR")
+    if source_cache:
+        Path(source_cache).mkdir(parents=True, exist_ok=True)
+        command.append(f"DL_DIR={source_cache}")
+    if not SPONSORBLOCKTV_BUILD_ROOTS.isdisjoint(names):
+        command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
+        if prebuilt is not None:
+            command.append(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}")
+    try:
+        makefile.write_bytes(original.replace(marker, marker + injected, 1))
+        live(command, sdk)
+    finally:
+        makefile.write_bytes(original)
+
+
+def package_stamp(path: Path) -> tuple[int, int, int, int]:
+    stat = path.stat()
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
 def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
     output.mkdir(parents=True, exist_ok=True)
     packages_output = output / "packages"
@@ -390,9 +479,9 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
         supported = []
         unsupported = []
         # Cross-build external-Rust binaries once per entry. The prebuilt
-        # dir is passed to every package command below, not only to
+        # dir is passed to the aggregate package command below, not only to
         # sponsorblocktv itself: a dependent package (luci-app) can pull
-        # sponsorblocktv into its own make invocation, which must not
+        # sponsorblocktv into the shared make invocation, which must not
         # compile it without SPONSORBLOCKTV_PREBUILT_DIR.
         prebuilt = None
         if needs_sponsorblocktv and external_rust:
@@ -410,28 +499,24 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
                     "evidence": f"{package_symbol(name)} was removed by make defconfig",
                 })
                 continue
-            command = ["make", f"package/feeds/rustwrt/{name}/compile", "-j4", "V=sc"]
-            # Share source archives among APK/IPK builds of this exact SDK
-            # inside one shard; SDK toolchain remains separate per entry.
-            source_cache = os.environ.get("RUSTWRT_SOURCE_CACHE_DIR")
-            if source_cache:
-                Path(source_cache).mkdir(parents=True, exist_ok=True)
-                command.append(f"DL_DIR={source_cache}")
-            if name in SPONSORBLOCKTV_BUILD_ROOTS:
-                command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
-            if prebuilt is not None and name in SPONSORBLOCKTV_BUILD_ROOTS:
-                command.append(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}")
-            live(command, sdk)
             supported.append(package)
+
+        # Outputs must be written by this build, not inherited from an SDK
+        # archive or the external-Rust prerequisite build.
+        extension = str(entry["format"])
+        before = {path: package_stamp(path) for path in sdk.glob(f"bin/**/*.{extension}")}
+        supported_names = [str(package["name"]) for package in supported]
+        versions = selected_versions(sdk, supported_names)
+        compile_selected_packages(sdk, supported_names, entry, prebuilt)
 
         built = []
         tool = apk_tool(sdk)
         for package in supported:
             name = str(package["name"])
-            source = collect_package(sdk, name, str(entry["format"]))
-            if not source:
-                raise RuntimeError(f"SDK produced no {entry['format']} for {name}")
             published_architecture = str(package["published_architecture"])
+            source, inspection = collect_package(
+                sdk, name, extension, published_architecture, versions[name], before, tool,
+            )
             prefix_parts = [
                 safe_id(str(entry["track"])),
                 safe_id(str(entry["firmware"])),
@@ -447,9 +532,10 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
             prefix = "--".join(prefix_parts)
             asset_name = prefix + "--" + source.name
             destination = packages_output / asset_name
+            if destination.exists():
+                raise RuntimeError(f"duplicate SDK output asset: {asset_name}")
+            fields = inspection["fields"]
             shutil.copy2(source, destination)
-            inspection = inspect_ipk(destination) if entry["format"] == "ipk" else inspect_apk(destination, tool)
-            fields = inspection.get("fields", {})
             dependencies = abi_dependencies(fields) if entry["format"] == "ipk" else []
             built.append({
                 **package,

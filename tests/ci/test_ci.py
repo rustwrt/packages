@@ -43,6 +43,9 @@ class SponsorBlockTVSdkTests(unittest.TestCase):
                 sdk = directory / "sdk"
                 sdk.mkdir()
                 (sdk / ".config").touch()
+                (sdk / "Makefile").write_bytes(b"ifneq ($(OPENWRT_BUILD),1)\nelse\n  include rules.mk\n  include package/Makefile\nendif\n")
+                (sdk / "tmp").mkdir()
+                (sdk / "tmp/.packageinfo").write_text(f"Package: {name}\nVersion: 1-r1\n")
                 asset = directory / "mock.ipk"
                 asset.write_bytes(b"mock")
                 prebuilt = directory / "prebuilt"
@@ -58,8 +61,7 @@ class SponsorBlockTVSdkTests(unittest.TestCase):
                     mock.patch.object(build_sdk, "live") as live,
                     mock.patch.object(build_sdk, "external_rust_prebuilt", return_value=prebuilt) as external,
                     mock.patch.object(build_sdk, "apk_tool", return_value=None),
-                    mock.patch.object(build_sdk, "collect_package", return_value=asset) as collect,
-                    mock.patch.object(build_sdk, "inspect_ipk", return_value={"fields": {}}),
+                    mock.patch.object(build_sdk, "collect_package", return_value=(asset, {"fields": {"Package": name, "Version": "1-r1", "Architecture": "all"}})) as collect,
                 ):
                     events = mock.Mock()
                     events.attach_mock(live, "live")
@@ -67,14 +69,14 @@ class SponsorBlockTVSdkTests(unittest.TestCase):
                     events.attach_mock(external, "external")
                     result = build_sdk.build(entry, ROOT, directory / "output")
                 self.assertEqual([item["name"] for item in result["built"]], [name])
-                collect.assert_called_once_with(sdk, name, "ipk")
+                collect.assert_called_once_with(sdk, name, "ipk", "all", "1-r1", {}, None)
                 commands = [call.args[0] for call in live.call_args_list]
                 extras = [cmd[-1] for cmd in commands if cmd[:4] == ["./scripts/feeds", "install", "-p", "packages"]]
                 self.assertEqual(extras, [requirement] if requirement else [])
                 if requirement:
                     feed = mock.call.live(["./scripts/feeds", "install", "-p", "packages", requirement], sdk)
                     self.assertLess(events.mock_calls.index(feed), events.mock_calls.index(mock.call.prepare(sdk, entry)))
-                compile_cmd = next(cmd for cmd in commands if cmd[1].endswith("/compile"))
+                compile_cmd = next(cmd for cmd in commands if cmd[1] == build_sdk.AGGREGATE_TARGET)
                 self.assertEqual("SPONSORBLOCKTV_NATIVE_ABI=example-sdk" in compile_cmd, requirement is not None)
                 self.assertEqual(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}" in compile_cmd, requirement == "openssl")
                 self.assertEqual(external.call_count, int(requirement == "openssl"))

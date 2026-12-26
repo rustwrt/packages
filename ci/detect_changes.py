@@ -102,6 +102,13 @@ def resolve_explicit(raw: str, packages: list[dict[str, object]]) -> dict[str, o
     }
 
 
+def resolve_release(raw: str, packages: list[dict[str, object]]) -> dict[str, object]:
+    """Explicit release-eligible scope; distinct from build-only validation."""
+    result = resolve_explicit(raw, packages)
+    result["release_packages"] = result.pop("explicit_packages")
+    return result
+
+
 def resolve(files: list[str], packages: list[dict[str, object]], full: bool = False,
             scoped: dict[str, frozenset[str]] | None = None) -> dict[str, object]:
     all_names = {str(package["name"]) for package in packages}
@@ -136,15 +143,19 @@ def main() -> None:
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--full", action="store_true")
-    parser.add_argument("--select-packages", help="explicit build-only CSV package selection")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--select-packages", help="explicit build-only CSV package selection")
+    selection.add_argument("--release-packages", help="explicit authorized CSV release scope")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     package_data = load_json(args.packages)
-    if args.select_packages is not None:
+    if args.select_packages is not None or args.release_packages is not None:
         if args.full:
-            parser.error("--select-packages cannot be combined with --full")
+            parser.error("explicit package selection cannot be combined with --full")
         try:
-            result = resolve_explicit(args.select_packages, package_data["packages"])
+            result = (resolve_release(args.release_packages, package_data["packages"])
+                      if args.release_packages is not None else
+                      resolve_explicit(args.select_packages, package_data["packages"]))
         except ValueError as exc:
             parser.error(str(exc))
     else:

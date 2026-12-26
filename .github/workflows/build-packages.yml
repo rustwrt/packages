@@ -16,6 +16,10 @@ on:
         description: Optional CSV package names for build-only validation (set the three booleans below to false)
         type: string
         default: ''
+      release_packages:
+        description: Optional explicitly authorized CSV release scope; publish_stable controls auto vs manual publication
+        type: string
+        default: ''
       full_rebuild:
         description: Rebuild every package target even when its fingerprint is unchanged
         type: boolean
@@ -45,10 +49,19 @@ jobs:
       - name: Verify package-only publishing responsibility
         env:
           BUILD_PACKAGES: ${{ inputs.build_packages || '' }}
+          RELEASE_PACKAGES: ${{ inputs.release_packages || '' }}
           FULL_REBUILD: ${{ inputs.full_rebuild || false }}
           PUBLISH_STABLE: ${{ inputs.publish_stable || false }}
           CLEANUP: ${{ inputs.cleanup || false }}
         run: |
+          if [[ -n "$BUILD_PACKAGES" && -n "$RELEASE_PACKAGES" ]]; then
+            echo "::error::build_packages and release_packages are mutually exclusive"
+            exit 1
+          fi
+          if [[ -n "$RELEASE_PACKAGES" ]] && [[ "$FULL_REBUILD" == true || "$CLEANUP" == true ]]; then
+            echo "::error::Explicit release scope cannot be combined with full_rebuild or cleanup"
+            exit 1
+          fi
           if [[ -n "$BUILD_PACKAGES" ]] && [[ "$FULL_REBUILD" == true || "$PUBLISH_STABLE" == true || "$CLEANUP" == true ]]; then
             echo "::error::Explicit package selection is build-only; set full_rebuild, publish_stable and cleanup to false"
             exit 1
@@ -94,11 +107,14 @@ jobs:
           FULL_REBUILD: ${{ inputs.full_rebuild || false }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           BUILD_PACKAGES: ${{ inputs.build_packages || '' }}
+          RELEASE_PACKAGES: ${{ inputs.release_packages || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/plan"
           python ci/discover_packages.py --output "$RUNNER_TEMP/plan/packages.json"
-          if [ -n "$BUILD_PACKAGES" ]; then
-            python ci/detect_changes.py --packages "$RUNNER_TEMP/plan/packages.json" --base HEAD --select-packages="$BUILD_PACKAGES" --output "$RUNNER_TEMP/plan/changes.json"
+          if [[ -n "$BUILD_PACKAGES" || -n "$RELEASE_PACKAGES" ]]; then
+            selected=(--select-packages="$BUILD_PACKAGES")
+            if [[ -n "$RELEASE_PACKAGES" ]]; then selected=(--release-packages="$RELEASE_PACKAGES"); fi
+            python ci/detect_changes.py --packages "$RUNNER_TEMP/plan/packages.json" --base HEAD "${selected[@]}" --output "$RUNNER_TEMP/plan/changes.json"
             python ci/discover_architectures.py --output "$RUNNER_TEMP/plan/architectures.json"
             exit 0
           fi
@@ -271,6 +287,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_SHA: ${{ github.sha }}
+          RELEASE_PACKAGES: ${{ inputs.release_packages || '' }}
         run: |
           # Publish only complete successful shards; failed/timed-out shards
           # may retain verified cache progress but upload no release artifacts.
@@ -297,7 +314,8 @@ jobs:
             --ref "$GITHUB_REF_NAME" \
             -f source_run_id="$SOURCE_RUN_ID" \
             -f source_sha="$SOURCE_SHA" \
-            -f candidate_count="$candidate_count"
+            -f candidate_count="$candidate_count" \
+            -f release_packages="$RELEASE_PACKAGES"
   publish-final:
     needs: [plan, build]
     if: always() && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || (inputs.publish_stable == true && inputs.build_packages == ''))
@@ -312,7 +330,18 @@ jobs:
       - name: Dispatch final incremental publication
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_PACKAGES: ${{ inputs.release_packages || '' }}
         run: |
+          # A scoped release with no successful package artifact must not
+          # launch a publisher (for a failed paired job, no partial upload).
+          if [[ -n "$RELEASE_PACKAGES" ]]; then
+            completed=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+              --jq '[.[].artifacts[] | select((.name | startswith("package-")) and (.expired == false))] | length')
+            if [[ "$completed" == 0 ]]; then
+              echo "::notice::No successful package artifact for explicit release; skipping publisher"
+              exit 0
+            fi
+          fi
           # Close the race where the last shard's dispatch failed transiently
           # or an earlier publish ran before the final artifact existed.
           # Duplicate dispatches are harmless: publish concurrency keeps one
@@ -325,4 +354,5 @@ jobs:
             --ref "$GITHUB_REF_NAME" \
             -f source_run_id="$GITHUB_RUN_ID" \
             -f source_sha="$GITHUB_SHA" \
-            -f candidate_count="$candidate_count"
+            -f candidate_count="$candidate_count" \
+            -f release_packages="$RELEASE_PACKAGES"
