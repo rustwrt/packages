@@ -10,7 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from common import load_json, save_json, sha256_file
-from incremental_release import ready_records
+from incremental_release import ready_records, dependency_closure
+from release_dependencies import dependencies_satisfied
+from package_formats import parse_control
+from verify_packages import dependency_names
 
 PACKAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+_.-]*$")
 SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+~-]*$")
@@ -111,6 +114,118 @@ def manifest_entry(state: dict[str, Any], name: str) -> dict[str, Any]:
     return result
 
 
+def verified_prior_state(prior_state: dict[str, Any], intact_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Only existing, verified manifest bytes may satisfy a local dependency.
+
+    The caller verifies every retained asset's SHA256 and size. Match the
+    state identity and actual package metadata back to that intact row.
+    """
+    rows = {row["name"]: row for row in intact_rows}
+    if len(rows) != len(intact_rows):
+        raise ValueError("duplicate intact stable manifest rows")
+    entries = {}
+    for key, item in prior_state.get("entries", {}).items():
+        if item.get("status") != "built":
+            continue
+        names = item.get("assets", [])
+        if len(names) != 1 or names[0] not in rows:
+            continue
+        name = names[0]
+        if Path(name).name != name or name in ("", ".", ".."):
+            continue
+        row = rows[name]
+        try:
+            identity = manifest_entry(item, name)
+            fields = ("name", "package", "version", "arch", "format", "manager", "track", "sha256", "size")
+            if any(row.get(field) != identity[field] for field in fields):
+                continue
+            if row.get("firmware", {}).get("version") != item["firmware"]:
+                continue
+            control = item.get("control", {})
+            if control.get("Package") != item["package"] or not control.get("Version") or not control.get("Architecture"):
+                continue
+            if item["format"] == "ipk" and parse_control(row.get("control", "")) != control:
+                continue
+            entries[key] = item
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+    return {**prior_state, "entries": entries}
+
+
+
+def readiness_catalog(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, Any]:
+    # Retained packages preserve their actual old fingerprints/SDK identity;
+    # requiring the new build fingerprint would incorrectly reject valid old
+    # relationships. Missing planned targets remain visible to the native
+    # coverage check, but are not considered available.
+    return {**expected, **actual}
+
+
+def newly_broken_consumers(previous: dict[str, Any], projected: dict[str, Any],
+                           expected: dict[str, Any]) -> list[str]:
+    """Previously satisfiable retained packages cannot lose their dependency."""
+    old_catalog = readiness_catalog(expected, previous)
+    new_catalog = readiness_catalog(expected, projected)
+    old_ready = dependency_closure(previous, old_catalog)
+    new_ready = dependency_closure(projected, new_catalog)
+    broken = []
+    for key, owner in previous.items():
+        retained = projected.get(key)
+        if not retained or any(retained.get(field) != owner.get(field)
+                               for field in ("fingerprint", "sha256", "control")):
+            continue
+        if key in old_ready and key not in new_ready:
+            broken.append(key)
+    return sorted(broken)
+
+
+def reverse_safe_selection(plan: dict[str, Any], assembled: dict[str, Any], new_assets: Path,
+                           prior: dict[str, Any], admissible) -> list[dict[str, Any]]:
+    """Defer a breaking replacement plus any candidates it would unlock.
+
+    Unrelated completed groups may still publish; the deferred provider is
+    reconsidered when a matching consumer artifact arrives in a later shard.
+    """
+    previous = prior["entries"]
+    expected = plan["expected"]
+    blocked = set()
+    for _ in range(len(expected) + 1):
+        selected = ready_records(
+            plan, assembled, new_assets, prior,
+            admit=lambda key, record: key not in blocked and admissible(key, record))
+        projected = dict(previous)
+        for record in selected:
+            key = str(record["state_key"])
+            projected[key] = {**expected[key], "status": "built", "control": record["control"],
+                              "sha256": record["sha256"]}
+        broken = newly_broken_consumers(previous, projected, expected)
+        if not broken:
+            return selected
+        implicated = set()
+        for key in broken:
+            consumer = previous[key]
+            names = dependency_names(consumer["control"].get("Depends", ""))
+            for record in selected:
+                provider_key = str(record["state_key"])
+                provider = previous.get(provider_key)
+                if provider is None or provider["package"] not in names:
+                    continue
+                same_family = all(provider.get(field) == consumer.get(field)
+                                  for field in ("track", "firmware", "manager", "format"))
+                same_slot = (provider.get("architecture") == "all"
+                             or consumer.get("architecture") == "all"
+                             or all(provider.get(field) == consumer.get(field)
+                                    for field in ("architecture", "abi_family", "sdk_sha256")))
+                if same_family and same_slot:
+                    implicated.add(provider_key)
+            print(f"retaining prior dependency coverage for {key}", flush=True)
+        if not implicated - blocked:
+            raise ValueError("unable to isolate a newly broken retained dependency")
+        blocked.update(implicated)
+        print("deferring dependency-breaking provider replacements:", sorted(implicated), flush=True)
+    raise ValueError("dependency-safe publication selection did not converge")
+
+
 def produce(previous_manifest: dict[str, Any], old_assets: Path,
             assembled: dict[str, Any], new_assets: Path, plan: dict[str, Any],
             output: Path, build_id: str) -> tuple[dict[str, Any], bool]:
@@ -120,7 +235,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
     intact_rows = []
     for row in old_rows:
         source = old_assets / row["name"]
-        if (not source.is_file() or source.stat().st_size != row["size"]
+        if (Path(row["name"]).name != row["name"] or source.is_symlink() or not source.is_file() or source.stat().st_size != row["size"]
                 or sha256_file(source) != row["sha256"]):
             # A retired asset can leave a stale manifest row behind;
             # dropping it heals the manifest instead of blocking publish.
@@ -129,7 +244,21 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
         intact_rows.append(row)
     old_rows = intact_rows
 
-    selected = ready_records(plan, assembled, new_assets, previous_state)
+    live_names = {row["name"]: row["sha256"] for row in old_rows}
+    def admissible(key: str, record: dict[str, Any]) -> bool:
+        probe = {**plan["expected"][key], "control": record["control"]}
+        if not supported(probe):
+            return False
+        name = normalized_package_name(probe)
+        if name in live_names and live_names[name] != record["sha256"]:
+            # Keep immutable live bytes; this candidate cannot unlock a
+            # dependent package because it will not be admitted.
+            print(f"keeping live asset, skipping rebuild: {name}", flush=True)
+            return False
+        return True
+
+    prior_ready = verified_prior_state(previous_state, old_rows)
+    selected = reverse_safe_selection(plan, assembled, new_assets, prior_ready, admissible)
     effective_build_id = build_id if selected else str(
         previous_manifest.get("build_id", previous_state.get("build_id", build_id))
     )
@@ -151,8 +280,8 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
             continue
         migrated[key] = (item, source, normalized_package_name(item))
 
-    live_names = {row["name"]: row["sha256"] for row in old_rows}
     applied = 0
+    applied_keys = set()
     for record in selected:
         key = str(record["state_key"])
         probe = {**plan["expected"][key], "control": record["control"], "assets": [record["asset"]]}
@@ -177,6 +306,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
         }
         if supported(item):
             applied += 1
+            applied_keys.add(key)
             state["entries"][key] = item
             migrated[key] = (item, new_assets / record["asset"], normalized_package_name(item))
 
@@ -226,6 +356,19 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
     package_names = [row["name"] for row in manifest["packages"]]
     if len(package_names) != len(set(package_names)):
         raise ValueError("duplicate manifest filenames")
+    # Last defense against any post-selection skip/migration. A new record
+    # must have all actual dependency providers admitted or retained in the
+    # staged release, not merely selected earlier from completed shards.
+    final_verified = verified_prior_state(state, manifest["packages"])["entries"]
+    broken = newly_broken_consumers(prior_ready["entries"], final_verified, plan["expected"])
+    if broken:
+        raise ValueError(f"staged release breaks retained dependency coverage: {broken}")
+    final_ready = {key: item for key, item in final_verified.items()
+                   if key in plan["expected"] and item.get("fingerprint") == plan["expected"][key]["fingerprint"]}
+    final_ready = dependency_closure(final_ready, plan["expected"])
+    for key in sorted(applied_keys):
+        if key not in final_ready:
+            raise ValueError(f"staged release missing admitted dependency closure: {key}")
     save_json(output / "package-feed.json", manifest)
     changed = bool(applied) or migration_changed or previous_manifest.get("schema") != 2 or "build_state" not in previous_manifest
     print(

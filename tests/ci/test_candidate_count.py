@@ -92,6 +92,41 @@ class CandidateCountTests(unittest.TestCase):
         self.assertEqual(candidate_count.count_candidates("test/repo","123",fetch),0)
         self.assertEqual(len(calls),1)
 
+    def test_exact_triggering_shard_and_plan_ordinal(self):
+        plan, packages = specimen(3)
+        plan["matrix"]["include"].reverse()
+        packages["build-plan-123"] = zipped({"plan.json": json.dumps(plan)})
+        ids = {i+1:data for i,data in enumerate(packages.values())}
+        metadata = [{"name":name,"id":i+1,"expired":False,"size_in_bytes":len(data),
+                     "digest":"sha256:"+hashlib.sha256(data).hexdigest()}
+                    for i,(name,data) in enumerate(packages.items())]
+        calls = []
+        def fetch(path, deadline, limit):
+            calls.append(path)
+            if "actions/runs/" in path:
+                return json.dumps({"artifacts":metadata}).encode()
+            return ids[int(path.split("/")[-2])]
+        self.assertEqual(candidate_count.candidate_snapshot("test/repo","123",fetch,shard_id="ipk"),(3,2,2))
+        self.assertFalse(any(path.endswith("/1/zip") for path in calls))
+        self.assertEqual(candidate_count.candidate_snapshot("test/repo","123",fetch,shard_id="apk"),(3,1,2))
+        self.assertEqual(candidate_count.candidate_snapshot("test/repo","123",fetch), (6,0,0))
+        self.assertEqual(candidate_count.candidate_snapshot("test/repo","123",fetch,shard_id="unknown"),(0,0,0))
+        plan["release_packages"] = ["sample0"]
+        payload = zipped({"plan.json": json.dumps(plan)})
+        ids[3] = payload
+        metadata[2]["size_in_bytes"] = len(payload)
+        metadata[2]["digest"] = "sha256:"+hashlib.sha256(payload).hexdigest()
+        self.assertEqual(candidate_count.candidate_snapshot("test/repo","123",fetch), (6,0,0))
+        with self.assertRaises(ValueError):
+            candidate_count.candidate_snapshot("test/repo","123",fetch,shard_id="apk")
+
+    def test_paired_job_requires_every_complete_entry(self):
+        plan, packages = specimen(1)
+        plan["matrix"]["include"] = [{"id":"paired","entries":[
+            e for shard in plan["matrix"]["include"] for e in shard["entries"]]}]
+        with self.assertRaisesRegex(ValueError,"missing completed SDK result"):
+            candidate_count.candidate_keys(plan,{"package-paired":packages["package-apk"]})
+
     def test_empty_or_unknown_generic(self):
         def empty(*args,**kwargs):return b'{"artifacts":[]}'
         self.assertEqual(candidate_count.count_candidates("test/repo","123",empty),0)
@@ -138,9 +173,17 @@ class CandidateCountTests(unittest.TestCase):
         self.assertIn("type: number",publisher)
         self.assertIn("Publish stable ·",publisher)
         self.assertIn("candidate {1}",publisher)
-        self.assertEqual(build.count('--run-id "$SOURCE_RUN_ID"'),1)
+        self.assertIn("candidate {1} [{2}/{3}]",publisher)
+        self.assertIn('shard_index:', publisher)
+        self.assertIn('shard_total:', publisher)
+        self.assertIn('title_args=(--shard-id "$SHARD_ID")', build)
+        self.assertIn('--shard-index "$shard_index"', build)
+        self.assertIn('--shard-total "$shard_total"', build)
+        self.assertIn('publish-final:', build)
+        self.assertIn('if [[ -z "$RELEASE_PACKAGES" ]]', build)
+        self.assertEqual(build.count('--run-id "$SOURCE_RUN_ID"'),3)
         self.assertEqual(build.count('--run-id "$GITHUB_RUN_ID"'),1)
-        self.assertEqual(build.count('-f candidate_count="$candidate_count"'),2)
+        self.assertIn('--candidate-count "$candidate_count"',build)
         self.assertIn("--expected-manifest-sha",publisher)
         self.assertIn("if: steps.prepare.outputs.has_update == 'true'",publisher)
 

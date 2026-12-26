@@ -1,5 +1,5 @@
 name: Publish completed RustWRT shards
-run-name: ${{ inputs.candidate_count > 0 && format('Publish stable · {0} candidate {1}', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages') || 'Publish stable' }}
+run-name: ${{ inputs.catch_up && (inputs.candidate_count > 0 && format('Publish stable · {0} candidate {1} (catch-up)', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages') || 'Publish stable (catch-up)') || inputs.candidate_count > 0 && (inputs.shard_total > 1 && inputs.shard_index > 0 && inputs.shard_index <= inputs.shard_total && format('Publish stable · {0} candidate {1} [{2}/{3}]', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages', inputs.shard_index, inputs.shard_total) || format('Publish stable · {0} candidate {1}', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages')) || 'Publish stable' }}
 on:
   workflow_dispatch:
     inputs:
@@ -8,8 +8,33 @@ on:
         type: number
         required: false
         default: 0
+      shard_index:
+        description: Optional deterministic triggering source-shard ordinal (display only)
+        type: number
+        required: false
+        default: 0
+      shard_total:
+        description: Optional total planned source shards (display only)
+        type: number
+        required: false
+        default: 0
       release_packages:
         description: Exact authorized package scope for a scoped release source run; blank for standard publication
+        type: string
+        required: false
+        default: ''
+      catch_up:
+        description: Final source-run catch-up (display only)
+        type: boolean
+        required: false
+        default: false
+      trigger_artifact_id:
+        description: Exact uploaded source shard artifact ID (automatic dispatch)
+        type: string
+        required: false
+        default: ''
+      trigger_artifact_digest:
+        description: SHA256 of the exact uploaded source shard archive
         type: string
         required: false
         default: ''
@@ -30,6 +55,10 @@ permissions:
   contents: write
   actions: read
 
+# Serialize immutable stable updates. Pending runs may coalesce; within one
+# source the later trigger inventories earlier successful artifacts too.
+# Different-source/manual pending cancellation still requires an explicit
+# retry of that source if superseded; this is not an exactly-once queue.
 concurrency:
   group: rustwrt-incremental-stable
   cancel-in-progress: false
@@ -88,11 +117,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          TRIGGER_ID: ${{ inputs.trigger_artifact_id || '' }}
+          TRIGGER_DIGEST: ${{ inputs.trigger_artifact_digest || '' }}
         run: |
-          total=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" \
-            --jq '[.artifacts[] | select((.name | startswith("package-")) and (.expired == false))] | length')
+          trigger_name=""
+          if [[ -n "$TRIGGER_ID" || -n "$TRIGGER_DIGEST" ]]; then
+            trigger_name=$(python ci/publisher_trigger.py verify --repo "$GITHUB_REPOSITORY" \
+              --run-id "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA" --artifact-id "$TRIGGER_ID" --digest "$TRIGGER_DIGEST" \
+              --plan "$RUNNER_TEMP/plan/plan.json")
+          fi
+          echo "trigger_name=$trigger_name" >> "$GITHUB_OUTPUT"
+          if [[ -n "$trigger_name" ]]; then
+            # The verified triggering artifact is sufficient to proceed;
+            # download-artifact inventories all source package artifacts.
+            total=1
+            echo "Verified triggering shard: $trigger_name"
+          else
+            total=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select((.name | startswith("package-")) and (.expired == false))] | length')
+            echo "Completed shard artifacts (first inventory page): $total"
+          fi
           echo "count=$total" >> "$GITHUB_OUTPUT"
-          echo "Completed shard artifacts: $total"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.inventory.outputs.count != '0'
         with:
@@ -100,6 +146,13 @@ jobs:
           github-token: ${{ github.token }}
           pattern: package-*
           path: ${{ runner.temp }}/builds
+      - name: Verify triggering shard was downloaded
+        if: steps.inventory.outputs.trigger_name != ''
+        env:
+          TRIGGER_NAME: ${{ steps.inventory.outputs.trigger_name }}
+        run: |
+          test -d "$RUNNER_TEMP/builds/$TRIGGER_NAME"
+          test -n "$(find "$RUNNER_TEMP/builds/$TRIGGER_NAME" -type f -name result.json -print -quit)"
       - name: Download current rolling stable assets
         if: steps.inventory.outputs.count != '0'
         env:

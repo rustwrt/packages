@@ -141,7 +141,7 @@ def safe_zip(data: bytes, deadline: float) -> zipfile.ZipFile:
         raise
 
 
-def candidate_keys(plan: dict, packages: dict[str, bytes], deadline: float | None = None) -> set[str]:
+def candidate_records(plan: dict, packages: dict[str, bytes], deadline: float | None = None) -> dict[str, dict]:
     """Count only complete result.json records for exact planned SDK entries."""
     deadline = deadline if deadline is not None else time.monotonic() + DEADLINE_SECONDS
     check_deadline(deadline)
@@ -202,18 +202,26 @@ def candidate_keys(plan: dict, packages: dict[str, bytes], deadline: float | Non
                                 digest.update(chunk)
                         if digest.hexdigest() != record["sha256"]:
                             raise ValueError("package payload digest mismatch")
-                        prior = seen.setdefault(key, record["sha256"])
-                        if prior != record["sha256"]:
+                        evidence = {"sha256": record["sha256"], "size": record["size"],
+                                    "fingerprint": record["fingerprint"], "name": record["name"],
+                                    "format": entry["format"], "published_architecture": record["published_architecture"]}
+                        prior = seen.setdefault(key, evidence)
+                        if prior != evidence:
                             raise ValueError("conflicting build candidate")
                 if observed != set(planned_keys):
                     raise ValueError("incomplete SDK result")
-            if not completed_entries:
-                raise ValueError("artifact has no completed SDK result")
+            if completed_entries != set(planned):
+                raise ValueError("artifact missing completed SDK result")
     check_deadline(deadline)
-    return set(seen)
+    return seen
 
 
-def count_candidates(repo: str, run_id: str, fetch=get_api) -> int:
+def candidate_keys(plan: dict, packages: dict[str, bytes], deadline: float | None = None) -> set[str]:
+    return set(candidate_records(plan, packages, deadline))
+
+
+def candidate_evidence(repo: str, run_id: str, fetch=get_api, *, shard_id: str = "") :
+    """Bounded exact plan, completed source-artifact identities, and verified binary records."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or not run_id.isdecimal():
         raise ValueError("invalid repository/run ID")
     deadline = time.monotonic() + DEADLINE_SECONDS
@@ -224,10 +232,10 @@ def count_candidates(repo: str, run_id: str, fetch=get_api) -> int:
         data = fetch(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100&page={page}",
                      deadline, limit=MAX_METADATA_BYTES)
         if len(data) > MAX_METADATA_BYTES:
-            return 0
+            return None
         artifacts = json.loads(data)["artifacts"]
         if len(artifacts) > 100:
-            return 0
+            return None
         for artifact in artifacts:
             check_deadline(deadline)
             name = artifact["name"]
@@ -237,16 +245,20 @@ def count_candidates(repo: str, run_id: str, fetch=get_api) -> int:
                 raise ValueError("duplicate build artifact name")
             relevant[name] = artifact
         if len(relevant) > MAX_ARTIFACTS:
-            return 0
+            return None
         if len(artifacts) < 100:
             break
     else:
-        return 0  # cannot establish the full artifact listing within page cap
+        return None  # cannot establish the full artifact listing within page cap
     if plan_name not in relevant or len(relevant) <= 1:
-        return 0
-    sizes = [a["size_in_bytes"] for a in relevant.values()]
+        return None
+    # Per-shard title downloads only its archive plus the verified plan.
+    chosen_names = {plan_name, "package-" + shard_id} if shard_id else set(relevant)
+    if not chosen_names.issubset(relevant):
+        return None
+    sizes = [relevant[name]["size_in_bytes"] for name in chosen_names]
     if any(type(size) is not int or size <= 0 for size in sizes) or sum(sizes) > MAX_ZIP_BYTES:
-        return 0
+        return None
 
     def download(meta):
         check_deadline(deadline)
@@ -265,6 +277,13 @@ def count_candidates(repo: str, run_id: str, fetch=get_api) -> int:
     planned_names = {"package-" + shard["id"] for shard in plan["matrix"]["include"]}
     if not set(relevant).issubset(planned_names):
         raise ValueError("unplanned package artifact")
+    ids = sorted(shard["id"] for shard in plan["matrix"]["include"])
+    if len(ids) != len(set(ids)) or len(ids) > MAX_ARTIFACTS:
+        raise ValueError("invalid planned shard IDs")
+    if shard_id:
+        if shard_id not in ids or plan.get("release_packages") or plan.get("changed", {}).get("release_packages"):
+            raise ValueError("individual shard title unavailable for atomic release scope")
+        relevant = {"package-" + shard_id: relevant["package-" + shard_id]}
     total_payload = 0
     packages = {}
     for name, meta in sorted(relevant.items()):
@@ -274,22 +293,41 @@ def count_candidates(repo: str, run_id: str, fetch=get_api) -> int:
                 check_deadline(deadline)
                 total_payload += member.file_size
                 if total_payload > MAX_PAYLOAD_BYTES:
-                    return 0
+                    return None
         packages[name] = data
-    return len(candidate_keys(plan, packages, deadline))
+    records = candidate_records(plan, packages, deadline)
+    return plan, records, ids, relevant
+
+
+def candidate_snapshot(repo: str, run_id: str, fetch=get_api, *, shard_id: str = "") -> tuple[int, int, int]:
+    """Verified count plus deterministic source-shard position; display only."""
+    evidence = candidate_evidence(repo, run_id, fetch, shard_id=shard_id)
+    if evidence is None:
+        return (0, 0, 0)
+    _, records, ids, _ = evidence
+    count = len(records)
+    if shard_id and count:
+        return (count, ids.index(shard_id) + 1, len(ids))
+    return (count, 0, 0)
+
+
+def count_candidates(repo: str, run_id: str, fetch=get_api) -> int:
+    return candidate_snapshot(repo, run_id, fetch)[0]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--shard-id", default="")
+    parser.add_argument("--dispatch-metadata", action="store_true")
     args = parser.parse_args()
     try:
-        count = count_candidates(args.repo, args.run_id)
+        count, index, total = candidate_snapshot(args.repo, args.run_id, shard_id=args.shard_id)
     except Exception:
         # Display-only metadata must never prevent an authorized publication.
-        count = 0
-    print(count)
+        count, index, total = 0, 0, 0
+    print(f"{count} {index} {total}" if args.dispatch_metadata else count)
 
 
 if __name__ == "__main__":

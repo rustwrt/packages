@@ -5,11 +5,30 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from verify_packages import dependency_names, verify_record
+from verify_packages import verify_record
+from release_dependencies import dependencies_satisfied
+
+
+def dependency_closure(entries: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
+    """Least fixed point of verified providers: broken/cyclic chains do not unlock new dependents."""
+    ready = {}
+    for _ in range(len(entries) + 1):
+        progress = False
+        for key in sorted(entries):
+            if key in ready or key not in expected:
+                continue
+            item = entries[key]
+            if dependencies_satisfied(expected[key], item, ready, expected):
+                ready[key] = item
+                progress = True
+        if not progress:
+            break
+    return ready
 
 
 def ready_records(plan: dict[str, Any], assembly: dict[str, Any],
-                  assets: Path, prior_state: dict[str, Any]) -> list[dict[str, Any]]:
+                  assets: Path, prior_state: dict[str, Any], *,
+                  admit=None) -> list[dict[str, Any]]:
     """Admit exact planned builds only when their RustWRT dependencies are ready."""
     expected = plan["expected"]
     records: dict[str, dict[str, Any]] = {}
@@ -29,6 +48,11 @@ def ready_records(plan: dict[str, Any], assembly: dict[str, Any],
                 continue
             raise ValueError(f"fingerprint mismatch: {key}")
         verified = verify_record(item, assets)
+        if verified.get("name") != expected[key]["package"] or (
+                expected[key].get("format") and verified.get("format") != expected[key]["format"]):
+            raise ValueError(f"package name or format differs from expected: {key}")
+        if admit is not None and not admit(key, verified):
+            continue
         if key in records and records[key]["sha256"] != verified["sha256"]:
             if expected[key].get("architecture") == "all":
                 continue  # keep smallest-sha record (sorted order)
@@ -48,34 +72,13 @@ def ready_records(plan: dict[str, Any], assembly: dict[str, Any],
             print("keeping published asset, skipping rebuild:", key)
             del records[key]
 
-    package_names = {str(value["package"]) for value in expected.values()}
-    ready = set(published)
-    for _ in range(len(records) + 1):
-        progress = False
-        for key, record in records.items():
-            if key in ready:
-                continue
-            owner = expected[key]
-            missing = False
-            dependencies = dependency_names(record.get("control", {}).get("Depends", "")) & package_names
-            for dependency in dependencies:
-                candidates = [
-                    candidate for candidate, value in expected.items()
-                    if value["package"] == dependency
-                    and value["track"] == owner["track"]
-                    and (
-                        value["architecture"] in ("all", owner["architecture"])
-                        or owner["architecture"] == "all"
-                    )
-                ]
-                if not candidates or not all(candidate in ready for candidate in candidates):
-                    missing = True
-                    break
-            if not missing:
-                ready.add(key)
-                progress = True
-        if not progress:
-            break
+    # Site composition supplies only digest-verified, identity-matching stable
+    # entries; new candidates are independently verified above. A blocked
+    # immutable candidate never enters the dependency closure.
+    available = {key: prior_state["entries"][key] for key in published}
+    for key, record in records.items():
+        available.setdefault(key, {**expected[key], "control": record["control"], "status": "built"})
+    ready = dependency_closure(available, expected)
 
     selected = [records[key] for key in sorted(records) if key in ready and key not in published]
     for record in selected:
