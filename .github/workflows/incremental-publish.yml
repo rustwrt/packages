@@ -55,12 +55,12 @@ permissions:
   contents: write
   actions: read
 
-# Serialize immutable stable updates. Pending runs may coalesce; within one
-# source the later trigger inventories earlier successful artifacts too.
-# Different-source/manual pending cancellation still requires an explicit
-# retry of that source if superseded; this is not an exactly-once queue.
+# Serialize immutable stable updates, retaining independent queued sources.
+# queue:max preserves up to 100 pending publishers; bounded reconciliation
+# handles a rejected/cancelled trigger rather than cancelling active sources.
 concurrency:
   group: rustwrt-incremental-stable
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -163,9 +163,24 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/assembly"
           python ci/assemble_abi.py --input "$RUNNER_TEMP/builds" --output "$RUNNER_TEMP/assembly"
+      - name: Admit exact current package fingerprints
+        id: freshness
+        if: steps.inventory.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python ci/publication_freshness.py --repo "$GITHUB_REPOSITORY" \
+            --source-sha "$SOURCE_SHA" --plan "$RUNNER_TEMP/plan/plan.json" \
+            --assembly "$RUNNER_TEMP/assembly/assembly.json" \
+            --output "$RUNNER_TEMP/assembly/fresh-assembly.json" \
+            --evidence "$RUNNER_TEMP/assembly/freshness.json"
+          count=$(jq '.records | length' "$RUNNER_TEMP/assembly/fresh-assembly.json")
+          ready=false; if [[ "$count" -gt 0 ]]; then ready=true; fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
       - name: Verify scoped release completeness and unaffected stable provenance
         id: release_ready
-        if: steps.inventory.outputs.count != '0'
+        if: steps.freshness.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
@@ -175,7 +190,7 @@ jobs:
           python ci/release_scope.py --plan "$RUNNER_TEMP/plan/plan.json" \
             --packages "$RUNNER_TEMP/plan/packages.json" --source-event "$source_event" \
             --authorized-packages="$RELEASE_PACKAGES" --stable-manifest "$RUNNER_TEMP/current/package-feed.json" \
-            --assembly "$RUNNER_TEMP/assembly/assembly.json" --github-output "$GITHUB_OUTPUT"
+            --assembly "$RUNNER_TEMP/assembly/fresh-assembly.json" --github-output "$GITHUB_OUTPUT"
       - name: Compose package-only release for rustwrt-site
         if: steps.inventory.outputs.count != '0' && steps.release_ready.outputs.ready == 'true'
         id: prepare
@@ -183,7 +198,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/publication"
           python ci/site_release.py \
             --plan "$RUNNER_TEMP/plan/plan.json" \
-            --assembly "$RUNNER_TEMP/assembly/assembly.json" \
+            --assembly "$RUNNER_TEMP/assembly/fresh-assembly.json" \
             --built-assets "$RUNNER_TEMP/assembly" \
             --stable-assets "$RUNNER_TEMP/current" \
             --output "$RUNNER_TEMP/publication/staged" \
@@ -201,7 +216,7 @@ jobs:
             --packages "$RUNNER_TEMP/plan/packages.json" --source-event "$source_event" \
             --authorized-packages="$RELEASE_PACKAGES" --stable-manifest "$RUNNER_TEMP/current/package-feed.json" \
             --staged-manifest "$RUNNER_TEMP/publication/staged/package-feed.json" \
-            --assembly "$RUNNER_TEMP/assembly/assembly.json"
+            --assembly "$RUNNER_TEMP/assembly/fresh-assembly.json"
       - name: Count newly admitted package binaries
         id: publish_count
         if: steps.prepare.outputs.has_update == 'true'
@@ -210,7 +225,7 @@ jobs:
           python ci/publish_count.py \
             --previous "$RUNNER_TEMP/current" \
             --staged "$RUNNER_TEMP/publication/staged" \
-            --assembly "$RUNNER_TEMP/assembly/assembly.json" \
+            --assembly "$RUNNER_TEMP/assembly/fresh-assembly.json" \
             --github-output "$GITHUB_OUTPUT"
       - name: Test manifest rollback before publishing
         if: steps.prepare.outputs.has_update == 'true'
@@ -219,6 +234,7 @@ jobs:
         if: steps.prepare.outputs.has_update == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           current_sha=$(sha256sum "$RUNNER_TEMP/current/package-feed.json" | cut -d ' ' -f 1)
           python ci/publish_site_release.py \
@@ -226,6 +242,7 @@ jobs:
             --staged "$RUNNER_TEMP/publication/staged" \
             --previous "$RUNNER_TEMP/current" \
             --expected-manifest-sha "$current_sha" \
+            --source-plan "$RUNNER_TEMP/plan/plan.json" --source-sha "$SOURCE_SHA" \
             --execute
       - name: Record verified publication count
         if: steps.prepare.outputs.has_update == 'true' && steps.publish_count.outputs.title != ''

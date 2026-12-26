@@ -95,7 +95,7 @@ def validate_staged(staged: Path) -> tuple[dict, set[str]]:
 
 
 def publish(repo: str, staged: Path, previous: Path,
-            expected_manifest_digest: str, execute: bool) -> tuple[int, int]:
+            expected_manifest_digest: str, execute: bool, *, precommit=None) -> tuple[int, int]:
     manifest, intended = validate_staged(staged)
     names = intended - {"package-feed.json"}
     _release_id, remote = assets(repo)
@@ -112,6 +112,8 @@ def publish(repo: str, staged: Path, previous: Path,
             print("DRY-DELETE", name)
         return len(names), len(to_delete)
 
+    if precommit is not None:
+        precommit()
     old_manifest = previous / "package-feed.json"
     if not old_manifest.is_file():
         raise RuntimeError("no previous package-feed.json backup")
@@ -156,9 +158,18 @@ def publish(repo: str, staged: Path, previous: Path,
         for file in sorted(staged.iterdir()):
             if file.is_file() and file.name != "package-feed.json":
                 upload(repo, file, remote, mutable=False)
+        # Re-check source freshness immediately before mutating the public
+        # manifest. If the source changed during package upload, the old
+        # manifest remains authoritative; next publisher can retire orphans.
+        if precommit is not None:
+            precommit()
         # clobber deletes the old asset before uploading its replacement.
         manifest_attempted = True
         upload(repo, manifest_path, remote, mutable=True)
+        # Catch a source push racing the mutable manifest upload before any
+        # old referenced asset is retired; the existing transaction rolls back.
+        if precommit is not None:
+            precommit()
         for name in to_delete:
             _, latest = assets(repo)
             item = latest.get(name)
@@ -167,6 +178,9 @@ def publish(repo: str, staged: Path, previous: Path,
                    f"repos/{repo}/releases/assets/{item['id']}")
                 print("DELETED", name, flush=True)
         verify_inventory(repo, staged, exact=True)
+        # Also close the cleanup window before notifying the downstream site.
+        if precommit is not None:
+            precommit()
         print("PACKAGE RELEASE VERIFIED", len(names), "packages", flush=True)
         return len(names), len(to_delete)
     except Exception:
@@ -205,11 +219,22 @@ def main() -> None:
     parser.add_argument("--previous", type=Path, required=True)
     parser.add_argument("--expected-manifest-sha", required=True)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--source-plan", type=Path)
+    parser.add_argument("--source-sha")
     parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
+    if bool(args.source_plan)!=bool(args.source_sha):
+        parser.error("source plan and source SHA must be supplied together")
+    precommit=None
+    if args.source_plan:
+        from publication_freshness import require_current_staged
+        plan=load_json(args.source_plan)
+        old=load_json(args.previous/"package-feed.json")
+        staged_manifest=load_json(args.staged/"package-feed.json")
+        precommit=lambda: require_current_staged(args.repo,Path.cwd(),args.source_sha,plan,old,staged_manifest)
     count, removed = publish(
         args.repo, args.staged, args.previous,
-        args.expected_manifest_sha, args.execute,
+        args.expected_manifest_sha, args.execute, precommit=precommit,
     )
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as stream:

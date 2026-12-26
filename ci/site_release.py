@@ -11,7 +11,7 @@ from typing import Any
 
 from common import load_json, save_json, sha256_file
 from incremental_release import ready_records, dependency_closure
-from release_dependencies import dependencies_satisfied
+from release_dependencies import dependencies_satisfied, compare_versions
 from package_formats import parse_control
 from verify_packages import dependency_names
 
@@ -74,6 +74,30 @@ def row_scope(row: dict[str, Any]) -> tuple[str, str, str, str]:
         str(row.get("arch", "")),
         str(firmware),
     )
+
+
+def public_slot(row: dict[str, Any]) -> tuple[str, ...]:
+    package,fmt,architecture,firmware=row_scope(row)
+    match=re.fullmatch(r"(\d+\.\d+)(?:\.\d+)?",firmware)
+    if not match:
+        raise ValueError("invalid stable package firmware identity")
+    # Public feed paths and names share a major/minor firmware series.
+    arch="all" if architecture=="noarch" else architecture
+    return package,fmt,arch,match.group(1)
+
+
+def not_downgrade(candidate: dict[str, Any], previous: list[dict[str, Any]]) -> bool:
+    slot=public_slot(candidate)
+    for old in previous:
+        if not supported(old) or public_slot(old)!=slot:
+            continue
+        try:
+            order=compare_versions(str(candidate["version"]),str(old["version"]),slot[1])
+        except (ValueError,TypeError,KeyError):
+            return False
+        if order<0 or (order==0 and candidate["sha256"]!=old["sha256"]):
+            return False
+    return True
 
 
 def remove_old_or_replaced(existing: list[dict[str, Any]],
@@ -250,6 +274,10 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
         if not supported(probe):
             return False
         name = normalized_package_name(probe)
+        candidate=manifest_entry({**probe,"sha256":record["sha256"],"size":record["size"]},name)
+        if not not_downgrade(candidate,old_rows):
+            print(f"keeping newer/equal immutable live version, skipping candidate: {name}",flush=True)
+            return False
         if name in live_names and live_names[name] != record["sha256"]:
             # Keep immutable live bytes; this candidate cannot unlock a
             # dependent package because it will not be admitted.

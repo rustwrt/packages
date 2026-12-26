@@ -328,7 +328,8 @@ def assign_display_names(matrix: list[dict[str, object]]) -> None:
 
 def resolve(root: Path, package_data: dict[str, object], architecture_data: dict[str, object],
             previous: dict[str, object] | None, changed: dict[str, object], full: bool,
-            *, sdk_sizes: dict[tuple[str, str], int] | None = None) -> dict[str, object]:
+            *, sdk_sizes: dict[tuple[str, str], int] | None = None,
+            recovery_targets: dict[str, str] | None = None) -> dict[str, object]:
     packages = package_data["packages"]
     by_name = {str(package["name"]): package for package in packages}
     previous_entries = (previous or {}).get("entries", {})
@@ -386,7 +387,10 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
                 if valid_old and not full:
                     reused[key] = old
                     continue
-                if not full and package["name"] not in affected:
+                selected = package["name"] in affected
+                if recovery_targets is not None:
+                    selected = selected and key in recovery_targets
+                if not full and not selected:
                     # Only the explicit affected-package closure may enter the build matrix.
                     # Preserve a prior verified entry even when an older fingerprint schema
                     # differs; a build-input/config change is classified globally upstream.
@@ -474,6 +478,13 @@ def main() -> None:
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--github-output", type=Path)
+    parser.add_argument("--ownership-run", type=int)
+    parser.add_argument("--ownership-attempt", type=int)
+    parser.add_argument("--ownership-head")
+    parser.add_argument("--ownership-event")
+    parser.add_argument("--recover-from", type=int)
+    parser.add_argument("--repo")
+
     args = parser.parse_args()
     previous = load_json(args.previous) if args.previous else None
     architectures = load_json(args.architectures)
@@ -484,15 +495,77 @@ def main() -> None:
         "records": [{"sdk_sha256": digest, "sdk_url": url, "size_bytes": sizes[digest, url]}
                     for digest, url in sorted(sizes)],
     })
-    result = resolve(
-        args.root.resolve(),
-        load_json(args.packages),
-        architectures,
-        previous,
-        load_json(args.changes),
-        args.full,
-        sdk_sizes=sizes,
-    )
+    package_data = load_json(args.packages)
+    changed = load_json(args.changes)
+    automatic = (args.ownership_run and args.ownership_attempt and args.ownership_head and args.repo
+                 and not args.full and "explicit_packages" not in changed
+                 and "release_packages" not in changed
+                 and (args.ownership_event == "push" or args.recover_from))
+    recovery_targets = None
+    github = None
+    origin = None
+    if args.recover_from:
+        if not automatic or args.ownership_event != "workflow_dispatch":
+            raise ValueError("recovery requires an automatic default branch dispatch")
+        from build_ownership import Github, desired_recovery, ancestor, targets
+        github = Github(args.repo)
+        origin = github.plan(args.recover_from)
+        if origin:
+            if (origin["status"]!="completed" or origin.get("conclusion")=="success"
+                    or origin["plan"]["ownership"].get("recovery_from")
+                    or not ancestor(args.root, origin["source_sha"], args.ownership_head)):
+                raise ValueError("recovery origin is not a verified failed terminal ancestor")
+            recovery_targets = desired_recovery(origin)
+            names = {origin["plan"]["expected"][key]["package"] for key in recovery_targets}
+            from detect_changes import reverse_local_closure
+            available = {p["name"] for p in package_data["packages"]}
+            names = reverse_local_closure(names & available, package_data["packages"])
+            changed = {"schema": 1, "files": [], "global_change": False, "packages": sorted(names)}
+        else:
+            # Source plan failed before upload: recover exact verified push
+            # Git diff, never assume HEAD^ or widen to unrelated packages.
+            intent = github.intent(args.recover_from)
+            if (not intent or intent["status"] != "completed" or intent["conclusion"] == "success"
+                    or not ancestor(args.root, intent["before_sha"], intent["source_sha"])
+                    or not ancestor(args.root, intent["source_sha"], args.ownership_head)):
+                raise ValueError("recovery has no verified original push intent")
+            from detect_changes import git_files, scoped_changes, resolve as resolve_changes
+            files = git_files(args.root, intent["before_sha"], intent["source_sha"])
+            scoped = scoped_changes(args.root, intent["before_sha"], intent["source_sha"], files)
+            changed = resolve_changes(files, package_data["packages"], scoped=scoped)
+        save_json(args.changes, changed)
+    result = resolve(args.root.resolve(), package_data, architectures, previous,
+                     changed, args.full, sdk_sizes=sizes, recovery_targets=recovery_targets)
+    if automatic:
+        from build_ownership import SCHEMA, targets
+        # Active build/dispatch acknowledgement is NOT publication. Do not
+        # defer identical targets until a durable publisher-aware recovery
+        # ledger is proven. Independent scopes already avoid unrelated work.
+        result["ownership"] = {"schema": SCHEMA, "run_id": args.ownership_run,
+                               "attempt": args.ownership_attempt,
+                               "source_sha": args.ownership_head, "event": args.ownership_event}
+        if args.recover_from:
+            result["ownership"]["recovery_from"] = args.recover_from
+            scheduled = set(targets(result))
+            if recovery_targets is not None:
+                retired = set(recovery_targets) - set(result["expected"])
+                existing = set(recovery_targets) - retired - scheduled
+                # For selected recovery identities, only exact current
+                # fingerprints can be present in reused. A mere old
+                # fingerprint difference is not proof of recovery.
+                if not existing <= set(result["reused"]):
+                    raise ValueError("unresolved exact recovery targets")
+                result["recovery"] = {
+                    "origin_run": args.recover_from, "requested": sorted(recovery_targets),
+                    "retired": sorted(retired), "reused": sorted(existing), "scheduled": sorted(scheduled),
+                    "changed_fingerprints": sorted(key for key in scheduled
+                        if result["expected"][key]["fingerprint"] != recovery_targets[key]),
+                }
+                print("Recovery exact scope:", result["recovery"])
+            else:
+                result["recovery"] = {"origin_run":args.recover_from,"exact_push_diff":True,
+                                      "scheduled":sorted(scheduled)}
+                print(f"Recovery exact original push diff: {len(scheduled)} scheduled")
     save_json(args.output, result)
     include = result["matrix"]["include"]
     print(

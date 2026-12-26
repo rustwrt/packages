@@ -1,0 +1,32 @@
+name: Reconcile failed automatic package builds
+
+on:
+  workflow_run:
+    workflows: ["Build RustWRT packages"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  recovery:
+    if: github.repository == 'rustwrt/packages' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.conclusion != 'success'
+    concurrency:
+      group: rustwrt-recovery-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconcile exact failed source scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+        run: python3 ci/build_ownership.py reconcile --repo "$GITHUB_REPOSITORY" --run "$SOURCE_RUN"

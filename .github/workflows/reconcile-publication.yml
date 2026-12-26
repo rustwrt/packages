@@ -1,0 +1,47 @@
+name: Reconcile missed RustWRT publication
+on:
+  workflow_run:
+    workflows: [Publish completed RustWRT shards]
+    types: [completed]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+# This scans all recent sources when the publisher queue has drained. Coalescing
+# reconciliation wakeups is harmless; never cancel an active publisher.
+concurrency:
+  group: rustwrt-publication-reconciliation
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: github.ref_name == 'main'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Recover one verified source if stable coverage is missing
+        id: recover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python ci/reconcile_publication.py --repo "$GITHUB_REPOSITORY" \
+            --receipt "$RUNNER_TEMP/receipt.json" --github-output "$GITHUB_OUTPUT" --run-id "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.recover.outputs.receipt_name != ''
+        with:
+          name: ${{ steps.recover.outputs.receipt_name }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
+          retention-days: 14
