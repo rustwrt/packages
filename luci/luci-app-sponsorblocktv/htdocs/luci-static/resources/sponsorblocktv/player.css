@@ -7,7 +7,7 @@
 .sbtv-page [data-sbtv-page] { min-width:0; }
 .sbtv-page [data-sbtv-page] > .cbi-section,
 .sbtv-page [data-sbtv-page] > .sbtv-panel {
-    border:1px solid var(--sbtv-border); border-radius:14px;
+    border:1px solid var(--sbtv-border);
     padding:16px; margin:16px 0; min-width:0; box-sizing:border-box;
 }
 
@@ -16,7 +16,7 @@
 .sbtv-section-header p { margin:3px 0 0; opacity:.78; font-size:.86em; line-height:1.3; }
 .sbtv-section-header > button { flex:none; display:inline-flex; align-items:center; gap:6px; margin:0; min-height:44px; }
 .sbtv-live-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:14px; align-items:start; }
-.sbtv-live-grid > .sbtv-live-card { margin:0 !important; padding:16px !important; border-radius:14px !important; border-color:var(--sbtv-border) !important; background:var(--sbtv-soft); min-width:0; }
+.sbtv-live-grid > .sbtv-live-card { margin:0 !important; padding:16px !important; border-color:var(--sbtv-border) !important; background:var(--sbtv-soft); min-width:0; display:block; text-align:start; white-space:normal; overflow:visible; }
 .sbtv-tv-header { display:flex; justify-content:space-between; align-items:center; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--sbtv-border); margin-bottom:12px; }
 .sbtv-tv-heading { display:flex; align-items:center; gap:10px; min-width:0; }
 .sbtv-tv-heading-text { display:flex; flex-direction:column; gap:3px; min-width:0; }
@@ -31,11 +31,10 @@
 .sbtv-live-card .sbtv-transport { gap:6px !important; margin:8px 0 !important; }
 
 
-.sbtv-live-card .sbtv-ad-box { background:rgba(184,134,11,.07); }
 .sbtv-live-card .sbtv-volume { padding:0; }
 .sbtv-pending-icon { display:inline-flex; align-items:center; gap:4px; }
 .sbtv-live-card .sbtv-action-spinner { margin:0 !important; }
-.sbtv-disclosure { margin:12px 0 0; border:1px solid rgba(128,128,128,.22); border-radius:10px; padding:0; min-width:0; }
+.sbtv-disclosure { margin:12px 0 0; border:1px solid rgba(128,128,128,.22); padding:0; min-width:0; }
 .sbtv-disclosure > summary { cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; font-weight:600; list-style:none; min-height:24px; }
 .sbtv-disclosure > summary::-webkit-details-marker { display:none; }
 .sbtv-disclosure > summary .sbtv-live-icon { width:18px !important; height:18px !important; transition:transform .2s ease; }
@@ -71,11 +70,10 @@
     .sbtv-service-panel .sbtv-service-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .sbtv-policy-row { gap:8px; grid-template-columns:minmax(0,1fr) 86px; }
 }
-/* One control size and corner radius across LuCI themes, including Bootstrap. */
+/* Consistent touch targets; native LuCI classes own corner geometry. */
 .sbtv-live-card {
     --sbtv-control:44px;
     --sbtv-icon:20px;
-    --sbtv-radius:9px;
 }
 .sbtv-live-card .sbtv-transport > button,
 .sbtv-live-card .sbtv-volume > button,
@@ -92,7 +90,6 @@
     padding:0 2px !important;
     margin:0 !important;
     border:1px solid rgba(128,128,128,.28) !important;
-    border-radius:var(--sbtv-radius) !important;
     background:rgba(128,128,128,.045) !important;
     box-shadow:none !important;
     font-size:1em !important; line-height:1 !important;
@@ -110,10 +107,10 @@
 .sbtv-live-card .sbtv-live-icon-detail { gap:1px !important; }
 .sbtv-live-card .sbtv-live-icon-detail small { font-size:9px !important; line-height:1; }
 .sbtv-live-card .sbtv-tool-panel > input,.sbtv-live-card .sbtv-tool-panel > select { min-width:0; max-width:100%; box-sizing:border-box; margin:0 !important; }
-.sbtv-section-header > button { height:44px; min-height:44px; box-sizing:border-box; border-radius:9px; padding:0 10px !important; font-size:.9em; }
+.sbtv-section-header > button { height:44px; min-height:44px; box-sizing:border-box; padding:0 10px !important; font-size:.9em; }
 .sbtv-section-header > button .sbtv-live-icon { width:18px !important; height:18px !important; }
 .sbtv-media-meta { display:flex; align-items:center; flex-wrap:wrap; gap:3px 8px; margin-top:4px; font-size:.9em; }
-.sbtv-media-quality { font-size:.86em; font-variant-numeric:tabular-nums; padding:1px 5px; border-radius:4px; border:1px solid rgba(128,128,128,.22); line-height:1.4; white-space:nowrap; }
+.sbtv-media-quality { font-size:.86em; font-variant-numeric:tabular-nums; padding:1px 5px; border:1px solid rgba(128,128,128,.22); line-height:1.4; min-width:0; max-width:100%; height:auto; white-space:normal; overflow-wrap:anywhere; }
 .sbtv-volume-value { text-align:right; font-size:.85em; min-width:3ch; font-variant-numeric:tabular-nums; }
 .sbtv-time { font-size:.95em; opacity:.85; }
 .sbtv-live-info { margin:4px 0 0 !important; font-size:.86em; }
@@ -123,7 +120,7 @@
 
     .sbtv-page [data-sbtv-page] > .cbi-map-descr { margin-bottom:8px !important; }
     .sbtv-section-header { margin:8px 0 10px; }
-    .sbtv-live-grid > .sbtv-live-card { padding:10px !important; border-radius:12px !important; }
+    .sbtv-live-grid > .sbtv-live-card { padding:10px !important; }
     .sbtv-tv-header { gap:8px; padding-bottom:8px; margin-bottom:8px; }
     .sbtv-tv-heading { gap:8px; }
     .sbtv-tv-name { font-size:.95em; line-height:1.3; }
@@ -139,7 +136,7 @@
     .sbtv-live-card .sbtv-volume { gap:6px !important; }
     .sbtv-live-card .sbtv-disclosure { margin-top:8px; }
     .sbtv-live-card .sbtv-disclosure > summary { padding:8px 10px; min-height:28px; font-size:.94em; }
-    .sbtv-service-actions button { min-height:44px; border-radius:9px; }
+    .sbtv-service-actions button { min-height:44px; }
 }
 @media(prefers-reduced-motion:reduce) {
     .sbtv-page *, .sbtv-policy-modal *, .sbtv-disclosure * { animation-duration:0s !important; transition-duration:0s !important; }
@@ -186,7 +183,7 @@
 
 /* One seek rail: align segment ranges to the native slider thumb's travel. */
 .sbtv-seek-wrap { position:relative; height:28px; display:flex; align-items:center; --sbtv-skip:#16a34a; }
-.sbtv-seek-track { position:absolute; left:8px; right:8px; top:50%; transform:translateY(-50%); height:8px; border-radius:4px; background:rgba(128,128,128,.35); overflow:hidden; pointer-events:none; }
+.sbtv-seek-track { position:absolute; left:8px; right:8px; top:50%; transform:translateY(-50%); height:8px; background:rgba(128,128,128,.35); overflow:hidden; pointer-events:none; }
 .sbtv-seek-played { position:absolute; inset:0 auto 0 0; width:0; background:#64748b; }
 .sbtv-seek-segments { position:absolute; inset:0; }
 .sbtv-segment-marker { position:absolute; top:0; bottom:0; }
@@ -200,17 +197,17 @@
 .sbtv-seek-input:disabled { cursor:default; opacity:.7; }
 .sbtv-segment-legend { flex-wrap:wrap; align-items:center; gap:4px 12px; font-size:.78em; margin:2px 0 4px; }
 .sbtv-segment-legend span { display:inline-flex; align-items:center; gap:5px; }
-.sbtv-segment-legend i { width:10px; height:6px; border-radius:2px; display:inline-block; }
+.sbtv-segment-legend i { width:10px; height:6px; display:inline-block; }
 
 .sbtv-segment-details { font-size:.8em; margin:2px 0 4px; }
 .sbtv-segment-details summary { cursor:pointer; }
 .sbtv-segment-list { list-style:none; margin:4px 0; padding:0; max-height:9em; overflow:auto; }
 .sbtv-segment-list li { display:flex; align-items:center; gap:6px; padding:2px 0; font-variant-numeric:tabular-nums; }
-.sbtv-segment-list i { width:10px; height:6px; border-radius:2px; flex:none; }
+.sbtv-segment-list i { width:10px; height:6px; flex:none; }
 .sbtv-segment-list [data-mode=skip] i { background:#16a34a; }
 
 /* Compact per-TV statistics; inherit the active LuCI theme. */
-.sbtv-statistics { margin:12px 0; padding:10px 12px; border:1px solid var(--sbtv-border,rgba(128,128,128,.28)); border-radius:10px; min-width:0; }
+.sbtv-statistics { margin:12px 0; padding:10px 12px; border:1px solid var(--sbtv-border,rgba(128,128,128,.28)); min-width:0; }
 .sbtv-stats-title { display:block; font-size:.83em; opacity:.76; margin-bottom:6px; }
 .sbtv-stat-group { padding:7px 0; }
 .sbtv-stat-group + .sbtv-stat-group { border-top:1px solid var(--sbtv-border,rgba(128,128,128,.28)); }
@@ -229,7 +226,7 @@
 .sbtv-scan-check { color:#16a34a; font-weight:700; }
 .sbtv-scan-counts { display:flex; flex-wrap:wrap; gap:4px 12px; margin:4px 0 8px; font-size:.86em; }
 .sbtv-scan-warning { font-size:.85em; margin:4px 0; overflow-wrap:anywhere; }
-#sbtv-discover-results .sbtv-discover-device { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; padding:10px; margin:8px 0 0; border:1px solid rgba(128,128,128,.35); border-radius:8px; color:inherit; min-width:0; overflow-wrap:anywhere; }
+#sbtv-discover-results .sbtv-discover-device { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; padding:10px; margin:8px 0 0; border:1px solid rgba(128,128,128,.35); color:inherit; min-width:0; overflow-wrap:anywhere; text-align:start; white-space:normal; overflow:visible; }
 .sbtv-discover-info { min-width:0; display:flex; flex-direction:column; gap:3px; }
 .sbtv-discover-detail { font-size:.84em; line-height:1.35; opacity:.85; }
 #sbtv-discover-results .sbtv-discover-device > button { margin:0!important; min-height:44px; max-width:100%; white-space:normal; }
@@ -288,7 +285,6 @@
 .sbtv-page, .sbtv-add-modal, .sbtv-policy-modal {
     --sbtv-panel-padding:16px;
     --sbtv-panel-gap:16px;
-    --sbtv-panel-radius:14px;
     --sbtv-border:var(--line,rgba(128,128,128,.30));
     --sbtv-soft:rgba(128,128,128,.055);
     --sbtv-selected:rgba(128,128,128,.17);
@@ -303,7 +299,6 @@
     margin:0 0 var(--sbtv-panel-gap)!important;
     padding:var(--sbtv-panel-padding)!important;
     border:1px solid var(--sbtv-border)!important;
-    border-radius:var(--sbtv-panel-radius)!important;
     background-clip:padding-box;
 }
 .sbtv-page [data-sbtv-page] > .cbi-section > h3:first-child,
@@ -331,7 +326,7 @@
     border-bottom:0!important; padding-bottom:0!important; margin-bottom:0!important;
 }
 .sbtv-page .sbtv-service-status { font-size:1rem!important; line-height:1.45; overflow-wrap:anywhere; }
-.sbtv-page #sbtv-control-warning { border-radius:8px; overflow-wrap:anywhere; }
+.sbtv-page #sbtv-control-warning { overflow-wrap:anywhere; }
 .sbtv-page .sbtv-service-panel .cbi-value,
 .sbtv-page .sbtv-service-panel .cbi-value-field {
     width:100%!important; min-width:0!important; max-width:100%!important;
@@ -343,7 +338,7 @@
 .sbtv-page .sbtv-section-header > button,
 .sbtv-add-modal button, .sbtv-add-footer button, .sbtv-policy-modal button {
     box-sizing:border-box!important; min-width:0; max-width:100%;
-    min-height:44px!important; height:auto; border-radius:9px!important;
+    min-height:44px!important; height:auto;
     font-size:.9rem!important; font-weight:500; line-height:1.25!important;
     white-space:normal!important; overflow-wrap:anywhere;
     margin:0!important; padding:8px 12px!important;
@@ -471,5 +466,5 @@
 .sbtv-live-card .sbtv-ad-box { min-width:0; overflow-wrap:anywhere; border-inline-start-width:4px!important; }
 .sbtv-live-card .sbtv-ad-box progress { height:10px; max-width:100%; }
 .sbtv-ad-details { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; justify-content:space-between; margin-top:6px; }
-.sbtv-ad-sound { font-size:.87em; font-weight:600; padding:2px 8px; border:1px solid currentColor; border-radius:12px; }
+.sbtv-ad-sound { font-size:.87em; font-weight:600; padding:2px 8px; border:1px solid currentColor; min-width:0; max-width:100%; height:auto; white-space:normal; overflow-wrap:anywhere; }
 .sbtv-ad-sound[data-muted=true] { background:rgba(22,163,74,.14); }

@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=128',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=129',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -183,9 +183,9 @@ function createLivePlayer(openAdd) {
     }
 	function createCard(id) {
 		var title = E('strong', {'class':'sbtv-tv-name'}), state = E('span', {'class':'sbtv-tv-status'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer' });
-		var mediaQuality=E('span',{'class':'sbtv-media-quality'});
+		var mediaQuality=E('span',{'class':'label sbtv-media-quality'});
 		var author = E('div', { 'class':'sbtv-author','style': 'opacity:.75;font-size:.9em' });
-		var image = E('img', { 'alt': tr('Video thumbnail'), 'referrerpolicy': 'no-referrer', 'style': 'width:clamp(88px,30%,140px);flex:0 0 auto;aspect-ratio:16/9;object-fit:cover;border-radius:6px;display:none' });
+		var image = E('img', { 'alt': tr('Video thumbnail'), 'referrerpolicy': 'no-referrer', 'style': 'width:clamp(88px,30%,140px);flex:0 0 auto;aspect-ratio:16/9;object-fit:cover;display:none' });
 		image.addEventListener('error', function() { image.style.display = 'none'; });
 		var time = E('span', { 'class':'sbtv-time','style': 'font-variant-numeric:tabular-nums' });
 		var seek = E('input', { 'type': 'range', 'min': 0, 'max': 1, 'step': 1, 'aria-label': tr('Playback position'), 'class':'sbtv-seek-input', 'style': 'width:100%' });
@@ -237,13 +237,13 @@ function createLivePlayer(openAdd) {
 		var playPause = btn(tr('Play'), function() { return [0, 1, 3].indexOf(Number(current.playback)) >= 0 ? 'pause' : 'play'; }, 0, '', 'play');
         var skipAd = btn(tr('Skip ad'), 'skip_ad');
         skipAd.className = 'btn cbi-button cbi-button-action';
-        var adSound=E('span',{'class':'sbtv-ad-sound'});
+        var adSound=E('span',{'class':'label sbtv-ad-sound'});
         var adTime = E('span', { 'style': 'font-variant-numeric:tabular-nums' });
         var adProgress = E('progress', { 'max': 1, 'aria-label':tr('Advertisement progress'), 'style': 'width:100%;display:block;margin:0;accent-color:#b8860b' });
-        var adMarker = E('span',{'class':'sbtv-ad-skip-marker','aria-hidden':'true','style':'display:none;position:absolute;top:0;bottom:0;width:3px;border-radius:2px;background:currentColor;transform:translateX(-50%);pointer-events:none'});
+        var adMarker = E('span',{'class':'sbtv-ad-skip-marker','aria-hidden':'true','style':'display:none;position:absolute;top:0;bottom:0;width:3px;background:currentColor;transform:translateX(-50%);pointer-events:none'});
         var adTrack=E('div',{'style':'display:none;position:relative;margin:8px 0'},[adProgress,adMarker]);
         var adSkipText=E('div',{'class':'sbtv-ad-skip-status','style':'font-size:.9em;line-height:1.4'});
-        var adBox = E('div', { 'class':'sbtv-ad-box','role': 'status', 'style': 'display:none;border:1px solid #b8860b;border-radius:8px;padding:10px;margin:12px 0' }, [
+        var adBox = E('div', { 'class':'alert-message warning sbtv-ad-box','role': 'status', 'style': 'display:none;padding:10px;margin:12px 0' }, [
             E('div', { 'style': 'display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap' }, [E('strong', {}, [tr('Advertisement')]), adTime, skipAd]), adTrack, E('div',{'class':'sbtv-ad-details'},[adSkipText,adSound])
         ]);
 		var next = btn(tr('Next'), 'next');
@@ -577,7 +577,7 @@ function createLivePlayer(openAdd) {
             stats, feedback
         ]);
         connectedBody.inert=true;
-		var node = E('div', { 'class':'sbtv-live-card sbtv-enter','data-connected':'false', 'style': 'border:1px solid rgba(128,128,128,.35);border-radius:10px;padding:12px;margin:12px 0;min-width:0;overflow-wrap:anywhere' }, [
+		var node = E('div', { 'class':'ifacebox sbtv-live-card sbtv-enter','data-connected':'false', 'style': 'border:1px solid rgba(128,128,128,.35);padding:12px;margin:12px 0;min-width:0;overflow-wrap:anywhere' }, [
 			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,state])]),settingsBtn]),
             connectedBody
         ]);
@@ -1375,7 +1375,7 @@ return view.extend({
 		}
 
 		m = new form.Map('sponsorblocktv', tr('SponsorBlockTV'),
-			tr('SponsorBlockTV for YouTube TV and Cast.'));
+			tr('SponsorBlock for YouTube TV and Cast.'));
 
 		s = m.section(form.GridSection, 'device', tr('TVs'),
 			tr('Manage paired TVs and Cast receivers.'));
@@ -1608,7 +1608,7 @@ return view.extend({
 									});
 								}
 							}, [ tr('Add TV') ]);
-							var row = E('div', { 'class': 'sbtv-discover-device', 'data-ready': connect?'false':'true', 'data-connect': connect?'true':'false' }, [
+							var row = E('div', { 'class': 'ifacebox sbtv-discover-device', 'data-ready': connect?'false':'true', 'data-connect': connect?'true':'false' }, [
 								E('div', {'class':'sbtv-discover-info'}, discoveryInfo(device,!connect)),
 								button, status
 							]);
@@ -1649,7 +1649,7 @@ return view.extend({
                                 if(!candidateRows.has(device.id))candidateRows.set(device.id,createReadyRow(device,true));
                                 rows.push(candidateRows.get(device.id));return;
                             }
-                            rows.push(E('div', {'class':'sbtv-discover-device sbtv-discover-code-notice','data-ready':'false'}, [
+                            rows.push(E('div', {'class':'ifacebox sbtv-discover-device sbtv-discover-code-notice','data-ready':'false'}, [
                                 E('div',{'class':'sbtv-discover-info'},discoveryInfo(device,false))
                             ]));
                         });
@@ -1877,7 +1877,7 @@ return view.extend({
 
 			E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','role': 'status', 'aria-live': 'polite', 'style': 'display:block;margin:0 0 14px 0;font-weight:400' }, [ E('style', {}, [ '@keyframes sbtv-status-spin { to { transform:rotate(360deg); } }' ]), E('div', { 'style': 'display:flex;align-items:center;gap:10px;margin-bottom:10px' }, [ E('span', { 'aria-hidden': 'true', 'style': 'display:inline-block;width:16px;height:16px;flex-shrink:0;border:3px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-status-spin .8s linear infinite' }), E('span', {}, [ tr('Checking service status...') ]) ]), E('progress', { 'aria-label': tr('Checking service status'), 'style': 'display:block;width:100%;max-width:420px;height:8px' }) ]),
 			E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'min-height:1.5em;overflow-wrap:anywhere;margin-bottom:8px' }),
-            E('p', { 'id': 'sbtv-control-warning', 'hidden': true, 'role': 'alert', 'style': 'padding:10px 12px;border-left:4px solid #d89a20;background:rgba(216,154,32,0.12);margin:12px 0' }),
+            E('p', { 'id': 'sbtv-control-warning', 'class': 'alert-message warning', 'hidden': true, 'role': 'alert', 'style': 'padding:10px 12px;margin:12px 0' }),
             E('style', {}, [ '@keyframes sbtv-control-pulse { 0%,100% { opacity:0.7; } 50% { opacity:0.4; } }' ]),
 			E('div', { 'class': 'cbi-value' }, [
 				E('div', { 'class': 'cbi-value-field sbtv-service-actions', 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:12px' }, [
@@ -1955,7 +1955,7 @@ return view.extend({
 			var loadingStyle = E('style', {}, [ 'body:has(#sbtv-page-loading) .cbi-page-actions, body:has(#sbtv-page-loading) .cbi-page-actions-wrapper { display:none !important; }' ]);
 			loading.id = 'sbtv-page-loading';
 			var feedbackStyle = E('style', {}, ['@keyframes sbtv-action-spin{to{transform:rotate(360deg)}} .sbtv-action-spinner{display:inline-block;width:14px;height:14px;border:2px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-action-spin .8s linear infinite;vertical-align:middle;margin-right:8px} button[aria-busy=true]{cursor:wait} @media(prefers-reduced-motion:reduce){.sbtv-action-spinner{animation:none!important}}']);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=179'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), node ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=180'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), node ]);
 			window.requestAnimationFrame(function() {
 				Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
 					actionFeedback(document.getElementById('sbtv-dependency-feedback'), err.message || tr('Unable to check service status'), 'error');

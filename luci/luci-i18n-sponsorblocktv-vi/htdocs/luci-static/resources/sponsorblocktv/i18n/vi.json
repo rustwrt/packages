@@ -283,7 +283,7 @@
   "Skip segment": "Bỏ qua phân đoạn",
   "Video segments": "Phân đoạn video",
   "Segment categories": "Loại phân đoạn",
-  "SponsorBlockTV for YouTube TV and Cast.": "SponsorBlockTV cho YouTube TV và Cast.",
+  "SponsorBlock for YouTube TV and Cast.": "SponsorBlock cho YouTube TV và Cast.",
   "Report skipped segments to the SponsorBlock API.": "Báo cáo phân đoạn đã bỏ qua cho API SponsorBlock.",
   "Exclude channels from automatic segment skipping. If lookup fails, skip is paused for that video.": "Loại trừ kênh khỏi tự động bỏ qua phân đoạn. Nếu không xác định được kênh, tạm dừng bỏ qua video đó."
 }

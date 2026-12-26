@@ -1,0 +1,74 @@
+/* Actual SponsorBlockTV live view in Chromium, with mocked LuCI/RPC.
+ * THEME_FIXTURES_DIR: bootstrap/cascade.css, material/{cascade,custom}.css,
+ * vantage/vantage.css from upstream. Optional CHROMIUM_PATH. No router access.
+ */
+'use strict';
+const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const app=path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
+const css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
+const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8');
+for(const text of [css,source]) {
+ const radii=[...text.matchAll(/border-radius\s*:\s*([^;'"}]+)/g)].map(x=>x[1].trim());
+ assert(radii.length>0 && radii.every(r=>r==='50%'),'app must own only functional circles');
+}
+assert(!/--sbtv-(panel-)?radius\b|\bvantage\b/i.test(css));
+assert(source.includes("'class': 'alert-message warning'"));
+const vi=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
+assert(source.includes("tr('SponsorBlock for YouTube TV and Cast.')") && vi['SponsorBlock for YouTube TV and Cast.']==='SponsorBlock cho YouTube TV và Cast.');
+assert(!source.includes('SponsorBlockTV for YouTube TV and Cast.') && !Object.hasOwn(vi,'SponsorBlockTV for YouTube TV and Cast.'));
+const warningLine=source.split('\n').find(line=>line.includes("'id': 'sbtv-control-warning'"));
+assert(warningLine && !/background|border(?:-left)?\s*:/.test(warningLine), 'service warning must preserve native alert foreground/background');
+assert(source.includes("'class': 'ifacebox sbtv-discover-device'"));
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn createLivePlayer;';
+const dir=process.env.THEME_FIXTURES_DIR;assert(dir);
+const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+ const page=await browser.newPage({reducedMotion:'reduce'});
+ await page.route('**/*',r=>r.request().resourceType()==='image'?r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>'}):r.abort());
+ let count=0;
+ try {
+  for(const theme of ['bootstrap','material','vantage']) {
+   const themeCss=theme==='vantage'?read(theme,'vantage.css'):(theme==='material'?read(theme,'custom.css'):'')+read(theme,'cascade.css').replace(/@import url\("custom.css"\);/,'');
+   const shell=theme==='vantage'?'<main class="vt-main"><div id="view"></div></main>':theme==='material'?'<div class="main"><div class="main-left" style="display:none"></div><div class="main-right"><div id="maincontent"><div class="container"><main id="view"></main></div></div></div></div>':'<div id="maincontent" class="container"><main id="view"></main></div>';
+   for(const dark of [false,true]) for(const width of [320,360,412,768,1024]) {
+    await page.setViewportSize({width,height:1000});
+    await page.setContent(`<!doctype html><html lang="en" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}<div id="modal_overlay"></div></body></html>`);
+    const r=await page.evaluate(async factory=>{
+     const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
+     const tv={id:'fixture-tv',config_section:'tv0',name:'Bedroom TV with a very long name (fixture only)',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long video title for responsive rendering',author:'Long channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,policy_ready:true,controllers:[],controller_count:0,policy_overrides:{statistics:'1',controller_mode:'cooperative',skip_sponsorblock:'1'},segments:[{start:60,end:72}],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}};
+     const state={devices:[tv]};let commands=0;
+     const rpc={declare:({method})=>()=>method==='status'?Promise.resolve(state):(commands++,Promise.resolve({ok:true}))};
+     const uci={sections:()=>[{'.name':'tv0',screen_id:'fixture-screen',name:tv.name}]};
+     const ui={showModal:(title,children)=>{const o=document.querySelector('#modal_overlay');o.className='active';o.style.display='block';o.replaceChildren(E('div',{class:'modal'},[E('h4',{},[title]),children]));},hideModal:()=>{const o=document.querySelector('#modal_overlay');o.style.display='none';o.className='';o.replaceChildren();}};
+     const L={resource:s=>'/'+s};
+     const player=new Function('rpc','uci','ui','L','E',factory)(rpc,uci,ui,L,E)(()=>{});
+     const map=E('div',{class:'cbi-map','data-sbtv-page':'true'},[player.panel]);const root=E('div',{class:'sbtv-page'},[map]);document.querySelector('#view').append(root);await player.refresh();
+     const reference=(tag,cls,parent)=>{const n=E(tag,{class:cls,style:'position:absolute;visibility:hidden'},['Reference']);parent.append(n);return n;};
+     const refs={section:reference('section','cbi-section',map),card:reference('div','ifacebox',player.panel),button:reference('button','btn cbi-button',player.panel),label:reference('span','label',player.panel),ad:reference('div','alert-message warning',player.panel)};
+     const colorPair=n=>{const c=getComputedStyle(n);return [c.color,c.backgroundColor,c.backgroundImage];};
+     const radius=n=>getComputedStyle(n).borderRadius, q=s=>root.querySelector(s), card=q('.sbtv-live-card'), panel=player.panel, button=q('.sbtv-transport > button');
+     const elements={section:panel,card,button,label:q('.sbtv-media-quality'),add:q('.sbtv-section-header > button')};
+     const computed={}, equal={};for(const[k,n]of Object.entries(elements)){computed[k]=radius(n);equal[k]=computed[k]===radius(refs[k==='add'?'button':k]);}
+     Object.entries(refs).forEach(([k,n])=>{if(k!=='ad')n.remove();});
+     const layout={panel:panel.getBoundingClientRect().width,card:card.getBoundingClientRect().width,button:button.getBoundingClientRect().height,overflow:card.scrollWidth-card.clientWidth,bodyOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,dot:getComputedStyle(q('.sbtv-tv-status'),'::before').borderRadius};
+     state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1 && longLabel.getBoundingClientRect().width<=card.clientWidth;
+     state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
+     state.devices=[tv];await player.refresh();q('.sbtv-tv-header > button').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');document.querySelector('#modal_overlay .sbtv-modal-footer button')?.click();
+     // Test that changes to theme tokens affect app and native ref equally.
+     let tokenCheck=true;if(getComputedStyle(document.documentElement).getPropertyValue('--r-lg').trim() && getComputedStyle(document.documentElement).getPropertyValue('--r').trim()){
+      document.documentElement.style.setProperty('--r-lg','19px');document.documentElement.style.setProperty('--r','11px');
+      tokenCheck=radius(panel)==='19px'&&radius(card)==='19px'&&radius(button)==='11px';
+     }
+     return {computed,equal,layout,adVisible,preserved,modalPresent,modalClosed:!document.querySelector('#modal_overlay .sbtv-policy-modal'),commands,tokenCheck,longContained};
+    },factory);
+    assert(Object.values(r.equal).every(Boolean) && r.tokenCheck,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
+    assert(r.layout.button>=44 && r.layout.card<=r.layout.panel && r.layout.overflow<=1,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
+    assert.equal(r.layout.dot,'50%'); assert(r.longContained&&r.adVisible&&r.preserved&&r.modalPresent&&r.modalClosed&&r.commands===0,JSON.stringify(r));
+    console.log('PASS',theme,dark?'dark':'light',width,JSON.stringify(r.computed),'overflow',r.layout.overflow,'bodyOverflow',r.layout.bodyOverflow); count++;
+   }
+  }
+ } finally {await browser.close();}
+ console.log(`${count}/30 theme/viewport cases passed (real Chromium, mocked LuCI/RPC)`);
+})().catch(e=>{console.error(e);process.exit(1);});
