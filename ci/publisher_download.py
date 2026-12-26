@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 from common import load_json, safe_id, save_json, sha256_file
+from sdk_kmod_policy import validate_result_policy
 from final_catchup import list_packages
 from publisher_trigger import NAME, normalize, verify_metadata
 
@@ -77,6 +78,8 @@ def verify_entry(directory, entry, expected, reused):
         )
     ):
         raise ValueError("downloaded SDK result differs from planned entry")
+    if not validate_result_policy(entry, result):
+        raise ValueError("downloaded SDK result has invalid Kmod policy evidence")
     planned = {p["state_key"]: p for p in entry["packages"]}
     if len(planned) != len(entry["packages"]):
         raise ValueError("duplicate planned package target")

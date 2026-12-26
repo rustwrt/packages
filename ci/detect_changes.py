@@ -35,6 +35,24 @@ SCOPED_TRANSITIONS = {
 }
 
 
+# Reviewed, atomic policy-only transition from the exact pre-rollout builder.
+# No existing package state is relabelled: old bytes retain actual old fingerprints.
+# Newly selected outputs use the new full pipeline fingerprint. Missing or changed
+# member of this bundle restores normal global invalidation.
+POLICY_ONLY_TRANSITION = {
+    '.github/workflows/build-packages.yml': ('0b756ee24b5201f94d7c68fade9e5f798d22b9b6', 'b7a47e3964b942bd53634b5662e5b024c83f81b3'),
+    'ci/build_cache.py': ('c3acf7062434cd0e98dbc9e1c76a2f638e7e62dc', '5800cd5a8ce193abadb75bee768321e8425f75a7'),
+    'ci/build_sdk.py': ('28c738c7d484ee96eeb400c0ad0b7ba0e92238dc', 'd4f8b4558e0b17a01abe43c89a234bf5cae4b2b8'),
+    'ci/candidate_count.py': ('232ecd1cf1f582a863d430501776710d988bee42', 'a2c6d29614fe1d4686fcf161f2afb3dbc3ea1606'),
+    'ci/publisher_download.py': ('63b60e62cd9e3608098c57cdc599f4f6184701d3', 'c850d544bc5e22fa6903afa21f59f12a7eff731f'),
+    'ci/resolve_build_matrix.py': ('d32156ca2f5980b3087a8204d22ed51d45e42448', '9d159c16609842a0d7d8872a588633feb819841e'),
+    'ci/site_release.py': ('a230022ba43476660979304895c68f496c7540da', '389eb22b15e35e383a230afef181ed709a76860f'),
+    'ci/verify_packages.py': ('4ff8f0c2f3bb3245fe0edb9521d9b7079338f96d', '29d51059df4ca41e96c545a34a61a91b1aaea1a3'),
+    'ci/sdk_kmod_guard.py': (None, '38bcc7e370c7ad8e4092af6ae6109819cd45f86e'),
+    'ci/sdk_kmod_transaction.py': (None, '2f5ead7ddae34330699e7217d0b8abf930958541'),
+    'ci/sdk_kmod_policy.py': (None, 'b258211f6aeeb009c7e49286b6c3637d763a4cef'),
+}
+
 
 def affects_all_packages(path: str) -> bool:
     return path in GLOBAL_FILES or any(path.startswith(prefix) for prefix in GLOBAL_PREFIXES)
@@ -54,16 +72,22 @@ def git_files(root: Path, base: str, head: str) -> list[str]:
 
 
 def scoped_changes(root: Path, base: str, head: str, files: list[str]) -> dict[str, frozenset[str]]:
-    result = {}
-    for path, old, new in SCOPED_TRANSITIONS:
-        if path not in files:
-            continue
-        blobs = []
+    def blobs(path):
+        result = []
         for ref in (base, head):
             command = subprocess.run(["git", "rev-parse", "--verify", f"{ref}:{path}"],
                                      cwd=root, capture_output=True, text=True, check=False)
-            blobs.append(command.stdout.strip() if command.returncode == 0 else None)
-        if blobs == [old, new]:
+            result.append(command.stdout.strip() if command.returncode == 0 else None)
+        return tuple(result)
+    result = {}
+    if set(POLICY_ONLY_TRANSITION) <= set(files) and all(
+            blobs(path) == pair for path, pair in POLICY_ONLY_TRANSITION.items()):
+        result.update({path: frozenset() for path in POLICY_ONLY_TRANSITION})
+
+    for path, old, new in SCOPED_TRANSITIONS:
+        if path not in files:
+            continue
+        if blobs(path) == (old, new):
             result[path] = SCOPED_TRANSITIONS[path, old, new]
     return result
 

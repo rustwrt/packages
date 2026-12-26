@@ -203,6 +203,7 @@ jobs:
           key: rustwrt-cargo-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-nightly-2026-12-16-${{ hashFiles('utils/sponsorblocktv/rust/Cargo.lock', 'ci/targets.json', 'ci/build_sdk.py', 'ci/rust-targets/*.json') }}-${{ github.run_id }}
           restore-keys: |
             rustwrt-cargo-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-nightly-2026-12-16-${{ hashFiles('utils/sponsorblocktv/rust/Cargo.lock', 'ci/targets.json', 'ci/build_sdk.py', 'ci/rust-targets/*.json') }}-
+            rustwrt-cargo-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-nightly-2026-12-16-1524d2db833158e4966e75dbe6298430eab3e7fe5deafd204b644a1e4b02f727-
             rustwrt-cargo-v1-${{ runner.os }}-${{ matrix.legacy_cache_id }}-nightly-2026-12-16-${{ hashFiles('utils/sponsorblocktv/rust/Cargo.lock', 'ci/targets.json', 'ci/build_sdk.py', 'ci/rust-targets/*.json') }}-
       - name: Restore pristine extracted SDK cache
         id: pristine-sdk

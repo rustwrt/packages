@@ -303,6 +303,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
             "original_filename": record["original_filename"],
             "abi_key": record["abi_key"],
             "abi_assembly": record.get("abi_assembly", "split"),
+            **({"build_optimization": record["build_optimization"]} if "build_optimization" in record else {}),
         }
         if supported(item):
             applied += 1

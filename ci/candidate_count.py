@@ -19,6 +19,7 @@ import threading
 import time
 import zipfile
 from pathlib import PurePosixPath
+from sdk_kmod_policy import validate_result_policy
 
 MAX_ZIP_BYTES = 16 * 1024 * 1024
 MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
@@ -169,6 +170,8 @@ def candidate_records(plan: dict, packages: dict[str, bytes], deadline: float | 
                 for key in ("sdk_sha256", "sdk_id", "format", "track", "architecture", "firmware", "sdk_mode"):
                     if meta.get(key) != entry.get(key):
                         raise ValueError("SDK result metadata mismatch")
+                if not validate_result_policy(entry, result):
+                    raise ValueError("invalid Kmod policy evidence")
                 planned_keys = {p["state_key"]: p for p in entry["packages"]}
                 observed = set()
                 for kind in ("built", "unsupported"):

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from common import canonical_json, load_json, save_json, sha256_file
+from sdk_kmod_policy import GUARDED, validate_result_policy
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 SCHEMA = 1
@@ -35,6 +36,7 @@ def identity(entry: dict[str, Any]) -> dict[str, Any]:
         "abi_family": entry.get("abi_family"),
         "sdk_mode": entry.get("sdk_mode", "standard"),
         "format": entry["format"],
+        **({"kmod_policy": entry["kmod_policy"]} if "kmod_policy" in entry else {}),
         "packages": sorted(
             ({
                 "name": package["name"],
@@ -56,7 +58,8 @@ def entry_cache_key(entry: dict[str, Any]) -> str:
 
 def _records_valid(entry: dict[str, Any], result: dict[str, Any], assets: Path) -> bool:
     try:
-        if result.get("schema") != 1 or not isinstance(result.get("built"), list):
+        if (result.get("schema") != 1 or not isinstance(result.get("built"), list)
+                or not validate_result_policy(entry, result)):
             return False
         planned = {str(p["state_key"]): p for p in entry["packages"]}
         observed: set[str] = set()
@@ -113,7 +116,8 @@ def restore_completed_build(entry: dict[str, Any], output: Path) -> dict[str, An
     if manifest != identity(entry):
         return None
     result = load_json(cached / "result.json")
-    if not isinstance(result, dict) or not _records_valid(entry, result, cached / "packages"):
+    if (not isinstance(result, dict) or not _records_valid(entry, result, cached / "packages")
+            or entry.get("kmod_policy") == GUARDED and result["kmod_optimization"]["status"] == "fallback"):
         print(f"::warning::discarding damaged compiled cache {key[:16]}", flush=True)
         shutil.rmtree(cached, ignore_errors=True)
         return None
@@ -133,6 +137,9 @@ def store_completed_build(entry: dict[str, Any], result: dict[str, Any], output:
         return
     if not _records_valid(entry, result, output / "packages"):
         raise RuntimeError(f"refusing incomplete package cache for {entry['id']}")
+    if entry.get("kmod_policy") == GUARDED and result["kmod_optimization"]["status"] == "fallback":
+        print("Not caching guarded baseline fallback; retry proof on a later build", flush=True)
+        return
     key = entry_cache_key(entry)
     snapshot = root / key
     if snapshot.exists():

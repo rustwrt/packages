@@ -111,6 +111,7 @@ def verify(plan: dict[str, Any], assembly: dict[str, Any], assets: Path) -> dict
                 "original_filename": record["original_filename"],
                 "abi_key": record["abi_key"],
                 "abi_assembly": record.get("abi_assembly", "split"),
+                **({"build_optimization": record["build_optimization"]} if "build_optimization" in record else {}),
                 "control": record.get("control", {}),
             }
         elif key in unsupported_by_state:

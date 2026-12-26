@@ -17,6 +17,9 @@ from common import load_json, safe_id, save_json, sha256_file
 from package_formats import abi_dependencies, inspect_apk, inspect_ipk
 from sdk_cache import cached_sdk_download, update_feeds
 from prepared_sdk_cache import restore_extracted_sdk, store_extracted_sdk
+from sdk_kmod_guard import UnsafeCandidate, config_dict, digest, kernel_identity
+from sdk_kmod_transaction import (ExperimentRejected, KmodTransaction, EXTRA_OPENSSL_ROOT, baseline_signature, kernel_directory, kernel_recipe_proof)
+from sdk_kmod_policy import BASELINE, GUARDED, qualified, validate_result_policy
 
 
 def live(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -241,8 +244,8 @@ def external_rust_spec(architecture: str) -> tuple[str, str] | None:
     return None
 
 
-def prebuilt_cache_dir(entry, root: Path, architecture: str, target_arg: str) -> Path:
-    """Cache key for external-Rust binaries shared by APK/IPK entries."""
+def prebuilt_cache_identity(entry, root: Path, sdk: Path, architecture: str, target_arg: str, target_name: str) -> tuple[Path, str]:
+    """Bind native prebuilt bytes to exact Rust, SDK and resolved build configuration."""
     digest = hashlib.sha256()
     digest.update(architecture.encode())
     digest.update(EXTERNAL_RUST_TOOLCHAIN.encode())
@@ -254,20 +257,66 @@ def prebuilt_cache_dir(entry, root: Path, architecture: str, target_arg: str) ->
             digest.update(path.read_bytes())
     if target_arg.endswith(".json"):
         digest.update((root / target_arg).read_bytes())
+    # Packaging format alone changes no Rust code. All other actual config
+    # values, including Kmods, and evaluated metadata enter the key. This
+    # safely permits exact paired APK/IPK reuse but never across a conflicting
+    # option or different closure. Version 2 requires byte integrity metadata.
+    symbols = config_dict((sdk / ".config").read_text())
+    symbols.pop("CONFIG_USE_APK", None)
+    digest.update(b"prebuilt-v2\0")
+    # Bind built-in target mappings as well as JSON targets, and the exact
+    # builder recipe (cargo args, linker/env flags, feature policy). A future
+    # shared-builder edit must not silently reuse an older binary.
+    for value in (target_arg, target_name):
+        digest.update(value.encode() + b"\0")
+    digest.update((root / "ci/build_sdk.py").read_bytes())
+    digest.update(str(sorted(symbols.items())).encode())
+    for name in ("tmp/.packageinfo", "tmp/.packagedeps"):
+        digest.update((sdk / name).read_bytes())
+    key = digest.hexdigest()
     cache_root = Path(os.environ.get("RUSTWRT_PREBUILT_CACHE_DIR", root / ".cache" / "rustwrt-prebuilt"))
-    return cache_root / f"{architecture}-{digest.hexdigest()[:16]}"
+    return cache_root / f"{architecture}-v2-{key}", key
 
 
-def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Path | None:
+def prebuilt_cache_identity_or_none(entry, root: Path, sdk: Path, architecture: str, target_arg: str, target_name: str):
+    try:
+        return prebuilt_cache_identity(entry, root, sdk, architecture, target_arg, target_name)
+    except (OSError, ValueError, UnicodeError) as exc:
+        # An unfamiliar baseline SDK config cannot authorize cache reuse, but
+        # must not prevent the ordinary native Rust build.
+        print(f"::notice::External Rust prebuilt cache unavailable: {type(exc).__name__}", flush=True)
+        return None
+
+
+def verified_prebuilt(cache_dir: Path, key: str, binaries: tuple[str, ...]) -> bool:
+    try:
+        if cache_dir.is_symlink() or (cache_dir / "manifest.json").is_symlink():
+            return False
+        manifest = load_json(cache_dir / "manifest.json")
+        if not isinstance(manifest, dict) or manifest.get("key") != key or set(manifest.get("files", {})) != set(binaries):
+            return False
+        return all((cache_dir / name).is_file() and not (cache_dir / name).is_symlink()
+                   and (cache_dir / name).stat().st_size == manifest["files"][name]["size"]
+                   and sha256_file(cache_dir / name) == manifest["files"][name]["sha256"]
+                   for name in binaries)
+    except (OSError, TypeError, ValueError, KeyError):
+        return False
+
+
+def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path, *,
+                           isolated: bool = False, verify=None) -> Path | None:
     """Cross-build sponsorblocktv binaries for external-Rust architectures."""
     architecture = str(entry.get("architecture", ""))
     spec = external_rust_spec(architecture)
     if spec is None:
         return None
     target_arg, target_name = spec
-    cache_dir = prebuilt_cache_dir(entry, root, architecture, target_arg)
+    cache = prebuilt_cache_identity_or_none(entry, root, sdk, architecture, target_arg, target_name)
+    cache_dir, cache_key = cache if cache else (temporary / "uncacheable-prebuilt", "")
+    if isolated:
+        cache_dir = temporary / "experimental-prebuilt-cache"
     binaries = ("sponsorblocktv-cast-bridge", "sponsorblocktv-engine")
-    if all((cache_dir / binary).is_file() for binary in binaries):
+    if cache and verified_prebuilt(cache_dir, cache_key, binaries):
         print(f"Reusing cached external-Rust prebuilt {cache_dir}", flush=True)
         prebuilt = temporary / "prebuilt"
         prebuilt.mkdir(parents=True, exist_ok=True)
@@ -278,6 +327,8 @@ def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Pat
         target_arg = str(root / target_arg)
     # OpenSSL headers/libs must exist in the SDK staging dir before cargo.
     live(["make", "package/feeds/base/openssl/compile", "-j4", "V=sc"], sdk)
+    if verify is not None:
+        verify("external OpenSSL prebuild")
     staging_candidates = sorted(sdk.glob("staging_dir/target-*/usr/include/openssl/ssl.h"))
     if not staging_candidates:
         raise RuntimeError("libopenssl headers not found in SDK staging dir")
@@ -327,9 +378,14 @@ def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path) -> Pat
         shutil.copy2(source, prebuilt / binary)
     # Populate the shared prebuilt cache so the paired APK/IPK entry and
     # later runs reuse these binaries instead of rebuilding with cargo.
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    for binary in binaries:
-        shutil.copy2(prebuilt / binary, cache_dir / binary)
+    if cache:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        for binary in binaries:
+            shutil.copy2(prebuilt / binary, cache_dir / binary)
+        save_json(cache_dir / "manifest.json", {"key": cache_key, "files": {
+            binary: {"size": (cache_dir / binary).stat().st_size,
+                     "sha256": sha256_file(cache_dir / binary)} for binary in binaries
+        }})
     return prebuilt
 
 
@@ -420,7 +476,11 @@ def package_stamp(path: Path) -> tuple[int, int, int, int]:
     return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, object]:
+def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
+                   experiment: bool = False, isolated: bool = False,
+                   fallback_signature: dict[str, str] | None = None,
+                   baseline_diagnostic: bool = False,
+                   fallback_kernel_sha: str | None = None) -> dict[str, object]:
     output.mkdir(parents=True, exist_ok=True)
     packages_output = output / "packages"
     packages_output.mkdir(exist_ok=True)
@@ -472,89 +532,204 @@ def build(entry: dict[str, object], root: Path, output: Path) -> dict[str, objec
             set_config(config, "CONFIG_CCACHE", "y")
             set_config(config, "CONFIG_CCACHE_DIR", f'"{ccache_dir}"')
         live(["make", "defconfig"], sdk)
-        config_text = config.read_text(encoding="utf-8", errors="replace")
-        actual_format = "apk" if re.search(r"^CONFIG_USE_APK=y$", config_text, re.M) else "ipk"
-        if actual_format != entry["format"]:
-            raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
-        supported = []
-        unsupported = []
-        # Cross-build external-Rust binaries once per entry. The prebuilt
-        # dir is passed to the aggregate package command below, not only to
-        # sponsorblocktv itself: a dependent package (luci-app) can pull
-        # sponsorblocktv into the shared make invocation, which must not
-        # compile it without SPONSORBLOCKTV_PREBUILT_DIR.
-        prebuilt = None
-        if needs_sponsorblocktv and external_rust:
-            prebuilt = external_rust_prebuilt(entry, root, sdk, temporary)
-            if prebuilt is None:
-                raise RuntimeError(
-                    f"external Rust prebuilt unavailable for {entry.get('architecture')}"
+        transaction = None
+        production_info = None
+        policy = entry.get("kmod_policy")
+        if policy is not None and (experiment or baseline_diagnostic):
+            raise ValueError("cannot use experimental flags with a production policy")
+        if policy not in (None, BASELINE, GUARDED):
+            raise ValueError("unknown planned Kmod policy")
+        if policy == BASELINE:
+            production_info = {"policy": BASELINE, "status": "baseline"}
+        if policy == GUARDED:
+            if not qualified(entry):
+                raise ValueError("unqualified planned Kmod policy")
+            extra_roots = [EXTRA_OPENSSL_ROOT] if needs_sponsorblocktv and external_rust else []
+            try:
+                reaches_kernel, dag_sha = kernel_recipe_proof(sdk, selected, extra_roots)
+                if not reaches_kernel:
+                    production_info = {"policy": GUARDED, "status": "no-kernel", "dag_sha256": dag_sha}
+                else:
+                    transaction = KmodTransaction(sdk, temporary / "kmod-baseline", selected, extra_roots,
+                                                  rollback=True)
+                    proof = transaction.prepare(
+                        lambda command, cwd: live(["timeout", "--kill-after=5s", "90s", *command], cwd)
+                    )
+                    production_info = {"policy": GUARDED, "status": "optimized", "proof": proof,
+                                       "baseline_signature": transaction.baseline_signature}
+                    print(f"Native Kmod closure: {proof['baseline_kmods']} -> {proof['candidate_kmods']}", flush=True)
+            except (UnsafeCandidate, OSError, RuntimeError, subprocess.SubprocessError, UnicodeError) as exc:
+                # No compile has run. Restore the entire original generated
+                # metadata and source/config, and verify frozen kernel bytes.
+                # If rollback cannot be proven, do not build in this workspace.
+                rollback_status = "restored" if transaction is not None and transaction.mutated else "not-mutated"
+                if transaction is not None:
+                    transaction.restore_before_compile()
+                transaction = None
+                production_info = {"policy": GUARDED, "status": "fallback", "rollback_status": rollback_status,
+                                   "reason": f"{type(exc).__name__}: {exc}"[:500]}
+                print(f"::notice::Kmod guard uses normal baseline: {production_info['reason']}", flush=True)
+        original_signature = None
+        baseline_evidence = None
+        if baseline_diagnostic:
+            baseline_evidence = {"status": "baseline", "baseline_signature": baseline_signature(sdk),
+                                 "kernel_identity_sha256": digest(kernel_identity(kernel_directory(sdk)))}
+        if fallback_kernel_sha is not None and digest(kernel_identity(kernel_directory(sdk))) != fallback_kernel_sha:
+            raise RuntimeError("fresh fallback SDK kernel ABI differs from pre-experiment kernel")
+        if fallback_signature is not None and baseline_signature(sdk) != fallback_signature:
+            raise RuntimeError("fresh fallback SDK baseline does not match pre-experiment configuration")
+        try:
+            if experiment:
+                original_signature = baseline_signature(sdk)
+                transaction = KmodTransaction(
+                    sdk, temporary / "kmod-baseline", selected,
+                    [EXTRA_OPENSSL_ROOT] if needs_sponsorblocktv and external_rust else [],
                 )
-        for package in entry["packages"]:
-            name = str(package["name"])
-            if f"{package_symbol(name)}=m" not in config_text and f"{package_symbol(name)}=y" not in config_text:
-                unsupported.append({
+                proof = transaction.prepare(live)
+                print(f"Experimental native Kmod closure: {proof['baseline_kmods']} -> {proof['candidate_kmods']}", flush=True)
+            config_text = config.read_text(encoding="utf-8", errors="replace")
+            actual_format = "apk" if re.search(r"^CONFIG_USE_APK=y$", config_text, re.M) else "ipk"
+            if actual_format != entry["format"]:
+                raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
+            supported = []
+            unsupported = []
+            # Cross-build external-Rust binaries once per entry. The prebuilt
+            # dir is passed to the aggregate package command below, not only to
+            # sponsorblocktv itself: a dependent package (luci-app) can pull
+            # sponsorblocktv into the shared make invocation, which must not
+            # compile it without SPONSORBLOCKTV_PREBUILT_DIR.
+            prebuilt = None
+            if needs_sponsorblocktv and external_rust:
+                prebuilt = (external_rust_prebuilt(entry, root, sdk, temporary, isolated=isolated,
+                                                      verify=transaction.verify if transaction else None)
+                            if isolated or transaction else external_rust_prebuilt(entry, root, sdk, temporary))
+                if prebuilt is None:
+                    raise RuntimeError(
+                        f"external Rust prebuilt unavailable for {entry.get('architecture')}"
+                    )
+            for package in entry["packages"]:
+                name = str(package["name"])
+                if f"{package_symbol(name)}=m" not in config_text and f"{package_symbol(name)}=y" not in config_text:
+                    unsupported.append({
+                        **package,
+                        "reason": "package-selection-rejected-by-sdk",
+                        "evidence": f"{package_symbol(name)} was removed by make defconfig",
+                    })
+                    continue
+                supported.append(package)
+
+            # Outputs must be written by this build, not inherited from an SDK
+            # archive or the external-Rust prerequisite build.
+            extension = str(entry["format"])
+            before = {path: package_stamp(path) for path in sdk.glob(f"bin/**/*.{extension}")}
+            supported_names = [str(package["name"]) for package in supported]
+            versions = selected_versions(sdk, supported_names)
+            compile_selected_packages(sdk, supported_names, entry, prebuilt)
+            if transaction:
+                transaction.verify("aggregate package build")
+            if fallback_kernel_sha is not None and digest(kernel_identity(kernel_directory(sdk))) != fallback_kernel_sha:
+                raise RuntimeError("fallback kernel ABI drifted during build")
+            if baseline_evidence:
+                if (baseline_signature(sdk) != baseline_evidence["baseline_signature"] or
+                    digest(kernel_identity(kernel_directory(sdk))) != baseline_evidence["kernel_identity_sha256"]):
+                    raise RuntimeError("independent baseline config/ABI drifted during build")
+
+            built = []
+            tool = apk_tool(sdk)
+            for package in supported:
+                name = str(package["name"])
+                published_architecture = str(package["published_architecture"])
+                source, inspection = collect_package(
+                    sdk, name, extension, published_architecture, versions[name], before, tool,
+                )
+                prefix_parts = [
+                    safe_id(str(entry["track"])),
+                    safe_id(str(entry["firmware"])),
+                    safe_id(published_architecture),
+                ]
+                if entry["format"] == "ipk":
+                    # OPKG records an arbitrary Filename, so retain SDK/fingerprint
+                    # identity for ABI-split packages with otherwise equal names.
+                    prefix_parts.extend((
+                        safe_id(str(entry["sdk_id"])),
+                        str(package["fingerprint"])[:12],
+                    ))
+                prefix = "--".join(prefix_parts)
+                asset_name = prefix + "--" + source.name
+                destination = packages_output / asset_name
+                if destination.exists():
+                    raise RuntimeError(f"duplicate SDK output asset: {asset_name}")
+                fields = inspection["fields"]
+                shutil.copy2(source, destination)
+                dependencies = abi_dependencies(fields) if entry["format"] == "ipk" else []
+                built.append({
                     **package,
-                    "reason": "package-selection-rejected-by-sdk",
-                    "evidence": f"{package_symbol(name)} was removed by make defconfig",
+                    "asset": asset_name,
+                    "original_filename": source.name,
+                    "size": destination.stat().st_size,
+                    "sha256": sha256_file(destination),
+                    "control": fields,
+                    "payload_files": inspection.get("files", []),
+                    "abi_dependencies": dependencies,
+                    "abi_key": safe_id("-".join(dependencies) or str(entry["sdk_id"])),
                 })
-                continue
-            supported.append(package)
 
-        # Outputs must be written by this build, not inherited from an SDK
-        # archive or the external-Rust prerequisite build.
-        extension = str(entry["format"])
-        before = {path: package_stamp(path) for path in sdk.glob(f"bin/**/*.{extension}")}
-        supported_names = [str(package["name"]) for package in supported]
-        versions = selected_versions(sdk, supported_names)
-        compile_selected_packages(sdk, supported_names, entry, prebuilt)
+            if production_info is not None:
+                for record in built + unsupported:
+                    record["build_optimization"] = production_info
+            result = {
+                "schema": 1,
+                "entry": {key: value for key, value in entry.items() if key != "packages"},
+                "built": built,
+                "unsupported": unsupported,
+                **({"kmod_optimization": {"status": "optimized", "proof": transaction.proof,
+                                         "baseline_signature": original_signature}}
+                   if experiment and transaction else {"kmod_optimization": baseline_evidence} if baseline_evidence else {}),
+                **({"kmod_optimization": production_info} if production_info else {}),
+            }
+            if policy is not None and not validate_result_policy(entry, result):
+                raise RuntimeError("invalid planned Kmod policy evidence")
+            return result
+        except (UnsafeCandidate, OSError, RuntimeError, subprocess.SubprocessError, UnicodeError) as exc:
+            if experiment:
+                raise ExperimentRejected(f"{type(exc).__name__}: {exc}", original_signature,
+                                         digest(transaction.kernel_before) if transaction else None) from exc
+            raise
 
-        built = []
-        tool = apk_tool(sdk)
-        for package in supported:
-            name = str(package["name"])
-            published_architecture = str(package["published_architecture"])
-            source, inspection = collect_package(
-                sdk, name, extension, published_architecture, versions[name], before, tool,
-            )
-            prefix_parts = [
-                safe_id(str(entry["track"])),
-                safe_id(str(entry["firmware"])),
-                safe_id(published_architecture),
-            ]
-            if entry["format"] == "ipk":
-                # OPKG records an arbitrary Filename, so retain SDK/fingerprint
-                # identity for ABI-split packages with otherwise equal names.
-                prefix_parts.extend((
-                    safe_id(str(entry["sdk_id"])),
-                    str(package["fingerprint"])[:12],
-                ))
-            prefix = "--".join(prefix_parts)
-            asset_name = prefix + "--" + source.name
-            destination = packages_output / asset_name
-            if destination.exists():
-                raise RuntimeError(f"duplicate SDK output asset: {asset_name}")
-            fields = inspection["fields"]
-            shutil.copy2(source, destination)
-            dependencies = abi_dependencies(fields) if entry["format"] == "ipk" else []
-            built.append({
-                **package,
-                "asset": asset_name,
-                "original_filename": source.name,
-                "size": destination.stat().st_size,
-                "sha256": sha256_file(destination),
-                "control": fields,
-                "payload_files": inspection.get("files", []),
-                "abi_dependencies": dependencies,
-                "abi_key": safe_id("-".join(dependencies) or str(entry["sdk_id"])),
-            })
 
-        return {
-            "schema": 1,
-            "entry": {key: value for key, value in entry.items() if key != "packages"},
-            "built": built,
-            "unsupported": unsupported,
-        }
+def build(entry: dict[str, object], root: Path, output: Path, *,
+          experiment_kmod_closure: bool = False, experiment_kmod_baseline: bool = False) -> dict[str, object]:
+    """Normal production build unless explicitly invoked by isolated canary.
+
+    The experiment never uses completed-entry cache and stages every output
+    in a separate directory. Any rejected candidate discards its entire SDK
+    and artifacts, rebuilding from pristine with original config.
+    """
+    if experiment_kmod_closure and experiment_kmod_baseline:
+        raise ValueError("choose one experimental build mode")
+    if experiment_kmod_baseline:
+        return _build_attempt(entry, root, output, isolated=True, baseline_diagnostic=True)
+    if not experiment_kmod_closure:
+        return _build_attempt(entry, root, output)
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise RuntimeError("experimental build needs an empty output directory")
+    with tempfile.TemporaryDirectory(prefix="rustwrt-kmod-experiment-", dir=output.parent) as temp_name:
+        temporary = Path(temp_name)
+        selected_output = temporary / "candidate"
+        try:
+            result = _build_attempt(entry, root, selected_output, experiment=True, isolated=True)
+        except ExperimentRejected as rejected:
+            print(f"::warning::Kmod experiment rejected; using clean baseline: {rejected}", flush=True)
+            selected_output = temporary / "fallback"
+            result = _build_attempt(entry, root, selected_output, isolated=True,
+                                    fallback_signature=rejected.baseline, fallback_kernel_sha=rejected.kernel_sha256)
+            result["kmod_optimization"] = {"status": "fallback", "reason": str(rejected),
+                                           "baseline_signature": rejected.baseline,
+                                           "kernel_identity_sha256": rejected.kernel_sha256}
+        # Do not expose any partially built or rejected candidate outputs.
+        (selected_output / "packages").rename(output / "packages")
+        return result
 
 
 def main() -> None:
@@ -562,8 +737,15 @@ def main() -> None:
     parser.add_argument("--entry", type=Path, required=True)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--experiment-kmod-closure", action="store_true",
+                        help="isolated diagnostic build only; never used by normal CI")
+    mode.add_argument("--experiment-kmod-baseline", action="store_true",
+                      help="independent baseline and proof evidence for isolated diagnostic")
     args = parser.parse_args()
-    result = build(load_json(args.entry), args.root.resolve(), args.output.resolve())
+    result = build(load_json(args.entry), args.root.resolve(), args.output.resolve(),
+                   experiment_kmod_closure=args.experiment_kmod_closure,
+                   experiment_kmod_baseline=args.experiment_kmod_baseline)
     save_json(args.output / "result.json", result)
     print(f"Built {len(result['built'])} packages; unsupported {len(result['unsupported'])}")
 

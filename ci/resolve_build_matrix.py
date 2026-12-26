@@ -17,6 +17,7 @@ from build_budget import (
     PRISTINE_RETRY_RESERVE_MINUTES, paired_estimate, split_entries,
 )
 from common import canonical_json, load_json, safe_id, save_json, sha256_bytes, tree_hash
+from sdk_kmod_policy import annotate_policy
 
 FINGERPRINT_SCHEMA = 4
 
@@ -26,6 +27,9 @@ FINGERPRINT_SCHEMA = 4
 # production and therefore MUST invalidate any previously verified build.
 BUILD_PIPELINE_INPUTS = (
     "ci/build_sdk.py",
+    "ci/sdk_kmod_guard.py",
+    "ci/sdk_kmod_transaction.py",
+    "ci/sdk_kmod_policy.py",
     "ci/build_shard.py",
     "ci/build_cache.py",
     "ci/sdk_cache.py",
@@ -441,6 +445,7 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
     build_entries, estimates = split_entries(build_entries, by_name)
     matrix = shard_entries(build_entries, estimates=estimates)
     assign_display_names(matrix)
+    annotate_policy(matrix, JOB_BUDGET_MINUTES)
     annotate_pristine_peers(matrix)
     if len(matrix) > 256:
         raise RuntimeError(
