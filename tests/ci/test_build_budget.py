@@ -90,7 +90,13 @@ class CiBudgetTests(unittest.TestCase):
     def test_exact_cold_x86_r4_pair_calibration(self):
         r = {**recipe("sponsorblocktv", "native"), "release": "4"}
         by_name = {r["name"]: r}
-        profiles = build_budget.timing_catalog()
+        # Catalog is incremental; isolate the two exact reviewed seed
+        # profiles instead of requiring that no later SDK can be qualified.
+        profiles = [p for p in build_budget.timing_catalog()
+                    if p["sdk"]["architecture"]=="x86_64"
+                    and p.get("reviewed_pipeline_compatibility")
+                    and set(p["roots"])=={"sponsorblocktv"}
+                    and p["roots"]["sponsorblocktv"]["release"]=="4"]
         self.assertEqual(len(profiles), 2)
         entries = []
         for profile in profiles:
@@ -126,6 +132,51 @@ class CiBudgetTests(unittest.TestCase):
             self.assertIsNone(build_budget.calibrated_timing(changed,by_name,profiles,now=now))
         mixed = {**original,"packages":original["packages"]+entry([recipe("warp")])["packages"]}
         self.assertIsNone(build_budget.calibrated_timing(mixed,{**by_name,"warp":recipe("warp")},profiles,now=now))
+
+    def test_verified_production_run_51961372162_exact_cold_profiles(self):
+        # Verified native baseline observations, not extrapolation to other
+        # package versions, targets, or warm compiler builds.
+        expected={
+            160655381704:("arm_xscale","apk",113),
+            160655381707:("arm_cortex-a7_vfpv4","apk",130),
+            160655381723:("powerpc_464fp","apk",125),
+            160655381725:("arm_cortex-a5_vfpv4","ipk",133),
+            160655381730:("powerpc_464fp","ipk",146),
+            160655381750:("loongarch64_generic","apk",129),
+            160655381678:("arm_cortex-a5_vfpv4","apk",152),
+            160655381763:("arm_cortex-a9_neon","ipk",115),
+            160655381773:("arm_xscale","ipk",146),
+            160655381780:("mipsel_24kc","apk",118),
+            160655381796:("mipsel_24kc","ipk",116),
+            160655381802:("arm_fa526","ipk",115),
+        }
+        r={**recipe("sponsorblocktv","native"),"release":"4"}
+        by_name={r["name"]:r}
+        now=dt.datetime(2026,12,27,0,tzinfo=dt.timezone.utc)
+        seen=set();entries=[];estimates={}
+        for profile in build_budget.timing_catalog():
+            for observation in profile["observations"]:
+                jid=observation["job_id"]
+                if observation["run_id"]!=51961372162 or jid not in expected:continue
+                self.assertNotIn(jid,seen);seen.add(jid)
+                arch,fmt,cost=expected[jid]
+                self.assertEqual((profile["sdk"]["architecture"],profile["sdk"]["format"]),(arch,fmt))
+                self.assertEqual(observation["source_commit"],"02fe05735755516f2e8a27987b491d7e0a8bb294")
+                self.assertEqual(observation["plan_zip_sha256"],"22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178")
+                e=entry([r],fmt+"-"+arch);e.update(profile["sdk"])
+                selected=profile["roots"][r["name"]]
+                self.assertEqual(observation["observed_source_fingerprints"],{r["name"]:selected["fingerprint"]})
+                e["packages"][0].update(fingerprint=selected["fingerprint"],published_architecture=arch)
+                qualified={**profile,"observations":[observation]}
+                self.assertEqual(build_budget.calibrated_timing(e,by_name,[qualified],now=now),cost)
+                self.assertIsNone(build_budget.calibrated_timing({**e,"sdk_sha256":"0"*64},by_name,[qualified],now=now))
+                self.assertIsNone(build_budget.calibrated_timing(e,{"sponsorblocktv":{**r,"release":"5"}},[qualified],now=now))
+                entries.append(e);estimates[e["id"]]=cost
+        self.assertEqual(seen,set(expected))
+        paired={j["entries"][0]["architecture"]:j["estimated_minutes"]
+                for j in resolve_build_matrix.shard_entries(entries,estimates=estimates)
+                if len(j["entries"])==2}
+        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256})
 
     def test_general_history_policy_max_fresh_and_fail_closed(self):
         r = {**recipe("example", "native"),"release":"1"}
