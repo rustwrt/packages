@@ -16,7 +16,7 @@ def recipe(name, kind="universal", deps=()):
 
 
 def entry(packages, ident="ipk-test"):
-    return {"id": ident, "track": "ipk-25", "format": "ipk", "sdk_id": "x86-64",
+    return {"id": ident, "track": "ipk-25", "format": "ipk", "sdk_mode": "kwrt-opkg", "sdk_id": "x86-64",
             "architecture": "x86_64", "sdk_url": "https://example.test/sdk",
             "sdk_sha256": "1"*64, "packages": [
                 {"name": p["name"], "state_key": "state:"+p["name"],
@@ -53,6 +53,52 @@ class CiBudgetTests(unittest.TestCase):
             [["luci-app-sponsorblocktv","luci-i18n-sponsorblocktv-vi","sponsorblocktv"],
              ["luci-app-warp","luci-i18n-warp-vi","warp"]])
 
+    def test_measured_octeon_groups_all_without_over_sharding(self):
+        recipes = [{**recipe("sponsorblocktv", "native"), "release":"3"},
+            recipe("luci-app-sponsorblocktv", deps=["sponsorblocktv"]),
+            recipe("luci-i18n-sponsorblocktv-vi", deps=["luci-app-sponsorblocktv"]),
+            recipe("warp"), recipe("luci-app-warp", deps=["warp"]),
+            recipe("luci-i18n-warp-vi", deps=["luci-app-warp"])]
+        by_name = {p["name"]: p for p in recipes}
+        entries = []
+        for fmt,mode in (("apk","standard"),("ipk","kwrt-opkg")):
+            e=entry(recipes[1:], fmt+"-octeon")
+            e.update(format=fmt,sdk_mode=mode,track=fmt+"-25",firmware="25.12.6",
+                series="25.12",architecture="mips64_octeonplus",sdk_id="octeon-generic-mips64_octeonplus",
+                sdk_sha256="80672030b3ff8ac7f089f9b7309f663ab9387f2cda63896ade5353c36e8d2fa2")
+            entries.append(e)
+        parts,costs=build_budget.split_entries(entries,by_name)
+        self.assertEqual(parts,entries)
+        self.assertEqual(sorted(costs.values()),[150,150])
+        jobs=resolve_build_matrix.shard_entries(parts,estimates=costs)
+        self.assertEqual(len(jobs),1)
+        self.assertEqual(jobs[0]["estimated_minutes"],285)
+        self.assertEqual(jobs[0]["entry_count"],2)
+        self.assertEqual(resolve_build_matrix.build_display_name(jobs[0]["entries"]),
+                         "Build APK 25.12 (all) + IPK 25.12 (all)")
+        self.assertEqual({e["format"]:e["packages"] for e in jobs[0]["entries"]},
+                         {e["format"]:e["packages"] for e in entries})
+        # An unqualified SDK or upgraded native recipe must not inherit the
+        # measured fast profile (same clean workspace and output policy).
+        cold_entries=[{**e,"sdk_sha256":"2"*64} for e in entries]
+        self.assertEqual(len(build_budget.split_entries(cold_entries,by_name)[0]),4)
+        by_name["sponsorblocktv"]["release"]="4"
+        self.assertEqual(len(build_budget.split_entries(entries,by_name)[0]),4)
+
+    def test_pair_only_matching_compatible_formats(self):
+        a=entry([recipe("warp")],"apk-test")
+        b=entry([recipe("warp")],"ipk-test")
+        a.update(format="apk",sdk_mode="standard",firmware="25.12.6")
+        b.update(format="ipk",sdk_mode="kwrt-opkg",firmware="25.12.6")
+        cost={a["id"]:100,b["id"]:100}
+        self.assertEqual(len(resolve_build_matrix.shard_entries([a,b],estimates=cost)),1)
+        for invalid in ({"firmware":"25.12.7"},{"sdk_url":"https://example.test/other"},
+                        {"sdk_mode":"standard"},{"sdk_mode":None},{"sdk_id":"different"},{"abi_family":"different"}):
+            changed={**b,**invalid}
+            self.assertEqual(len(resolve_build_matrix.shard_entries([a,changed],estimates=cost)),2)
+        heavy={a["id"]:260,b["id"]:260}
+        self.assertEqual(len(resolve_build_matrix.shard_entries([a,b],estimates=heavy)),2)
+
     def test_unselected_prerequisite_and_transitive_overlap_stay_atomic(self):
         base = recipe("base", "native")
         a, b = recipe("a", deps=["base"]), recipe("b", deps=["base"])
@@ -77,12 +123,12 @@ class CiBudgetTests(unittest.TestCase):
         for i in range(129):
             for fmt in ("apk","ipk"):
                 e=entry([recipe("warp")],f"{fmt}-{i}")
-                e["format"]=fmt;e["sdk_sha256"]=f"{i+1:064x}";e["sdk_url"]=f"https://example.test/{i}"
+                e["format"]=fmt;e["sdk_mode"]="standard" if fmt=="apk" else "kwrt-opkg";e["sdk_sha256"]=f"{i+1:064x}";e["sdk_url"]=f"https://example.test/{i}"
                 entries.append(e)
         safe={e["id"]:100 for e in entries}
         matrix=resolve_build_matrix.shard_entries(entries,estimates=safe)
         self.assertEqual(len(matrix),129)
-        self.assertTrue(all(j["estimated_minutes"]==200 for j in matrix))
+        self.assertTrue(all(j["estimated_minutes"]==185 for j in matrix))
         heavy={e["id"]:200 for e in entries}
         matrix=resolve_build_matrix.shard_entries(entries,estimates=heavy)
         self.assertEqual(len(matrix),258)
@@ -105,7 +151,7 @@ class CiBudgetTests(unittest.TestCase):
         self.assertEqual(len(matrix),256)
         pairs=[j for j in matrix if j["entry_count"]==2]
         self.assertEqual(len(pairs),2)
-        self.assertTrue(all(j["estimated_minutes"]==300 for j in pairs))
+        self.assertTrue(all(j["estimated_minutes"]==285 for j in pairs))
 
     def test_resolve_explicitly_rejects_infeasible_256_job_limit(self):
         packages = [p for p in discover_packages.discover(ROOT) if p["name"] == "sponsorblocktv"]

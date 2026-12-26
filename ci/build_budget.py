@@ -4,11 +4,29 @@ from __future__ import annotations
 from common import canonical_json, sha256_bytes
 
 JOB_BUDGET_MINUTES = 300
-SDK_AND_JOB_OVERHEAD_MINUTES = 60
-# Historical paired APK+IPK SponsorBlockTV jobs reached 276.6 minutes
-# (Actions run 50306376582). Current single-format WARP jobs took 13-23m
-# (run 51884559176). There is no per-package telemetry, so deliberately
-# use cold-build conservative estimates and reserve setup/upload overhead.
+# Runner checkout/cache/upload overhead is shared only within a matching
+# SDK job; each format still uses a separate clean SDK workspace.
+RUNNER_OVERHEAD_MINUTES = 15
+DEFAULT_WORKSPACE_MINUTES = 45
+MEASURED_WORKSPACE_MINUTES = 15
+# Authenticated actual GH Actions run 50306376582:
+#   Octeon: 9.55m paired APK+IPK SponsorBlockTV 0.2.0-r3, both native
+#     outputs present, no unsupported (artifact 17230049044).
+#   Malta BE64: 28.08m paired APK+IPK; both native Sponsor and LuCI
+#     outputs plus WARP backend/UI present (artifact 17249886660).
+#   x86_64: 269.57m paired native Sponsor outputs (artifact 17251594929);
+#     other ordinary Rust jobs reached 276.58m.
+# Modern WARP APK/IPK: 23.25m/12.97m (run 51884559176).
+# Current Octeon Sponsor LuCI APK/IPK: 6.8m/9.5m successful jobs
+# (run 51889944453; job IDs 160428869567/160428869438).
+# Exact SDK pins, format/mode and Sponsor release 3 are the only measured
+# fast profile. Cache hit/miss could not be verified, so keep conservative
+# reserves rather than treating measured paired duration as cold-build time.
+MEASURED_SDKS = {
+    ("mips64_octeonplus", "80672030b3ff8ac7f089f9b7309f663ab9387f2cda63896ade5353c36e8d2fa2"),
+    ("mips64_mips64r2", "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9"),
+}
+MEASURED_SPONSOR_MINUTES = 45
 KNOWN_PACKAGE_MINUTES = {
     "sponsorblocktv": 200,
     "luci-app-sponsorblocktv": 15,
@@ -33,13 +51,31 @@ def dependency_closure(name: str, by_name: dict[str, dict[str, object]]) -> set[
     return result
 
 
-def package_weight(name: str, by_name: dict[str, dict[str, object]]) -> int:
+def measured_sdk(entry: dict[str, object], by_name: dict[str, dict[str, object]]) -> bool:
+    fmt, mode = entry.get("format"), entry.get("sdk_mode")
+    return (
+        (entry.get("architecture"), entry.get("sdk_sha256")) in MEASURED_SDKS
+        and entry.get("firmware") == "25.12.6"
+        and (fmt, mode) in {("apk", "standard"), ("ipk", "kwrt-opkg")}
+        and str(by_name.get("sponsorblocktv", {}).get("release")) == "3"
+    )
+
+
+def package_weight(name: str, by_name: dict[str, dict[str, object]], fast: bool) -> int:
+    if name == "sponsorblocktv" and fast:
+        return MEASURED_SPONSOR_MINUTES
     default = DEFAULT_UNIVERSAL_MINUTES if by_name[name]["kind"] == "universal" else DEFAULT_NATIVE_MINUTES
     return KNOWN_PACKAGE_MINUTES.get(name, default)
 
 
-def estimate(names: set[str], by_name: dict[str, dict[str, object]]) -> int:
-    return SDK_AND_JOB_OVERHEAD_MINUTES + sum(package_weight(name, by_name) for name in names)
+def estimate(names: set[str], by_name: dict[str, dict[str, object]], fast: bool) -> int:
+    workspace = MEASURED_WORKSPACE_MINUTES if fast else DEFAULT_WORKSPACE_MINUTES
+    return RUNNER_OVERHEAD_MINUTES + workspace + sum(package_weight(name, by_name, fast) for name in names)
+
+
+def paired_estimate(first: int, second: int) -> int:
+    """Two sequential clean workspaces, shared runner overhead only once."""
+    return first + second - RUNNER_OVERHEAD_MINUTES
 
 
 def split_entries(entries: list[dict[str, object]], by_name: dict[str, dict[str, object]],
@@ -49,6 +85,7 @@ def split_entries(entries: list[dict[str, object]], by_name: dict[str, dict[str,
     result = []
     estimates = {}
     for entry in entries:
+        fast = measured_sdk(entry, by_name)
         # Each component owns selected output packages and the full set of local
         # prerequisites, even if those prerequisites were reused in the release.
         components: list[tuple[list[dict[str, object]], set[str]]] = []
@@ -65,7 +102,7 @@ def split_entries(entries: list[dict[str, object]], by_name: dict[str, dict[str,
             retained.append((selected, names))
             components = retained
         all_names = set().union(*(names for _, names in components))
-        total = estimate(all_names, by_name)
+        total = estimate(all_names, by_name, fast)
         if total <= budget:
             result.append(entry)
             estimates[str(entry["id"])] = total
@@ -76,9 +113,9 @@ def split_entries(entries: list[dict[str, object]], by_name: dict[str, dict[str,
         # selected output or omit prerequisites to make a component fit.
         bins: list[tuple[list[dict[str, object]], set[str]]] = []
         for packages, names in sorted(components, key=lambda pair: (
-            -estimate(pair[1], by_name), sorted(str(p["state_key"]) for p in pair[0])
+            -estimate(pair[1], by_name, fast), sorted(str(p["state_key"]) for p in pair[0])
         )):
-            component = estimate(names, by_name)
+            component = estimate(names, by_name, fast)
             if component > budget:
                 raise RuntimeError(
                     f"SDK entry {entry['id']} has an indivisible dependency component "
@@ -87,7 +124,7 @@ def split_entries(entries: list[dict[str, object]], by_name: dict[str, dict[str,
                     "dependency closure before dispatch; no package was dropped."
                 )
             for existing_packages, existing_names in bins:
-                if estimate(existing_names | names, by_name) <= budget:
+                if estimate(existing_names | names, by_name, fast) <= budget:
                     existing_packages.extend(packages)
                     existing_names.update(names)
                     break
@@ -98,7 +135,7 @@ def split_entries(entries: list[dict[str, object]], by_name: dict[str, dict[str,
             split = {**entry, "id": f"{entry['id']}-part-{key}",
                      "packages": sorted(packages, key=lambda package: str(package["name"]))}
             result.append(split)
-            estimates[str(split["id"])] = estimate(names, by_name)
+            estimates[str(split["id"])] = estimate(names, by_name, fast)
     if len(result) != len(estimates):
         raise RuntimeError("duplicate budgeted SDK entry identity")
     return sorted(result, key=lambda item: str(item["id"])), estimates

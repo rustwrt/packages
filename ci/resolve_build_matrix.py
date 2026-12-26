@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from build_budget import JOB_BUDGET_MINUTES, split_entries
+from build_budget import JOB_BUDGET_MINUTES, paired_estimate, split_entries
 from common import canonical_json, load_json, safe_id, save_json, sha256_bytes, tree_hash
 
 FINGERPRINT_SCHEMA = 4
@@ -92,7 +92,7 @@ def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[st
 
 def shard_entries(entries: list[dict[str, object]], requested: int | None = None,
                   *, estimates: dict[str, int] | None = None) -> list[dict[str, object]]:
-    """Use separate runners by default; pair only matching SDKs within budget."""
+    """Pair matching APK/IPK SDK workspaces within the hard job budget."""
     from collections import defaultdict
     if estimates is not None and any(
         not 0 < estimates[str(entry["id"])] <= JOB_BUDGET_MINUTES for entry in entries
@@ -101,8 +101,38 @@ def shard_entries(entries: list[dict[str, object]], requested: int | None = None
     grouped: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     for entry in entries:
         grouped[(str(entry["sdk_sha256"]), str(entry["sdk_url"]))].append(entry)
-    matrix = []
-    pack = len(entries) > 256
+
+    def compatible(first, second, opposite_only=True):
+        # SHA+URL are checked by the grouping above. Do not combine different
+        # firmware, SDK ABI/target or arbitrary backend modes even if bytes match.
+        if any(first.get(key) != second.get(key)
+               for key in ("series", "firmware", "architecture", "sdk_id", "abi_family")):
+            return False
+        a, b = first.get("format"), second.get("format")
+        expected_mode = {"apk": "standard", "ipk": "kwrt-opkg"}
+        if a == b:
+            return (not opposite_only and a in expected_mode
+                    and first.get("track") == second.get("track")
+                    and first.get("sdk_mode") == second.get("sdk_mode") == expected_mode[a])
+        if {a, b} != {"apk", "ipk"}:
+            return False
+        return all(item.get("sdk_mode") == expected_mode[item["format"]] for item in (first, second))
+
+    def fit_pairs(items, opposite_only=True):
+        pending = sorted(items, key=lambda item: (estimates[str(item["id"])], str(item["id"])))
+        jobs = []
+        while pending:
+            last = pending.pop()
+            partner = next((i for i, item in enumerate(pending)
+                            if compatible(last, item, opposite_only) and
+                            paired_estimate(estimates[str(last["id"])], estimates[str(item["id"])]) <= JOB_BUDGET_MINUTES), None)
+            if partner is None:
+                jobs.append([last])
+            else:
+                jobs.append(sorted([last, pending.pop(partner)], key=lambda item: str(item["id"])))
+        return jobs
+
+    prepared = []
     for key in sorted(grouped):
         sdk_entries = sorted(grouped[key], key=lambda item: str(item["id"]))
         legacy_pairs = [sdk_entries[i:i+2] for i in range(0, len(sdk_entries), 2)]
@@ -111,31 +141,34 @@ def shard_entries(entries: list[dict[str, object]], requested: int | None = None
             identity = "sdk-" + safe_id("-".join(str(item["id"]) for item in pair))
             for item in pair:
                 legacy_ids[str(item["id"])] = identity
-        if not pack:
-            jobs = [[item] for item in sdk_entries]
-        elif estimates is None or all(
-            sum(estimates[str(item["id"])] for item in pair) <= JOB_BUDGET_MINUTES for pair in legacy_pairs
-        ):
-            jobs = legacy_pairs
+        # Old callers without estimates preserve legacy behavior, but resolve()
+        # always supplies estimates; no unbudgeted pairing in production.
+        if estimates is None:
+            jobs = legacy_pairs if len(entries) > 256 else [[item] for item in sdk_entries]
         else:
-            # Maximize number of safe pairs (two-pointer matching) within this
-            # same SDK group. Never pack unrelated SDKs or over-budget work.
-            pending = sorted(sdk_entries, key=lambda item: (estimates[str(item["id"])], str(item["id"])))
-            jobs = []
-            while pending:
-                last = pending.pop()
-                if pending and estimates[str(last["id"])] + estimates[str(pending[0]["id"])] <= JOB_BUDGET_MINUTES:
-                    jobs.append(sorted([last, pending.pop(0)], key=lambda item: str(item["id"])))
-                else:
-                    jobs.append([last])
-            jobs.sort(key=lambda job: tuple(str(item["id"]) for item in job))
+            jobs = fit_pairs(sdk_entries)
+        prepared.append((key, legacy_ids, jobs))
+
+    # Only if needed to meet the Actions 256-job limit, pair remaining
+    # compatible same-format entries; the regular opposite-format rule above
+    # always applies. No package drop or over-budget fallback.
+    matrix = []
+    need_fallback = sum(len(jobs) for _, _, jobs in prepared) > 256
+    for key, legacy_ids, jobs in prepared:
+        if estimates is not None and need_fallback:
+            singles = [job[0] for job in jobs if len(job) == 1]
+            jobs = [job for job in jobs if len(job) != 1] + fit_pairs(singles, opposite_only=False)
+        jobs.sort(key=lambda job: tuple(str(item["id"]) for item in job))
         for job in jobs:
             identity = "sdk-" + safe_id("-".join(str(item["id"]) for item in job))
             legacy_set = {legacy_ids[str(item["id"])] for item in job}
             legacy_id = next(iter(legacy_set)) if len(legacy_set) == 1 else identity
+            if estimates is not None:
+                cost = estimates[str(job[0]["id"])]
+                if len(job) == 2:
+                    cost = paired_estimate(cost, estimates[str(job[1]["id"])])
             matrix.append({
-                **({"estimated_minutes": sum(estimates[str(item["id"])] for item in job)}
-                   if estimates is not None else {}),
+                **({"estimated_minutes": cost} if estimates is not None else {}),
                 "id": identity,
                 "entry_count": len(job),
                 "tracks": "+".join(sorted({str(item["track"]) for item in job})),

@@ -780,9 +780,10 @@ class MatrixTests(unittest.TestCase):
         shards = result["matrix"]["include"]
         # Five SDKs x two formats, with the two mixed representative
         # groups split by the 300-minute budget.
-        self.assertEqual(len(shards), 12)
+        self.assertEqual(len(shards), 11)
         self.assertTrue(all(shard["estimated_minutes"] <= 300 for shard in shards))
-        self.assertTrue(all(shard["entry_count"] == 1 for shard in shards))
+        self.assertEqual(sum(shard["entry_count"] for shard in shards), 12)
+        self.assertEqual(sum(shard["entry_count"] == 2 for shard in shards), 1)
         packed = [entry["id"] for shard in shards for entry in shard["entries"]]
         self.assertEqual(len(packed), result["build_entry_count"])
         self.assertEqual(len(packed), len(set(packed)))

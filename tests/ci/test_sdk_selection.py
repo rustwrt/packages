@@ -99,16 +99,16 @@ class UniversalSdkTests(unittest.TestCase):
             {"packages": [p["name"] for p in packages]}, True,
             sdk_sizes={planner.sdk_identity(a): 220, planner.sdk_identity(b): 170})
         # The two mixed representative groups are split by dependency closure.
-        self.assertEqual(len(result["matrix"]["include"]), 6)
+        self.assertEqual(len(result["matrix"]["include"]), 5)
         outputs = {}
         seen = set()
         for shard in result["matrix"]["include"]:
-            entry = shard["entries"][0]
-            self.assertEqual(entry["sdk_mode"], "kwrt-opkg" if entry["format"] == "ipk" else "standard")
-            output = outputs.setdefault((entry["format"], entry["architecture"]), set())
-            for p in entry["packages"]:
-                self.assertNotIn(p["state_key"], seen)
-                seen.add(p["state_key"]); output.add(p["published_architecture"])
+            for entry in shard["entries"]:
+                self.assertEqual(entry["sdk_mode"], "kwrt-opkg" if entry["format"] == "ipk" else "standard")
+                output = outputs.setdefault((entry["format"], entry["architecture"]), set())
+                for p in entry["packages"]:
+                    self.assertNotIn(p["state_key"], seen)
+                    seen.add(p["state_key"]); output.add(p["published_architecture"])
         for (_, sdk_arch), archs in outputs.items():
             self.assertEqual(archs, {sdk_arch} if sdk_arch == a["architecture"] else {"all", sdk_arch})
 
