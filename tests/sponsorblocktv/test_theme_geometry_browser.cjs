@@ -20,7 +20,7 @@ assert(!source.includes('SponsorBlockTV for YouTube TV and Cast.') && !Object.ha
 const warningLine=source.split('\n').find(line=>line.includes("'id': 'sbtv-control-warning'"));
 assert(warningLine && !/background|border(?:-left)?\s*:/.test(warningLine), 'service warning must preserve native alert foreground/background');
 assert(source.includes("'class': 'ifacebox sbtv-discover-device'"));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn createLivePlayer;';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,loadAppLanguage};';
 const dir=process.env.THEME_FIXTURES_DIR;assert(dir);
 const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
 (async()=>{
@@ -35,15 +35,15 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
    for(const dark of [false,true]) for(const width of [320,360,412,768,1024]) {
     await page.setViewportSize({width,height:1000});
     await page.setContent(`<!doctype html><html lang="en" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}<div id="modal_overlay"></div></body></html>`);
-    const r=await page.evaluate(async factory=>{
+    const r=await page.evaluate(async ({factory,vi})=>{
      const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
      const tv={id:'fixture-tv',config_section:'tv0',name:'Bedroom TV with a very long name (fixture only)',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long video title for responsive rendering',author:'Long channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,policy_ready:true,controllers:[],controller_count:0,policy_overrides:{statistics:'1',controller_mode:'cooperative',skip_sponsorblock:'1'},segments:[{start:60,end:72}],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}};
-     const state={devices:[tv]};let commands=0;
-     const rpc={declare:({method})=>()=>method==='status'?Promise.resolve(state):(commands++,Promise.resolve({ok:true}))};
+     const state={devices:[tv]};let commands=0, failure=null;
+     const rpc={declare:({method})=>()=>method==='status'?(failure?Promise.reject(new Error(failure)):Promise.resolve(state)):(commands++,Promise.resolve({ok:true}))};
      const uci={sections:()=>[{'.name':'tv0',screen_id:'fixture-screen',name:tv.name}]};
      const ui={showModal:(title,children)=>{const o=document.querySelector('#modal_overlay');o.className='active';o.style.display='block';o.replaceChildren(E('div',{class:'modal'},[E('h4',{},[title]),children]));},hideModal:()=>{const o=document.querySelector('#modal_overlay');o.style.display='none';o.className='';o.replaceChildren();}};
      const L={resource:s=>'/'+s};
-     const player=new Function('rpc','uci','ui','L','E',factory)(rpc,uci,ui,L,E)(()=>{});
+     const runtime=new Function('rpc','uci','ui','L','E',factory)(rpc,uci,ui,L,E);const player=runtime.createLivePlayer(()=>{});
      const map=E('div',{class:'cbi-map','data-sbtv-page':'true'},[player.panel]);const root=E('div',{class:'sbtv-page'},[map]);document.querySelector('#view').append(root);await player.refresh();
      const reference=(tag,cls,parent)=>{const n=E(tag,{class:cls,style:'position:absolute;visibility:hidden'},['Reference']);parent.append(n);return n;};
      const refs={section:reference('section','cbi-section',map),card:reference('div','ifacebox',player.panel),button:reference('button','btn cbi-button',player.panel),label:reference('span','label',player.panel),ad:reference('div','alert-message warning',player.panel)};
@@ -56,14 +56,33 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1 && longLabel.getBoundingClientRect().width<=card.clientWidth;
      state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
      state.devices=[tv];await player.refresh();q('.sbtv-tv-header > button').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');document.querySelector('#modal_overlay .sbtv-modal-footer button')?.click();
+     // Exact device connection states, not playback, service, or API errors.
+     const phases={connected:'Connected',connecting:'Connecting',checking:'Connecting',reconnecting:'Connecting',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
+     const phaseChecks=[];
+     for(const [phase,label] of Object.entries(phases)) {
+      const connection=phase==='undefined'?undefined:phase==='null'?null:phase;
+      state.devices=[{...tv,connection}];await player.refresh();
+      const status=q('.sbtv-tv-status'), playback=q('.sbtv-tv-playback'), body=q('.sbtv-live-body');
+      phaseChecks.push(status.textContent===label && status.dataset.connection===label.toLowerCase() && card===q('.sbtv-live-card') && body.hidden===(phase!=='connected') && body.inert===(phase!=='connected') && (phase==='connected'?playback.textContent.includes('Playing'):playback.style.display==='none'));
+      if(phase!=='connected') {const control=q('.sbtv-transport > button'); phaseChecks.push(control.disabled);control.dispatchEvent(new MouseEvent('click'));}
+     }
+     state.devices=[tv];await player.refresh();
+     window.fetch=()=>Promise.resolve({ok:true,json:()=>Promise.resolve(vi)});document.documentElement.lang='vi';await runtime.loadAppLanguage();
+     for(const [connection,label] of [['connected','Đã kết nối'],['checking','Đang kết nối'],['offline','Đã ngắt kết nối']]) {
+      state.devices=[{...tv,connection}];await player.refresh();phaseChecks.push(q('.sbtv-tv-status').textContent===label);
+     }
+     document.documentElement.lang='en';await runtime.loadAppLanguage();
+     for(const issue of ['Object not found','RPC failed']) {failure=issue;await player.refresh();const status=q('.sbtv-tv-status');phaseChecks.push(status.textContent==='Disconnected'&&status.title.length>0&&q('.sbtv-live-body').hidden);}
+     failure=null;state.devices=[];await player.refresh();phaseChecks.push(q('.sbtv-tv-status').textContent==='Disconnected');
+     state.devices=[tv];await player.refresh();
      // Test that changes to theme tokens affect app and native ref equally.
      let tokenCheck=true;if(getComputedStyle(document.documentElement).getPropertyValue('--r-lg').trim() && getComputedStyle(document.documentElement).getPropertyValue('--r').trim()){
       document.documentElement.style.setProperty('--r-lg','19px');document.documentElement.style.setProperty('--r','11px');
-      tokenCheck=radius(panel)==='19px'&&radius(card)==='19px'&&radius(button)==='11px';
+      tokenCheck=radius(panel)==='19px'&&radius(q('.sbtv-live-card'))==='19px'&&radius(q('.sbtv-transport > button'))==='11px';
      }
-     return {computed,equal,layout,adVisible,preserved,modalPresent,modalClosed:!document.querySelector('#modal_overlay .sbtv-policy-modal'),commands,tokenCheck,longContained};
-    },factory);
-    assert(Object.values(r.equal).every(Boolean) && r.tokenCheck,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
+     return {computed,equal,layout,adVisible,preserved,modalPresent,modalClosed:!document.querySelector('#modal_overlay .sbtv-policy-modal'),commands,tokenCheck,longContained,phaseChecks};
+    },{factory,vi});
+    assert(r.phaseChecks.every(Boolean) && Object.values(r.equal).every(Boolean) && r.tokenCheck,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
     assert(r.layout.button>=44 && r.layout.card<=r.layout.panel && r.layout.overflow<=1,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
     assert.equal(r.layout.dot,'50%'); assert(r.longContained&&r.adVisible&&r.preserved&&r.modalPresent&&r.modalClosed&&r.commands===0,JSON.stringify(r));
     console.log('PASS',theme,dark?'dark':'light',width,JSON.stringify(r.computed),'overflow',r.layout.overflow,'bodyOverflow',r.layout.bodyOverflow); count++;

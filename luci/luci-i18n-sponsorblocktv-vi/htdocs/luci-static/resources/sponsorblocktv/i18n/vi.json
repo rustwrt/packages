@@ -55,6 +55,8 @@
   "Last reported:": "Báo cáo lần cuối:",
   "ago": "trước",
   "Connected": "Đã kết nối",
+  "Disconnected": "Đã ngắt kết nối",
+  "Connecting": "Đang kết nối",
   "Connecting...": "Đang kết nối...",
   "Reconnecting...": "Đang kết nối lại...",
   "Checking connection...": "Đang kiểm tra kết nối...",

@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=129',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=130',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -182,7 +182,7 @@ function createLivePlayer(openAdd) {
         return Math.floor(s/3600)+' '+tr('hr')+' '+String(Math.floor(s/60)%60).padStart(2,'0')+' '+tr('min')+' '+String(s%60).padStart(2,'0')+' '+tr('sec');
     }
 	function createCard(id) {
-		var title = E('strong', {'class':'sbtv-tv-name'}), state = E('span', {'class':'sbtv-tv-status'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer' });
+		var title = E('strong', {'class':'sbtv-tv-name'}), state = E('span', {'class':'sbtv-tv-status'}), playbackState = E('span', {'class':'sbtv-tv-playback'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer' });
 		var mediaQuality=E('span',{'class':'label sbtv-media-quality'});
 		var author = E('div', { 'class':'sbtv-author','style': 'opacity:.75;font-size:.9em' });
 		var image = E('img', { 'alt': tr('Video thumbnail'), 'referrerpolicy': 'no-referrer', 'style': 'width:clamp(88px,30%,140px);flex:0 0 auto;aspect-ratio:16/9;object-fit:cover;display:none' });
@@ -578,7 +578,7 @@ function createLivePlayer(openAdd) {
         ]);
         connectedBody.inert=true;
 		var node = E('div', { 'class':'ifacebox sbtv-live-card sbtv-enter','data-connected':'false', 'style': 'border:1px solid rgba(128,128,128,.35);padding:12px;margin:12px 0;min-width:0;overflow-wrap:anywhere' }, [
-			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,state])]),settingsBtn]),
+			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,E('div',{'class':'sbtv-tv-state-row'},[state,playbackState])])]),settingsBtn]),
             connectedBody
         ]);
 		function update(d) {
@@ -587,9 +587,22 @@ function createLivePlayer(openAdd) {
             if(!policyBusy && d.policy_overrides)policyCache=Object.assign({},d.policy_overrides);
 			stableText(title,d.name || tr('YouTube TV'));
 			var connected = d.connection === 'connected';
-			var phases = { connected: tr('Connected'), connecting: tr('Connecting...'), reconnecting: tr('Reconnecting...'), checking: tr('Checking connection...'), network_error: tr('Network error'), offline: tr('Offline / YouTube unavailable'), auth_error: tr('Authentication error'), unavailable: tr('Live status unavailable'), inactive: tr('Not loaded by runtime') };
+            // Only explicit runtime connection phases indicate a live attempt.
+            // Unavailable/missing status is not proof of a connected TV.
+            var connecting = ['connecting','reconnecting','checking'].indexOf(d.connection)!==-1;
+            var connection = connected?'connected':connecting?'connecting':'disconnected';
+            var phases = { connected: tr('Connected'), connecting: tr('Connecting'), disconnected: tr('Disconnected') };
+            var reasons = { reconnecting: tr('Reconnecting...'), checking: tr('Checking connection...'), network_error: tr('Network error'), offline: tr('Offline / YouTube unavailable'), auth_error: tr('Authentication error'), unavailable: tr('Live status unavailable'), inactive: tr('Not loaded by runtime') };
 			var playback = { '-2': tr('Unknown'), '-1': tr('Idle'), '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
-			stableText(state,(phases[d.connection] || tr('Unknown')) + (connected && Number(d.playback)!==-2 && playback[d.playback] ? ' \u00b7 ' + playback[d.playback] : ''));
+            stableText(state,phases[connection]);
+            state.setAttribute('data-connection',connection);
+            var reason=Object.prototype.hasOwnProperty.call(reasons,d.connection)?reasons[d.connection]:
+                (!connected && !connecting && d.connection!=='disconnected'?tr('Live status unavailable'):'');
+            state.title=reason;
+            state.setAttribute('aria-label',phases[connection]+(reason?': '+reason:''));
+            var playing=connected && Number(d.playback)!==-2 && Object.prototype.hasOwnProperty.call(playback,d.playback)?playback[d.playback]:'';
+            stableText(playbackState,playing?'\u00b7 '+playing:'');
+            playbackState.style.display=playing?'':'none';
             state.setAttribute('data-connected',connected?'true':'false');
             node.setAttribute('data-connected',connected?'true':'false');
             connectedBody.hidden=!connected;
@@ -597,7 +610,6 @@ function createLivePlayer(openAdd) {
             connectedBody.style.display=connected?'':'none';
             if(!connected){seekEditing=false;volumeEditing=false;}
 
-			state.style.color = connected ? '#25803b' : '#a16207';
 			var vid = connected && /^[A-Za-z0-9_-]{11}$/.test(d.video_id || '') ? d.video_id : '';
 			stableText(video,vid ? (d.title || vid) : tr('No active video'));
             node.setAttribute('data-has-video',vid?'true':'false');
@@ -1955,7 +1967,7 @@ return view.extend({
 			var loadingStyle = E('style', {}, [ 'body:has(#sbtv-page-loading) .cbi-page-actions, body:has(#sbtv-page-loading) .cbi-page-actions-wrapper { display:none !important; }' ]);
 			loading.id = 'sbtv-page-loading';
 			var feedbackStyle = E('style', {}, ['@keyframes sbtv-action-spin{to{transform:rotate(360deg)}} .sbtv-action-spinner{display:inline-block;width:14px;height:14px;border:2px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-action-spin .8s linear infinite;vertical-align:middle;margin-right:8px} button[aria-busy=true]{cursor:wait} @media(prefers-reduced-motion:reduce){.sbtv-action-spinner{animation:none!important}}']);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=180'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), node ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=181'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), node ]);
 			window.requestAnimationFrame(function() {
 				Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
 					actionFeedback(document.getElementById('sbtv-dependency-feedback'), err.message || tr('Unable to check service status'), 'error');

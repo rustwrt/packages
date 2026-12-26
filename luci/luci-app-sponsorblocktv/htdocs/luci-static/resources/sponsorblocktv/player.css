@@ -23,6 +23,11 @@
 .sbtv-tv-name { font-size:1.05em; overflow-wrap:anywhere; }
 .sbtv-tv-status { font-size:.85em; display:inline-flex; align-items:center; gap:6px; font-weight:500; }
 .sbtv-tv-status::before { content:''; width:7px; height:7px; flex:none; background:currentColor; border-radius:50%; }
+.sbtv-tv-state-row { display:flex; align-items:center; flex-wrap:wrap; gap:3px 6px; min-width:0; }
+.sbtv-tv-playback { font-size:.85em; opacity:.8; }
+.sbtv-tv-status[data-connection=connected]::before { background:var(--ok,#16a34a); }
+.sbtv-tv-status[data-connection=connecting]::before { background:var(--warn,#d97706); }
+.sbtv-tv-status[data-connection=disconnected]::before { opacity:.5; }
 .sbtv-tv-header button { flex:none; }
 .sbtv-media { min-height:42px; }
 .sbtv-media a { display:block; font-size:1.02em; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
