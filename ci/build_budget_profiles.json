@@ -1354,6 +1354,165 @@
         "track": "apk-25",
         "vendor": "openwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17921172733,
+          "artifact_zip_sha256": "80945d6663d66ec493aadefb691609944cd93f31a73ff155369982ebe3cfd892",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T16:07:15Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5820,
+          "job_id": 160655381829,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "36d51ec7c22b3164d380aeb6e55031e8effbe33b6a7f3fe18b20ed91f32f17a2"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "36d51ec7c22b3164d380aeb6e55031e8effbe33b6a7f3fe18b20ed91f32f17a2",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a9_neon",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a9_neon",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "imx-cortexa9-arm_cortex-a9_neon",
+        "sdk_mode": "standard",
+        "sdk_sha256": "24bdc20c0c53bf3bce1fcea53f31435afecd582257514d49acfe10683ecedcd7",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/imx/cortexa9/openwrt-sdk-25.12.6-imx-cortexa9_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "cortexa9",
+        "target": "imx",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17925978641,
+          "artifact_zip_sha256": "6ca6447b189247545ced619d768f04f504e31cc196371706a53f7a7d7c90c9a2",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T17:42:26Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5791,
+          "job_id": 160655381844,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "d4aef61c3fec68d95289f9b227a81175e0ac5444a02e9c760c81082971a774e0"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "d4aef61c3fec68d95289f9b227a81175e0ac5444a02e9c760c81082971a774e0",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "mips_mips32",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "mips_mips32",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "bmips-bcm6318-mips_mips32",
+        "sdk_mode": "standard",
+        "sdk_sha256": "30df16d2a4ea0d271361e49ddd1d3faf6ebbe1135fedaddeec9985de867e96e1",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bmips/bcm6318/openwrt-sdk-25.12.6-bmips-bcm6318_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "bcm6318",
+        "target": "bmips",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17927107845,
+          "artifact_zip_sha256": "6c91f2823fab43f38ac5e13fb80559f65da740a96cafd145b7a183229314605c",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:12:35Z",
+          "conclusion": "success",
+          "elapsed_seconds": 7419,
+          "job_id": 160655381846,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "c91b5dc1390b5d7a041cdaea72f96936d2ca11839ceb7890c8784ffdd8bdb154"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "c91b5dc1390b5d7a041cdaea72f96936d2ca11839ceb7890c8784ffdd8bdb154",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "i386_pentium-mmx",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "i386_pentium-mmx",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "x86-geode-i386_pentium-mmx",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "40768be14ca2cdf243e91874a952a5b8c141749558a792c6ef89c83a7cff2fc4",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/geode/openwrt-sdk-25.12.6-x86-geode_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "geode",
+        "target": "x86",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
     }
   ]
 }
