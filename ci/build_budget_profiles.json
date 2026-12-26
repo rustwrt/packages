@@ -1831,6 +1831,112 @@
         "track": "ipk-25",
         "vendor": "kwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17928693433,
+          "artifact_zip_sha256": "cd971678e93afccfbfb222a24f4c946cfb6be926578e47f3acc97573cbd9145e",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:37:57Z",
+          "conclusion": "success",
+          "elapsed_seconds": 6508,
+          "job_id": 160655384024,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "084abd21888a125a9f78e43005fa65408f4f6765fc09b94f462cd9748e2e63e2"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "084abd21888a125a9f78e43005fa65408f4f6765fc09b94f462cd9748e2e63e2",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "riscv64_generic",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "riscv64_generic",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "d1-generic-riscv64_generic",
+        "sdk_mode": "standard",
+        "sdk_sha256": "6cdb2e5ccdf061d61e7e5bbbdeae7daaa9205f130d2a82621b2c09c65fe8e390",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/d1/generic/openwrt-sdk-25.12.6-d1-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "d1",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17927180686,
+          "artifact_zip_sha256": "75cd713888c72bed855fde5aadc03373e7e5fd43d5902e79ec39fedf79b83c2e",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T17:59:31Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5740,
+          "job_id": 160655384052,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "7c16fd6121dd4719218d35113671f1d59f20ac9d4c18aeb62571861a6305841f"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "7c16fd6121dd4719218d35113671f1d59f20ac9d4c18aeb62571861a6305841f",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "mipsel_24kc_24kf",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "mipsel_24kc_24kf",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "pistachio-generic-mipsel_24kc_24kf",
+        "sdk_mode": "standard",
+        "sdk_sha256": "604a7a4e0172ccd9806aa64b17999e7acac233b9fac0ed3e1750697e30f21391",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/pistachio/generic/openwrt-sdk-25.12.6-pistachio-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "pistachio",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
     }
   ]
 }
