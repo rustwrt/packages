@@ -1,0 +1,173 @@
+name: Experimental SponsorBlockTV pairing validation (no publication)
+
+on:
+  push:
+    branches: ['ci/sbtv-pair-r4-validation-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rustwrt-experimental-sbtv-pair-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scope:
+    if: github.repository == 'rustwrt/packages' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/sbtv-pair-r4-validation-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact base and quarantine from production workflows
+        run: |
+          base=d64d4cfbc691087a488ab64d76a260fc0df3f692
+          git merge-base --is-ancestor "$base" HEAD
+          test "$(git diff --name-only "$base" -- .github/workflows)" = ".github/workflows/experimental-sbtv-pair-validation.yml"
+          git diff --name-only "$base" | while IFS= read -r f; do
+            case "$f" in
+              .github/workflows/experimental-sbtv-pair-validation.yml|utils/sponsorblocktv/*|luci/luci-app-sponsorblocktv/*|luci/luci-i18n-sponsorblocktv-vi/*|tests/sponsorblocktv/*) ;;
+              *) echo "::error::Unexpected file: $f"; exit 1;;
+            esac
+          done
+
+  rust-tests:
+    needs: scope
+    name: Integrated Rust tests (host x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup pinned host Rust and OpenSSL build prerequisites
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2026-12-16 --profile minimal
+          rustc +nightly-2026-12-16 --version
+          pkg-config --modversion openssl
+      - name: Run all locked Rust tests including engine session fixture
+        working-directory: utils/sponsorblocktv/rust
+        run: |
+          set -euo pipefail
+          cargo +nightly-2026-12-16 test --locked --features discovery --all-targets -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/sbtv-cargo-tests.log"
+          grep -F 'engine::lounge::' "$RUNNER_TEMP/sbtv-cargo-tests.log" || grep -F 'lounge::' "$RUNNER_TEMP/sbtv-cargo-tests.log"
+          grep -E 'resume_and_disconnect .*ok$' "$RUNNER_TEMP/sbtv-cargo-tests.log"
+          grep -E 'reopens_stream_and_skips_once .*ok$' "$RUNNER_TEMP/sbtv-cargo-tests.log"
+      - name: Preserve host test log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbtv-canary-host-tests
+          path: ${{ runner.temp }}/sbtv-cargo-tests.log
+          if-no-files-found: error
+          retention-days: 5
+
+  native-plan:
+    needs: scope
+    name: Plan 6 quarantined native outputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Prepare exactly six fresh outputs and verify official SDK pin
+        run: python tests/sponsorblocktv/canary_plan.py plan --verify-official --output "$RUNNER_TEMP/sbtv-canary-plan"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbtv-canary-plan
+          path: ${{ runner.temp }}/sbtv-canary-plan/
+          if-no-files-found: error
+          retention-days: 5
+
+  native-packages:
+    needs: native-plan
+    name: Native x86_64 ${{ matrix.format }} (3 test packages)
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [apk, ipk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install normal SDK prerequisites
+        run: python -m pip install --disable-pip-version-check setuptools
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sbtv-canary-plan
+          path: ${{ runner.temp }}/sbtv-canary-plan
+      - name: Restore verified pristine SDK cache (read-only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/sbtv-cache/sdk-extracted
+          key: rustwrt-pristine-v2-${{ runner.os }}-1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc-${{ hashFiles('ci/prepared_sdk_cache.py') }}-canary-${{ github.run_id }}
+          restore-keys: |
+            rustwrt-pristine-v2-${{ runner.os }}-1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc-${{ hashFiles('ci/prepared_sdk_cache.py') }}-
+      - name: Build with production SDK implementation (isolated scratch)
+        env:
+          FORMAT: ${{ matrix.format }}
+          RUSTWRT_SDK_CACHE_DIR: ${{ runner.temp }}/sbtv-cache/sdk
+          RUSTWRT_FEED_CACHE_DIR: ${{ runner.temp }}/sbtv-cache/feeds
+          RUSTWRT_SOURCE_CACHE_DIR: ${{ runner.temp }}/sbtv-cache/sources
+          RUSTWRT_EXTRACTED_SDK_CACHE_DIR: ${{ runner.temp }}/sbtv-cache/sdk-extracted
+          RUSTWRT_COMPILED_CACHE_DIR: ${{ runner.temp }}/sbtv-cache/compiled
+          RUSTWRT_CARGO_CACHE_DIR: ${{ runner.temp }}/sbtv-cache/cargo-target
+          RUSTWRT_PREBUILT_CACHE_DIR: ${{ runner.temp }}/sbtv-cache/prebuilt
+          RUSTWRT_CCACHE_DIR: ${{ runner.temp }}/sbtv-cache/ccache
+        run: |
+          mkdir -p "$RUNNER_TEMP/sbtv-cache"/{sdk,feeds,sources,sdk-extracted,compiled,cargo-target,prebuilt,ccache}
+          python ci/build_shard.py --shard "$RUNNER_TEMP/sbtv-canary-plan/shard-$FORMAT.json" --output "$RUNNER_TEMP/sbtv-canary-native"
+      - name: Preserve quarantined native evidence, not release artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbtv-canary-native-${{ matrix.format }}
+          path: ${{ runner.temp }}/sbtv-canary-native/
+          if-no-files-found: error
+          retention-days: 5
+
+  verify:
+    needs: [rust-tests, native-packages]
+    name: Verify six canary outputs (no publication)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sbtv-canary-plan
+          path: ${{ runner.temp }}/sbtv-canary
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: sbtv-canary-native-*
+          path: ${{ runner.temp }}/sbtv-canary-builds
+      - name: Run production assembly and binary metadata/payload verifier
+        run: |
+          python ci/assemble_abi.py --input "$RUNNER_TEMP/sbtv-canary-builds" --output "$RUNNER_TEMP/sbtv-canary/assets"
+          python ci/verify_packages.py --plan "$RUNNER_TEMP/sbtv-canary/plan.json" --assembly "$RUNNER_TEMP/sbtv-canary/assets/assembly.json" --assets "$RUNNER_TEMP/sbtv-canary/assets" --output "$RUNNER_TEMP/sbtv-canary/verified.json"
+          python tests/sponsorblocktv/canary_plan.py verify --output "$RUNNER_TEMP/sbtv-canary"
+      - name: Preserve verified quarantined evidence (never publication)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sbtv-canary-x86_64-verified
+          path: ${{ runner.temp }}/sbtv-canary/
+          if-no-files-found: error
+          retention-days: 5

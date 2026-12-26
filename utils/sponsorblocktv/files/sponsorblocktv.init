@@ -66,8 +66,15 @@ start_service() {
 }
 
 reload_service() {
+    local mode="${1:-}"
+    # Pairing uses rc.common's ordinary reload command and its procd lock,
+    # but must never start a stopped service, even if autostart is enabled.
+    # Code 3 means configuration saved for a later explicit start.
+    if [ "$mode" = "running-only" ] && ! running; then
+        return 3
+    fi
     config_load sponsorblocktv
-    if running || is_enabled; then
+    if running || { [ "$mode" != "running-only" ] && is_enabled; }; then
         local has_device=0 data_dir
         config_foreach has_valid_device device
         if [ "$has_device" = 1 ]; then
@@ -81,11 +88,16 @@ reload_service() {
                 return 1
             fi
         fi
+        if [ "$mode" = "running-only" ] && ! running; then
+            return 3
+        fi
         stop || {
             logger -t sponsorblocktv 'reload aborted: could not stop previous service'
             return 1
         }
         start
+    elif [ "$mode" = "running-only" ]; then
+        return 3
     fi
 }
 

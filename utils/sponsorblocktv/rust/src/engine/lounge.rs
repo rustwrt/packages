@@ -4,6 +4,13 @@ use player::Player;
 use std::sync::atomic::{AtomicBool, Ordering};
 const BASE: &str = "https://www.youtube.com/api/lounge";
 const APP: &str = "ytios-phone-20.15.1";
+// Never print arbitrary receiver-supplied payloads, tokens or Screen IDs.
+fn disconnect_category(reason: Option<&str>) -> &'static str {
+    match reason {
+        Some("compromisedReceiver") => "offline:compromisedReceiver",
+        _ => "offline:screenDisconnected",
+    }
+}
 struct Session {
     sid: String,
     gsession: String,
@@ -62,7 +69,8 @@ impl Session {
         match e[1][0].as_str().ok_or("event name")? {
             "c" => self.sid = e[1][1].as_str().ok_or("sid")?.into(),
             "S" => self.gsession = e[1][1].as_str().ok_or("session")?.into(),
-            "loungeScreenDisconnected" | "stop" => return Err("offline".into()),
+            "loungeScreenDisconnected" => return Err(disconnect_category(e[1][1]["reason"].as_str()).into()),
+            "stop" => return Err("offline:stop".into()),
             name => p.event(name, &e[1][1]),
         }
         Ok(())
@@ -510,7 +518,7 @@ pub fn run(p: &mut Player, commands: mpsc::Receiver<Value>, screen: String, cont
             offline_count = 0;
         }
         let state = match error.as_str() {
-            "offline" => "offline",
+            "offline" | "offline:compromisedReceiver" | "offline:screenDisconnected" | "offline:stop" => "offline",
             "auth" | "HTTP 401" | "HTTP 403" => {
                 token.clear();
                 "auth_error"
@@ -542,13 +550,15 @@ pub fn run(p: &mut Player, commands: mpsc::Receiver<Value>, screen: String, cont
             (200u64 << (failures - 1)).min(1500)
         };
         let category = match error.as_str() {
-            "auth" | "stale" | "stream" | "bind" | "connect" | "TLS handshake" | "offline" => {
+            "auth" | "stale" | "stream" | "bind" | "connect" | "TLS handshake" | "offline"
+            | "offline:compromisedReceiver" | "offline:screenDisconnected" | "offline:stop" => {
                 error.as_str()
             }
             _ if error.starts_with("HTTP ") && error.len() == 8 => error.as_str(),
             _ => "transport",
         };
-        if state != "offline" && (failures <= 3 || last_error != category) {
+        if (state != "offline" && (failures <= 3 || last_error != category))
+            || (category.starts_with("offline:") && last_error != category) {
             eprintln!("Lounge {state} ({category}), retry in {wait} ms");
         }
         last_error = category.to_owned();
@@ -576,9 +586,12 @@ fn resume_and_disconnect() -> Result<()> {
     s.apply(json!([2, ["loungeScreenDisconnected"]]), &mut p)?;
     assert!(s.url("rpc").contains("AID=2&"));
     assert!(p.connected());
-    assert!(s
-        .apply(json!([3, ["loungeScreenDisconnected"]]), &mut p)
-        .is_err());
+    assert_eq!(s.apply(json!([3, ["loungeScreenDisconnected",{"reason":"compromisedReceiver"}]]), &mut p)
+        .unwrap_err().to_string(), "offline:compromisedReceiver");
+    assert_eq!(s.apply(json!([4, ["loungeScreenDisconnected",{"reason":"untrusted-secret-fixture"}]]), &mut p)
+        .unwrap_err().to_string(), "offline:screenDisconnected");
+    assert_eq!(s.apply(json!([5, ["stop"]]), &mut p)
+        .unwrap_err().to_string(), "offline:stop");
     p.reset("offline");
     assert!(!p.connected());
     Ok(())
@@ -637,7 +650,7 @@ pub mod fixture {
         let mut p = Player::new(state, PathBuf::from("/nonexistent/stats"), json!({}), 0.)?;
         let (_tx, rx) = mpsc::sync_channel(1);
         let s = bind(&mut p, "test", "fixture")?;
-        assert_eq!(session(&mut p, &rx, s).unwrap_err().to_string(), "offline");
+        assert_eq!(session(&mut p, &rx, s).unwrap_err().to_string(), "offline:screenDisconnected");
         assert_eq!(READS.load(Ordering::SeqCst), 2);
         assert_eq!(SKIPS.load(Ordering::SeqCst), 1);
         assert!(!p.in_ad());

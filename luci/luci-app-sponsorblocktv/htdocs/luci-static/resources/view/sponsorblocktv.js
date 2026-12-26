@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=130',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=131',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -1536,18 +1536,18 @@ return view.extend({
 					output.style.opacity = '';
                     output.replaceChildren();
                     var scanId = Array.from({length:32},function(){return Math.floor(Math.random()*16).toString(16);}).join('');
-                    var polling = true, pollTimer, adding = false;
+                    var polling = true, pollTimer, adding = false, scanComplete = false;
                     var readyRows = new Map(), candidateRows = new Map(), renderedKey = null;
                     function canConnect(d) { return d.source==='Cast' && d.port===8009 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(d.id||'') && /^\d{1,3}(\.\d{1,3}){3}$/.test(d.host||''); }
                     function syncLocks() {
                         lockDeviceModal(scanActive || discoveryBusy);
-                        // A running scan has an aria-disabled scan button, but
-                        // its verified device rows remain actionable.
+                        // No Add until the whole scan completed without known
+                        // truncation, so a second protocol cannot hide a conflict.
                         scanButton.disabled = discoveryBusy;
                         readyRows.forEach(function(row) {
-                            row._addButton.disabled = adding || !!row._added;
+                            row._addButton.disabled = scanActive || !scanComplete || adding || !!row._added || !!row._pairCodeRequired;
                         });
-                        candidateRows.forEach(function(row) { row._addButton.disabled = scanActive || adding || !!row._added; });
+                        candidateRows.forEach(function(row) { row._addButton.disabled = scanActive || !scanComplete || adding || !!row._added || !!row._pairCodeRequired; });
                     }
                     function discoveryInfo(device, ready) {
                         var rows = [E('strong',{},[String(device.name || 'TV')])];
@@ -1587,7 +1587,7 @@ return view.extend({
 							var status = E('div', { 'class': 'cbi-section-descr', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;width:100%;margin:0;line-height:1.5;overflow-wrap:anywhere' });
 							var button = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply',
 								'click': function() {
-									if (pairingBusy || manualBusy || discoveryBusy || adding || button.disabled) return;
+									if (scanActive || !scanComplete || pairingBusy || manualBusy || discoveryBusy || adding || button.disabled) return;
 									adding = discoveryBusy = true;
                                     syncLocks();
 									button.disabled = true;
@@ -1603,11 +1603,17 @@ return view.extend({
 										var response;
 										try { response = JSON.parse(result.stdout || '{}'); } catch (e) { response = {}; }
 										if (result.code !== 0 || response.added !== true)
-											throw new Error(response.error || result.stderr || tr('Add failed'));
+											throw new Error(response.error ? tr(response.error) : result.stderr || tr('Add failed'));
 										row._added = true;
                                         button.textContent = tr('Added');
-										actionFeedback(status, tr('TV added successfully.'), 'success', true);
-                                        return refreshAddedTV(true,status);
+										var activation=response.activation;
+                                        return refreshAddedTV(true,status).then(function(){
+                                            var message = activation==='reload_failed'?'TV saved. Reload the service to activate it.':
+                                                activation==='stopped'?'TV saved. Start the service to connect.':
+                                                activation==='reload_requested'?'TV saved. Service reload requested.':
+                                                response.changed===false?'TV already added.':'TV added successfully.';
+                                            actionFeedback(status,tr(message),activation==='reload_failed'?'error':'success',true);
+                                        });
 									}).catch(function(err) {
 										button.disabled = false;
 										button.textContent = tr('Retry add TV');
@@ -1627,6 +1633,8 @@ return view.extend({
                             row._info = row.children[0];
                             row._metadataKey = JSON.stringify(device);
                             row._addButton = button;
+                            row._pairCodeRequired = device.pair_code_required===true;
+                            if(row._pairCodeRequired)button.textContent=tr('TV code required');
                             return row;
                         }
 
@@ -1643,6 +1651,8 @@ return view.extend({
                                 readyRows.set(device.screen_id, createReadyRow(device));
                             else {
                                 var row = readyRows.get(device.screen_id), metadataKey = JSON.stringify(device);
+                                row._pairCodeRequired=device.pair_code_required===true;
+                                if(row._pairCodeRequired)row._addButton.textContent=tr('TV code required');
                                 if (row._metadataKey !== metadataKey) {
                                     row._metadataKey = metadataKey;
                                     var previous = Array.from(row._info.children).find(function(el){return el.tagName === 'DETAILS' || el.tag === 'details';});
@@ -1711,10 +1721,16 @@ return view.extend({
                         try { data = JSON.parse(res.stdout || '{}'); } catch (e) { throw new Error(tr('Invalid discovery response')); }
                         if (res.code !== 0 || data.error) throw new Error(data.error || tr('Discovery failed'));
                         if (!Array.isArray(data.devices) || data.scan_id !== scanId || data.pending) throw new Error(tr('Invalid or incomplete discovery response'));
+                        scanComplete=data.complete===true;
                         renderResults(data);
                         var unpaired = Array.isArray(data.unpaired) ? data.unpaired : [];
+                        if(!scanComplete){
+                            scanStatus.textContent=tr('Scan incomplete. Rescan or pair using the TV code.')+(Array.isArray(data.warnings)&&data.warnings.length?' \u00b7 '+data.warnings.map(tr).join('; '):'');
+                            scanButton.textContent=tr('Retry scan');
+                            return;
+                        }
                         if (!data.devices.length && !unpaired.length) {
-                            scanStatus.textContent = tr('Scan completed successfully.') + ' '+tr('No compatible TVs found. Check the TV and retry.') + (Array.isArray(data.warnings) && data.warnings.length ? ' \u00b7 '+data.warnings.join('; ') : '');
+                            scanStatus.textContent = tr('Scan completed successfully.') + ' '+tr('No compatible TVs found. Check the TV and retry.') + (Array.isArray(data.warnings) && data.warnings.length ? ' \u00b7 '+data.warnings.map(tr).join('; ') : '');
                             scanButton.textContent = tr('Retry scan');
                             return;
                         }
@@ -1722,12 +1738,12 @@ return view.extend({
                         scanStatus.replaceChildren(
                             E('div',{'class':'sbtv-scan-success'},[E('span',{'aria-hidden':'true','class':'sbtv-scan-check'},['\u2713']),E('strong',{},[tr('Scan completed successfully.')])]),
                             E('div',{'class':'sbtv-scan-counts'},[
-                                E('span',{},[tr('Ready to add')+': '+(data.devices.length+unpaired.filter(canConnect).length)]),
-                                E('span',{},[tr('TV code required')+': '+unpaired.filter(function(d){return !canConnect(d);}).length])
+                                E('span',{},[tr('Ready to add')+': '+(data.devices.filter(function(d){return !d.pair_code_required;}).length+unpaired.filter(canConnect).length)]),
+                                E('span',{},[tr('TV code required')+': '+(data.devices.filter(function(d){return d.pair_code_required;}).length+unpaired.filter(function(d){return !canConnect(d);}).length)])
                             ])
                         );
                         if (Array.isArray(data.warnings) && data.warnings.length)
-                            scanStatus.appendChild(E('div',{'class':'sbtv-scan-warning'},[data.warnings.join('; ')]));
+                            scanStatus.appendChild(E('div',{'class':'sbtv-scan-warning'},[data.warnings.map(tr).join('; ')]));
                         scanButton.textContent = tr('Scan again');
 					}).catch(function(err) {
 						scanStatus.style.color = '#b42318';

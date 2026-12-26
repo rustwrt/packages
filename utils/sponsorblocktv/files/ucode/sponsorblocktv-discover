@@ -9,6 +9,8 @@ import * as pair_store from '/usr/lib/sponsorblocktv/pair_store.uc';
 let uloop=require('uloop');
 const ROOT='/tmp/sbtv-scan-';
 const LOCK='/tmp/sbtv-scan-lock';
+const INCOMPLETE='Scan incomplete. Rescan or pair using the TV code.';
+const AMBIGUOUS='Multiple Screen IDs reported for one receiver. Pair using the TV code.';
 function reply(data,rc) { printf('%.J\n',data); return rc||0; }
 function safe_dir(path) {
     let s=fs.lstat(path);
@@ -37,10 +39,10 @@ function verify_and_store(d) {
     let status=pipe.read('all');
     pipe.close();
     if(util.trim(status||'')!='online')return reply({error:'Open YouTube on the TV and retry or use a TV code.'},1);
-    try {pair_store.store_device('',d.screen_id,d.name);return reply({added:true,name:d.name});}
+    try {let result=pair_store.store_device_result('',d.screen_id,d.name);return reply({added:true,name:d.name,changed:result.changed,activation:result.activation});}
     catch(e){return reply({error:''+e},1);}
 }
-function connect_candidate(d) {
+function connect_candidate(d,snapshot) {
     // The target is a validated IPv4 from a fresh root-owned scan snapshot,
     // never a user-supplied URL, host or command line.
     let p=fs.popen('/usr/sbin/sponsorblocktv-cast-bridge query-lan '+d.host,'r');
@@ -50,7 +52,9 @@ function connect_candidate(d) {
     try{found=json(raw||'{}');}catch(e){found={};}
     if(type(found?.screen_id)!='string' || !match(found.screen_id,/^[A-Za-z0-9_-]{8,128}$/))
         return reply({error:'Unable to obtain YouTube Screen ID. Open YouTube on the TV or use the TV code.'},1);
-    return verify_and_store({screen_id:found.screen_id,name:d.name});
+    let resolved={...d,screen_id:found.screen_id};
+    if(discovery.ambiguous_screen(snapshot,resolved))return reply({error:AMBIGUOUS},1);
+    return verify_and_store(resolved);
 }
 function acquire_scan() {
     if(fs.mkdir(LOCK,0700))return true;
@@ -64,7 +68,7 @@ function run_scan(id,add) {
     let dir=ROOT+id;
     if(!fs.mkdir(dir,0700) || !safe_dir(dir)) return reply({error:'Scan already exists'},1);
     uloop.init();
-    let devices={}, candidates={}, warnings=[], pending=true, publish_error=false;
+    let devices={}, candidates={}, warnings=[], pending=true, complete=false, incomplete=false, publish_error=false;
     function snapshot() {
         let out=[], unpaired=[], ready_names={}, ready_ids={};
         for(let sid in keys(devices)) {
@@ -81,7 +85,12 @@ function run_scan(id,add) {
             if(ready_ids[d.id] || (d.source=='DIAL' && d.host && d.name && (cast_names[d.host+'|'+lc(d.name)] || ready_names[d.host+'|'+lc(d.name)]))) continue;
             let info=discovery.scan_device_info(d,false);if(info)push(unpaired,info);
         }
-        return {devices:out,unpaired:unpaired,pending:pending,warnings:warnings,scan_id:id};
+        let result={devices:out,unpaired:unpaired,pending:pending,complete:!pending && complete && !incomplete && !publish_error,warnings:[...warnings],scan_id:id};
+        if(discovery.has_ambiguous_screens(result)){
+            for(let d in result.devices)if(discovery.ambiguous_screen(result,d))d.pair_code_required=true;
+            push(result.warnings,AMBIGUOUS);
+        }
+        return result;
     }
     function publish() {
         let text=sprintf('%.J',snapshot());
@@ -90,7 +99,7 @@ function run_scan(id,add) {
         }
     }
     publish();
-    function warn(e){if(length(warnings)<32)push(warnings,substr(''+e,0,200));}
+    function warn(e){incomplete=true;if(length(warnings)<32)push(warnings,substr(''+e,0,200));}
     let scan;
     let deadline=uloop.timer(35000,()=>{warn('Scan deadline reached; results may be incomplete');pending=false;if(scan)scan.stop();uloop.end();});
     scan=discovery.discover_youtube_devices({
@@ -98,7 +107,7 @@ function run_scan(id,add) {
         on_device:(d)=>{if(pending && type(d?.screen_id)=='string' && match(d.screen_id,/^[A-Za-z0-9_-]{8,128}$/) && (length(keys(devices))<128 || devices[d.screen_id])){devices[d.screen_id]=d;publish();}},
         on_candidate:(d)=>{if(pending && type(d?.id)=='string' && length(d.id)<=256 && (length(keys(candidates))<128 || candidates[d.id])){candidates[d.id]=d;publish();}},
         on_warning:(e)=>{if(pending){warn(e);publish();}},
-        on_done:()=>{if(pending){pending=false;deadline.cancel();uloop.end();}}
+        on_done:()=>{if(pending){complete=true;pending=false;deadline.cancel();uloop.end();}}
     });
     if(pending)uloop.run();
     deadline.cancel();pending=false;
@@ -106,9 +115,13 @@ function run_scan(id,add) {
     publish();
     if(publish_error)return reply({error:'Scan snapshot could not be saved',warnings:warnings},1);
     if(add) {
-        let d=devices[add];
-        if(!d) return reply({error:'Selected screen was not rediscovered'},1);
-        return verify_and_store(d);
+        let snap=snapshot();
+        if(snap.pending!==false || snap.complete!==true)return reply({error:INCOMPLETE},1);
+        let target=discovery.select_add_target(snap,id,add);
+        if(target?.ambiguous)return reply({error:AMBIGUOUS},1);
+        if(target?.device)return verify_and_store(target.device);
+        if(target?.candidate)return connect_candidate(target.candidate,snap);
+        return reply({error:'Selected screen was not rediscovered'},1);
     }
     return reply(snapshot());
 }
@@ -125,16 +138,18 @@ function main(argv) {
         let snap=id && read_snapshot(ROOT+id);
         if(snap)return reply(snap);
         if(fs.lstat(ROOT+id))return reply({error:'Scan result unavailable or expired',scan_id:id,pending:false},1);
-        return reply({devices:[],unpaired:[],pending:true,scan_id:id});
+        return reply({devices:[],unpaired:[],pending:true,complete:false,scan_id:id});
     }
     if(add && id) {
         let snap=read_snapshot(ROOT+id);
         if(!snap || snap.scan_id!=id) return reply({error:'Scan result expired or incomplete; rescan'},1);
-        // Each published snapshot is atomic; a discovered screen is eligible
-        // immediately, even while other receivers are still being scanned.
+        // Wait until the exact scan has completed so a second protocol cannot
+        // reveal conflicting receiver IDs after the first one was added.
+        if(snap.pending!==false || snap.complete!==true)return reply({error:INCOMPLETE},1);
         let target=discovery.select_add_target(snap,id,add);
+        if(target?.ambiguous)return reply({error:AMBIGUOUS},1);
         if(target?.device)return verify_and_store(target.device);
-        if(target?.candidate)return connect_candidate(target.candidate);
+        if(target?.candidate)return connect_candidate(target.candidate,snap);
         return reply({error:'TV was not found in this scan or scan is incomplete; rescan'},1);
     }
     if(!acquire_scan())return reply({error:'Another network scan is running. Retry when it finishes.'},1);
