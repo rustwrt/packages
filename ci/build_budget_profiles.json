@@ -128,6 +128,29 @@
           },
           "observed_pipeline_sha256": "9e5dd51362d01a8b6cd4df6d67308ac5b5cc62dc330f0193ad15a01b06f33596",
           "observed_policy_provenance": "Pre-kmod-policy canary: ordinary SDK baseline, no guard/optimized path; verified native result and full cold rust/host log."
+        },
+        {
+          "artifact_id": 17921631477,
+          "artifact_zip_sha256": "fe004a778f6d9ddaf468381c60effbc2e93c56d45552f943be4c21cfb87f6745",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T16:05:40Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5724,
+          "job_id": 160655381811,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "201e397a8375bed69a5a21f39b9f055ab77c1d601a0d038b985209df50b8b19b"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
         }
       ],
       "reviewed_pipeline_compatibility": {
@@ -1093,6 +1116,112 @@
         "series": "25.12",
         "subtarget": "mt7629",
         "target": "mediatek",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17926662315,
+          "artifact_zip_sha256": "0faba6dc8becff744300f0ebd832c85c935b5c64618564f5a3e21934e98d18b3",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T17:55:04Z",
+          "conclusion": "success",
+          "elapsed_seconds": 6484,
+          "job_id": 160655381799,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "2204ac32081971bc9995fc628f1dcebe4514e56b5297c6ed4d9c3aa1fdb110b2"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "2204ac32081971bc9995fc628f1dcebe4514e56b5297c6ed4d9c3aa1fdb110b2",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a7",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a7",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "mediatek-mt7629-arm_cortex-a7",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "3cebd10c450c2a487e5b07c6dacd4c9187bc4c699ce2daadd4c84726b55dd1f4",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/mt7629/openwrt-sdk-25.12.6-mediatek-mt7629_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "mt7629",
+        "target": "mediatek",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17926508175,
+          "artifact_zip_sha256": "1028e5d07df2e6f24a5135c3ed87fd94d32b2e5ced0cdd215fda1bf16d015a2e",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T17:58:49Z",
+          "conclusion": "success",
+          "elapsed_seconds": 6182,
+          "job_id": 160655381809,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "45547d7769130091b52ce0dee91ae7531d36d2c900f864cb399157b416a5411c"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "45547d7769130091b52ce0dee91ae7531d36d2c900f864cb399157b416a5411c",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "powerpc64_e5500",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "powerpc64_e5500",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "qoriq-generic-powerpc64_e5500",
+        "sdk_mode": "standard",
+        "sdk_sha256": "434b91ff42e652e29d21f3c461db9b013a7993e38e3dc5c15d127510541eb4ad",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/qoriq/generic/openwrt-sdk-25.12.6-qoriq-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "qoriq",
         "track": "apk-25",
         "vendor": "openwrt"
       }
