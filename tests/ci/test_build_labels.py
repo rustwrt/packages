@@ -14,7 +14,8 @@ import resolve_build_matrix
 def entry(fmt, series, *archs):
     return {"format": fmt, "series": series, "sdk_id": "malta-be64",
             "architecture": "mips64_mips64r2",
-            "packages": [{"published_architecture": arch} for arch in archs]}
+            "packages": [{"published_architecture": arch, "state_key": f"{fmt}|{series}|{arch}|{i}"}
+                         for i, arch in enumerate(archs)]}
 
 
 class BuildDisplayLabelTests(unittest.TestCase):
@@ -34,15 +35,35 @@ class BuildDisplayLabelTests(unittest.TestCase):
         original = deepcopy(matrix)
         resolve_build_matrix.assign_display_names(matrix)
         self.assertEqual([s["display_name"] for s in matrix],
-            ["Build IPK 25.12 (all) [2/2]", "Build APK 25.12 (all)",
-             "Build IPK 25.12 (all) [1/2]"])
+            ["Build IPK 25.12 (all) · 1 package [2/2]", "Build APK 25.12 (all) · 1 package",
+             "Build IPK 25.12 (all) · 1 package [1/2]"])
         self.assertEqual(len({s["display_name"] for s in matrix}), len(matrix))
         for shard in matrix:
             shard.pop("display_name")
         self.assertEqual(matrix, original)
         matrix.reverse()
         resolve_build_matrix.assign_display_names(matrix)
-        self.assertEqual(matrix[0]["display_name"], "Build IPK 25.12 (all) [1/2]")
+        self.assertEqual(matrix[0]["display_name"], "Build IPK 25.12 (all) · 1 package [1/2]")
+
+    def test_count_unique_selected_outputs_across_formats_and_duplicate_titles(self):
+        from copy import deepcopy
+        apk = entry("apk", "25.12", *["all"] * 5)
+        ipk = entry("ipk", "25.12", *["all"] * 5)
+        # A repeated state key never inflates the display count.
+        ipk["packages"].append(dict(ipk["packages"][0]))
+        matrix = [{"id": "both", "entries": [apk, ipk]},
+                  {"id": "z", "entries": [entry("apk", "25.12", "all")]},
+                  {"id": "a", "entries": [entry("apk", "25.12", "all", "all", "all")]}]
+        baseline = deepcopy(matrix)
+        resolve_build_matrix.assign_display_names(matrix)
+        self.assertEqual([s["display_name"] for s in matrix], [
+            "Build APK 25.12 (all) + IPK 25.12 (all) · 10 packages",
+            "Build APK 25.12 (all) · 1 package [2/2]",
+            "Build APK 25.12 (all) · 3 packages [1/2]",
+        ])
+        for shard in matrix:
+            shard.pop("display_name")
+        self.assertEqual(matrix, baseline)
 
     def test_native(self):
         self.assertEqual(resolve_build_matrix.build_display_name(
@@ -86,7 +107,7 @@ class BuildDisplayLabelTests(unittest.TestCase):
             sdk_sizes={("1" * 64, "https://example.test/sdk.tar.zst"): 100})
         self.assertEqual(len(result["matrix"]["include"]), 1)
         shard = result["matrix"]["include"][0]
-        self.assertEqual(shard["display_name"], "Build APK 25.12 (all)")
+        self.assertEqual(shard["display_name"], "Build APK 25.12 (all) · 1 package")
         self.assertEqual(shard["entries"][0]["architecture"], "mips64_mips64r2")
         self.assertEqual(shard["entries"][0]["packages"][0]["published_architecture"], "all")
 

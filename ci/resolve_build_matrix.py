@@ -280,7 +280,13 @@ def assign_display_names(matrix: list[dict[str, object]]) -> None:
         ordered = sorted(shards, key=lambda shard: str(shard["id"]))
         total = len(ordered)
         for number, shard in enumerate(ordered, start=1):
-            shard["display_name"] = f"{label} [{number}/{total}]" if total > 1 else label
+            ordinal = f" [{number}/{total}]" if total > 1 else ""
+            # Count planned output identities, not prerequisites compiled by
+            # the SDK, and never collapse distinct APK/IPK state keys.
+            count = len({str(package["state_key"])
+                         for entry in shard["entries"] for package in entry["packages"]})
+            noun = "package" if count == 1 else "packages"
+            shard["display_name"] = f"{label} · {count} {noun}{ordinal}"
 
 
 def resolve(root: Path, package_data: dict[str, object], architecture_data: dict[str, object],
