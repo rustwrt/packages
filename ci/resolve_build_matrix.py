@@ -23,6 +23,8 @@ FINGERPRINT_SCHEMA = 4
 # production and therefore MUST invalidate any previously verified build.
 BUILD_PIPELINE_INPUTS = (
     "ci/build_sdk.py",
+    "ci/sdk_kmod_guard.py",
+    "ci/sdk_kmod_transaction.py",
     "ci/build_shard.py",
     "ci/build_cache.py",
     "ci/sdk_cache.py",

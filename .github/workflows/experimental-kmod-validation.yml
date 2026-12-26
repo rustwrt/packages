@@ -1,0 +1,90 @@
+name: Experimental SDK Kmod validation (no publication)
+on:
+  push:
+    branches:
+      - 'ci/kmod-validation-*'
+permissions:
+  contents: read
+concurrency:
+  group: rustwrt-experimental-kmod-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'rustwrt/packages' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci/kmod-validation-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Verify pinned source ancestry and fail-closed transaction tests
+        run: |
+          git merge-base --is-ancestor fcf01a5605f7540560b66fbd9a9158fb218b44be HEAD
+          git diff --exit-code fcf01a5605f7540560b66fbd9a9158fb218b44be -- net luci utils repository .github/workflows/build-packages.yml .github/workflows/incremental-publish.yml .github/workflows/cleanup-releases.yml .github/workflows/verify-packages.yml
+          test "$(git diff --name-only fcf01a5605f7540560b66fbd9a9158fb218b44be -- .github/workflows)" = ".github/workflows/experimental-kmod-validation.yml"
+          python -m unittest discover -s tests/ci -v
+  native-validation:
+    needs: preflight
+    name: Test ${{ matrix.format }} · ${{ matrix.arm }} (6 packages)
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        format: [apk, ipk]
+        arm: [baseline, optimized]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install host prerequisites
+        run: python -m pip install --disable-pip-version-check setuptools
+      - name: Run constrained cold native build
+        env:
+          FORMAT: ${{ matrix.format }}
+          ARM: ${{ matrix.arm }}
+        run: |
+          python ci/kmod_canary.py run --mode "$FORMAT" --arm "$ARM" --output "$RUNNER_TEMP/kmod-validation" --scratch "$RUNNER_TEMP/kmod-work"
+      - name: Preserve quarantined canary evidence, not release artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: kmod-canary-evidence-${{ matrix.format }}-${{ matrix.arm }}
+          path: ${{ runner.temp }}/kmod-validation/
+          if-no-files-found: error
+          retention-days: 5
+  compare:
+    needs: native-validation
+    if: always() && needs.native-validation.result != 'skipped'
+    name: Compare independent native builds (no publication)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: kmod-canary-evidence-*
+          path: ${{ runner.temp }}/kmod-evidence
+      - name: Verify exact evidence, proof and semantic equality
+        run: python ci/kmod_canary.py compare --input "$RUNNER_TEMP/kmod-evidence" --output "$RUNNER_TEMP/kmod-summary.json" --scratch "$RUNNER_TEMP/kmod-compare-sdk"
+      - name: Preserve comparison report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: kmod-canary-comparison
+          path: ${{ runner.temp }}/kmod-summary.json
+          if-no-files-found: error
+          retention-days: 5
