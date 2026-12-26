@@ -127,32 +127,30 @@ jobs:
               --run-id "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA" --artifact-id "$TRIGGER_ID" --digest "$TRIGGER_DIGEST" \
               --plan "$RUNNER_TEMP/plan/plan.json")
           fi
-          echo "trigger_name=$trigger_name" >> "$GITHUB_OUTPUT"
-          if [[ -n "$trigger_name" ]]; then
-            # The verified triggering artifact is sufficient to proceed;
-            # download-artifact inventories all source package artifacts.
-            total=1
-            echo "Verified triggering shard: $trigger_name"
-          else
-            total=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" \
-              --jq '[.artifacts[] | select((.name | startswith("package-")) and (.expired == false))] | length')
-            echo "Completed shard artifacts (first inventory page): $total"
-          fi
-          echo "count=$total" >> "$GITHUB_OUTPUT"
+          # Freeze all currently visible, source-correlated shard IDs. v8
+          # flattens a single artifact, so choose its named destination here.
+          # A later completed shard is handled by its own dispatch/catch-up.
+          python ci/publisher_download.py inventory --repo "$GITHUB_REPOSITORY" \
+            --run-id "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA" \
+            --trigger-name="$trigger_name" --trigger-id="$TRIGGER_ID" --trigger-digest="$TRIGGER_DIGEST" \
+            --plan "$RUNNER_TEMP/plan/plan.json" --inventory "$RUNNER_TEMP/artifact-inventory.json" \
+            --github-output "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.inventory.outputs.count != '0'
         with:
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
-          pattern: package-*
-          path: ${{ runner.temp }}/builds
+          artifact-ids: ${{ steps.inventory.outputs.artifact_ids }}
+          path: ${{ runner.temp }}/builds${{ steps.inventory.outputs.download_suffix }}
+          merge-multiple: false
+          digest-mismatch: error
       - name: Verify triggering shard was downloaded
-        if: steps.inventory.outputs.trigger_name != ''
-        env:
-          TRIGGER_NAME: ${{ steps.inventory.outputs.trigger_name }}
+        if: steps.inventory.outputs.count != '0'
         run: |
-          test -d "$RUNNER_TEMP/builds/$TRIGGER_NAME"
-          test -n "$(find "$RUNNER_TEMP/builds/$TRIGGER_NAME" -type f -name result.json -print -quit)"
+          # Missing IDs can produce a warning rather than failure in v8. The
+          # actual named layout and all planned SDK results must match exactly.
+          python ci/publisher_download.py verify --root "$RUNNER_TEMP/builds" \
+            --plan "$RUNNER_TEMP/plan/plan.json" --inventory "$RUNNER_TEMP/artifact-inventory.json"
       - name: Download current rolling stable assets
         if: steps.inventory.outputs.count != '0'
         env:
