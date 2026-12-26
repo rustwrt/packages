@@ -120,7 +120,7 @@ jobs:
           retention-days: 14
 
   build:
-    name: Build ${{ matrix.id }} (${{ matrix.entry_count }} SDKs)
+    name: Build ${{ matrix.entry_count > 1 && join(matrix.entries.*.format, '+') || (matrix.entries[0].format == 'apk' && 'APK' || 'IPK') }} ${{ join(matrix.entries.*.series, '+') }} ${{ join(matrix.entries.*.sdk_id, '+') }} (${{ matrix.tracks }})
     needs: plan
     if: needs.plan.outputs.has_builds == 'true'
     strategy:
