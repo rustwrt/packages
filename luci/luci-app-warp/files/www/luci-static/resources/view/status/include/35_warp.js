@@ -28,6 +28,10 @@ function statusLabel(item) {
  var age = handshake(item.latest_handshake);
  if (age == null || age > 180)
   return item.error_code === 'HANDSHAKE_TIMEOUT' ? _('Handshake timeout', 'luci-app-warp') : _('Interface up; handshake pending or stale', 'luci-app-warp');
+ if (item.warp_mode === 'plus') return 'WARP+';
+ if (item.warp_mode === 'on') return 'WARP';
+ if (item.warp_mode === 'off') return _('WARP off', 'luci-app-warp');
+ if (item.warp_mode === 'mixed') return _('Mixed', 'luci-app-warp');
  if (item.internet_ipv4 || item.internet_ipv6) return _('Handshake OK; Internet recently verified', 'luci-app-warp');
  return _('Handshake OK; Internet unverified', 'luci-app-warp');
 }

@@ -1,6 +1,7 @@
 // Cloudflare WARP account/session helper. Invoke only via warp-reg (lock and umask).
 import * as fs from 'fs';
 import { cursor } from 'uci';
+import { default_model } from '/usr/lib/warp/warp-model.uc';
 
 const root = '/tmp/warp', accounts = '/etc/warp-reg/accounts';
 let bind_config = '';
@@ -67,7 +68,7 @@ function canonicalize_profile(ref,a) {
         die('profile credential conflict');
     if (stored) {
         // Existing canonical metadata wins; fill missing attributes only.
-        for (let field in ['profile_name','issued_license','account_id','version'])
+        for (let field in ['profile_name','issued_license','account_id','version','model'])
             if (stored[field]==null&&a[field]!=null) stored[field]=a[field];
         a=stored;
     }
@@ -213,6 +214,7 @@ function session_data(data,privatepath) {
     if (addr.v6!=null) out.ipv6=addr.v6;
     return out;
 }
+function valid_model(s) { return str(s)&&length(s)>0&&length(s)<=128&&trim(s)==s&&!match(s,/[[:cntrl:]]/); }
 function registration_payload(input,key) {
     if (input==null) input={};
     if (!obj(input)) die('invalid registration parameters');
@@ -225,8 +227,11 @@ function registration_payload(input,key) {
     let p=fs.popen("date -u +%Y-%m-%dT%H:%M:%SZ",'r');
     let tos=p?trim(p.read(64)||''):'';
     if (!p||p.close()!=0||!match(tos,/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/)) die('invalid registration timestamp');
-    return {key:key,install_id:field('install_id','',256),fcm_token:'',tos:tos,type:field('type','Android',64),
-        model:field('model','PC',128),locale:field('locale','en_US',32),warp_enabled:true,
+    let model=field('model',default_model(),128);
+    if (!valid_model(model)) die('invalid registration parameter: model');
+    // The Android API determines type itself; model is an independent string.
+    return {key:key,install_id:field('install_id','',256),fcm_token:'',tos:tos,
+        model:model,locale:field('locale','en_US',32),warp_enabled:true,
         serial_number:field('serial_number','',256),os_version:field('os_version','16.0.0',64),
         key_type:'curve25519',tunnel_type:'wireguard'};
 }
@@ -266,6 +271,10 @@ function register_account(path,options,retain) {
     }
     let v=api(a,'GET');
     if (v[0]!='200'||!obj(v[1])||v[1].id!=a.device_id||v[1].key!=key||!session_data(v[1],'')) die('registered account could not be verified'+suffix(v),http_exit(v));
+    if (valid_model(v[1].model)) {
+        a.model=v[1].model;
+        if (retain&&!save_json(path,a)) die('cannot store verified model');
+    }
     let verified_license=issued_license(v[1]);
     if (verified_license&&a.issued_license!=verified_license) {
         a.issued_license=verified_license;
@@ -323,13 +332,15 @@ function interface_account(iface) {
         }
         if (!automatic) die('selected device profile not found');
     }
+    let model=interface_option(iface,'device_model');
+    if (model!=null&&model!=''&&!valid_model(model)) die('invalid registration parameter: model');
     let reservation=reserve_fresh();
     let saved={account:reservation[1]};
     if (new_profile_request(selected)) saved.request=selected;
     if (!save_json(binding,saved)) die('cannot store interface account binding');
     // Persist a temporary registration reference before making the request.
     // Once Cloudflare returns its actual UUID, promote to that filename.
-    let a=register_account(reservation[0],{},true);
+    let a=register_account(reservation[0],{model:model||default_model()},true);
     let p=canonicalize_profile(reservation[1],a);
     saved.account=p.reference;
     if (!save_json(binding,saved)) die('cannot save device profile binding');
@@ -577,6 +588,163 @@ function refresh_profile_name(a,path) {
         }
     }
 }
+// Explicit root-only portable backup. No WireGuard private key is stored in
+// a device profile; session keys are generated/rotated when connecting.
+const backup_format='rustwrt-warp-device-profile', bulk_format='rustwrt-warp-device-profiles';
+const backup_limit=24576,profile_limit=16;
+function backup_token_ok(s) {
+    return str(s)&&length(s)>=8&&length(s)<=4096&&match(s,/^[A-Za-z0-9._~+\/=-]+$/);
+}
+function backup_record(a) {
+    if (!valid_account(a)||!backup_token_ok(a.access_token)) die('unsupported profile credential format',79);
+    if (a.remote_delete_accepted==true) die('Cloudflare deletion pending verification',76);
+    let out={format:backup_format,version:1,device_id:a.device_id,access_token:a.access_token};
+    if (valid_device_name(a.profile_name)) out.profile_name=a.profile_name;
+    if (valid_license(a.issued_license)) out.issued_license=a.issued_license;
+    if (valid_model(a.model)) out.model=a.model;
+    // account_id is account metadata, not registration identity; omit a cached value that may be stale after license rebinding.
+    return out;
+}
+// Enumerate without migrating or writing any profile. A conflict or malformed
+// saved profile must not silently disappear from an 'all profiles' backup.
+function backup_accounts(id,all) {
+    let entries=fs.lsdir(accounts),seen={};
+    if (type(entries)!='array') die('cannot inspect saved device profiles');
+    for (let entry in entries) {
+        let m=match(entry,/^([A-Za-z0-9_-]+)[.]json$/);
+        if (!m||!profile_ref_ok(m[1])) continue;
+        let a=read_json(accounts+'/'+entry,65536);
+        if (!all&&m[1]!=id&&(!obj(a)||a.device_id!=id)) continue;
+        if (!valid_account(a)||(uuid_ok(m[1])&&m[1]!=a.device_id)) die('invalid saved device profile',79);
+        let ref=a.device_id;
+        if (seen[ref]&&seen[ref].access_token!=a.access_token) die('profile credential conflict',79);
+        if (a.remote_delete_accepted==true||(seen[ref]&&seen[ref].remote_delete_accepted==true))
+            die('Cloudflare deletion pending verification',76);
+        if (!seen[ref]||m[1]==ref) seen[ref]=a;
+    }
+    return seen;
+}
+function profile_backup(id,all) {
+    if (!all&&!uuid_ok(id)) die('invalid device ID',79);
+    let seen=backup_accounts(id,all),out;
+    if (all) {
+        let items=[];
+        for (let ref in seen) {
+            if (length(items)>=profile_limit) die('too many profiles for one backup; use individual backups',79);
+            push(items,backup_record(seen[ref]));
+        }
+        if (!length(items)) die('device profile not found',77);
+        out={format:bulk_format,version:1,profiles:items};
+    } else {
+        if (!uuid_ok(id)) die('invalid device ID',79);
+        if (!seen[id]) die('device profile not found',77);
+        out=backup_record(seen[id]);
+    }
+    let encoded=sprintf('%J',out);
+    if (length(encoded)>backup_limit-1) die('profile backup too large; use individual backups',79);
+    printf('%s\n',encoded);
+}
+function edit_profile_model(id) {
+    if (!uuid_ok(id)) die('invalid device ID',79);
+    let raw=fs.stdin.read(1025),req=decode(raw);
+    if (!str(raw)||length(raw)>1024||!obj(req)||!valid_model(req.model)) die('invalid device model',79);
+    let p=lookup_profile(id);
+    if (!p||p.reference!=id) die('device profile not found',77);
+    let a=p.account;
+    if (a.remote_delete_accepted==true) die('Cloudflare deletion pending verification',76);
+    let before=api(a,'GET',null,null,true);
+    if (before[0]!='200') die('model update read failed'+suffix(before),http_exit(before)==75?75:78);
+    if (!obj(before[1])||before[1].id!=a.device_id) die('device identity mismatch',78);
+    if (before[1].model!=req.model) {
+        let updated=api(a,'PATCH',{model:req.model},null,true);
+        if (updated[0]!='200'&&updated[0]!='204')
+            die('model update failed'+suffix(updated),http_exit(updated)==75?75:78);
+        let check=api(a,'GET',null,null,true);
+        if (check[0]!='200'||!obj(check[1])||check[1].id!=a.device_id||check[1].model!=req.model)
+            die('model update could not be verified'+suffix(check),http_exit(check)==75?75:78);
+    }
+    a.model=req.model;
+    if (!save_json(p.path,a)) die('cannot cache verified device model');
+    print('PROFILE_MODEL_UPDATED\n');
+}
+function validate_backup(a) {
+    if (!obj(a)||a.format!=backup_format||type(a.version)!='int'||a.version!=1||
+        !uuid_ok(a.device_id)||!backup_token_ok(a.access_token)) die('invalid device profile backup',79);
+    let allowed=['format','version','device_id','access_token','profile_name','issued_license','model','account_id'];
+    for (let field in a) if (index(allowed,field)<0) die('invalid device profile backup field',79);
+    if ((a.profile_name!=null&&!valid_device_name(a.profile_name))||
+        (a.issued_license!=null&&!valid_license(a.issued_license))||
+        (a.model!=null&&!valid_model(a.model))||
+        (a.account_id!=null&&!uuid_ok(a.account_id))) die('invalid device profile backup metadata',79);
+}
+function import_profile() {
+    let raw=fs.stdin.read(backup_limit+1),envelope=decode(raw);
+    if (!str(raw)||length(raw)>backup_limit||!obj(envelope)) die('invalid device profile backup',79);
+    let records;
+    if (envelope.format==bulk_format) {
+        if (type(envelope.version)!='int'||envelope.version!=1||type(envelope.profiles)!='array'||
+            !length(envelope.profiles)||length(envelope.profiles)>profile_limit)
+            die('invalid bulk device profile backup',79);
+        for (let field in envelope) if (index(['format','version','profiles'],field)<0)
+            die('invalid bulk device profile backup field',79);
+        records=envelope.profiles;
+    } else records=[envelope];
+    let seen={},existing={},entries=fs.lsdir(accounts);
+    if (type(entries)!='array') die('cannot inspect saved device profiles');
+    for (let entry in entries) {
+        if (!match(entry,/^[A-Za-z0-9_-]+[.]json$/)) continue;
+        let other=read_json(accounts+'/'+entry,65536);
+        if (obj(other)&&uuid_ok(other.device_id)) existing[other.device_id]=true;
+    }
+    // Validate the entire envelope and check all local conflicts before any
+    // network call or filesystem mutation. A pending deletion also conflicts.
+    for (let a in records) {
+        validate_backup(a);
+        let id=a.device_id,path=account_path(id);
+        if (seen[id]) die('duplicate device ID in backup',79);
+        if (existing[id]||fs.stat(path)||fs.lstat(path)) die('device profile already exists',76);
+        seen[id]=true;
+    }
+    let verified=[];
+    for (let a in records) {
+        // Verify only this exact registration with its own credential.
+        // No registration, account binding, name or key mutation.
+        let r=api(a,'GET',null,null,true);
+        if (r[0]!='200') die('device profile credential verification failed'+suffix(r),http_exit(r)==75?75:78);
+        let remote=r[1],account=obj(remote)&&obj(remote.account)?remote.account:null;
+        if (!obj(remote)||remote.id!=a.device_id||(a.account_id!=null&&(!account||account.id!=a.account_id)))
+            die('device profile identity mismatch',78);
+        let out={device_id:a.device_id,access_token:a.access_token};
+        if (obj(account)&&uuid_ok(account.id)) out.account_id=account.id;
+        if (valid_device_name(remote.name)) out.profile_name=remote.name;
+        else if (valid_device_name(a.profile_name)) out.profile_name=a.profile_name;
+        if (valid_model(remote.model)) out.model=remote.model;
+        let license=issued_license(remote);
+        if (license) out.issued_license=license;
+        push(verified,out);
+    }
+    // All remote identities have been verified. Stage root-only files on
+    // the same filesystem, then rename under the global warp-reg lock.
+    let dir=fs.mkdtemp(accounts+'/.import.XXXXXX');
+    if (!dir) die('cannot create profile import workspace');
+    let created=[],ok=true;
+    for (let a in verified) {
+        let tmp=dir+'/'+a.device_id+'.json';
+        if (!write_file(tmp,sprintf('%J',a))) {ok=false;break;}
+    }
+    if (ok) for (let a in verified) {
+        let path=account_path(a.device_id),tmp=dir+'/'+a.device_id+'.json';
+        if (fs.stat(path)||fs.lstat(path)||!fs.rename(tmp,path)) {ok=false;break;}
+        push(created,path);
+    }
+    let rollback_ok=true;
+    if (!ok) for (let path in created) if (!fs.unlink(path)) rollback_ok=false;
+    for (let a in verified) fs.unlink(dir+'/'+a.device_id+'.json');
+    fs.rmdir(dir);
+    if (!rollback_ok) die('profile import rollback incomplete; inspect saved profiles',78);
+    if (!ok) die('cannot save verified device profiles');
+    printf('%J\n',{imported:length(verified)});
+}
 function cleanup(dest) {
     for (let file in ['private.key','session.json','underlay.route','health4','health6','health-state','owner']) fs.unlink(dest+'/'+file);
     return fs.rmdir(dest);
@@ -584,6 +752,9 @@ function cleanup(dest) {
 function mask_id(id) { return substr(id,0,4)+'...'+substr(id,-4); }
 function main(args) {
     let command=args[0],name=args[1],extra=args[2],device=args[3],owner=args[4];
+    if (command=='backup-profile'||command=='backup-all-profiles') { profile_backup(name,command=='backup-all-profiles'); return; }
+    if (command=='import-profile') { import_profile(); return; }
+    if (command=='edit-profile-model') { edit_profile_model(name); return; }
     if (command=='migrate-profiles') { migrate_profiles(); print('profile migration complete\n'); return; }
     if (command=='delete-profile'||command=='delete-profile-remote') { delete_profile(name,command=='delete-profile-remote'); return; }
     if (command=='default-name') {
@@ -661,12 +832,12 @@ function main(args) {
         printf('%J\n',{device_id_masked:mask_id(a.device_id),enabled:r[1].enabled==true,registered:true});
     } else if (command=='session'||randomMode||freshMode) {
         if (!name_ok(extra)) die('invalid interface name');
-        let a,profile_ref=null;
+        let a,profile_ref=null,profile_path=null;
         if (freshMode) {
             name='fresh-'+extra;
             if (fs.stat(root+'/account-'+name+'.lease')||fs.stat(root+'/session-'+extra+'/owner')) die('session is already in use');
             let profile=interface_account(extra);
-            a=profile.account;profile_ref=profile.reference;
+            a=profile.account;profile_ref=profile.reference;profile_path=profile.path;
             if (a.remote_delete_accepted==true) die('Cloudflare device deletion pending verification');
             let shared_now=length(shared_session_paths(a,extra))>0;
             let license_changed=apply_license(a,extra,shared_now);
@@ -710,6 +881,21 @@ function main(args) {
         data.account=name; data.account_mode=freshMode?'fresh':randomMode?'random':'custom';
         data.device_id=a.device_id; data.device_id_masked=mask_id(a.device_id); data.started_at=time();
         if (profile_ref) data.profile_ref=profile_ref;
+        if (valid_model(after[1].model)) {
+            data.model=after[1].model;
+            if (profile_path&&a.model!=data.model) {
+                a.model=data.model;
+                if (!save_json(profile_path,a)) warn('warp-reg: cannot cache verified model\n');
+            }
+        }
+        // Account entitlement metadata describes the last successful API read,
+        // not whether the current tunnel is actually carrying WARP+ traffic.
+        let remote_account=after[1].account;
+        if (obj(remote_account)) {
+            if (str(remote_account.account_type)&&match(remote_account.account_type,/^[A-Za-z0-9_-]{1,32}$/))
+                data.account_type=remote_account.account_type;
+            if (type(remote_account.warp_plus)=='bool') data.account_warp_plus=remote_account.warp_plus;
+        }
         if (device) data.underlay_device=device;
         if (!write_file(dest+'/session.json',sprintf('%J',data))) fail('cannot store session config');
         print('session created\n');

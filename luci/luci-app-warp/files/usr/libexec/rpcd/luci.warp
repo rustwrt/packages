@@ -2,11 +2,13 @@
 import * as fs from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
+import { default_model } from '/usr/lib/warp/warp-model.uc';
 
 function name_ok(s,n) { return type(s)=='string' && length(s)<=n && match(s,/^[A-Za-z0-9_][A-Za-z0-9_-]*$/); }
 function uuid_ok(s) { return type(s)=='string'&&match(s,/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/); }
 function profile_ref_ok(s) { return uuid_ok(s)||(name_ok(s,32)&&s!='new'&&!match(s,/^new-/)); }
 function device_ok(s) { return type(s)=='string'&&length(s)<=15&&match(s,/^[A-Za-z0-9_.-]+$/); }
+function valid_model(s) { return type(s)=='string'&&length(s)>0&&length(s)<=128&&trim(s)==s&&!match(s,/[[:cntrl:]]/); }
 function read(path,limit) {
     let f=fs.open(path,'r'); if (!f) return null;
     let s=f.read(limit+1); f.close();
@@ -21,9 +23,15 @@ function line(cmd) {
     return rc==0&&type(data)=='string'&&length(data)<=4096?split(data,'\n')[0]:null;
 }
 function public_ip(iface,family) {
-    let m=match(read('/tmp/warp/session-'+iface+'/health'+family,128)||'',/^([0-9]+) ([0-9a-fA-F.:]+)/);
-    if (!m||length(m[2])>64||int(m[1])>time()) return [null,null];
-    let age=time()-int(m[1]); return [age<=180?m[2]:null,age];
+    let m=match(read('/tmp/warp/session-'+iface+'/health'+family,128)||'',/^([0-9]+) ([0-9a-fA-F.:]+)( (on|plus|off))?\n?$/);
+    if (!m||length(m[2])>64||int(m[1])>time()) return [null,null,null];
+    let age=time()-int(m[1]),mode=age<=180?m[4]||null:null;
+    // Preserve old two-field health files for Internet verification, but
+    // do not infer the WARP mode without a recent trace.
+    return [age<=180&&mode!='off'?m[2]:null,age,mode];
+}
+function current_warp_mode(v4,v6) {
+    return v4&&v6&&v4!=v6?'mixed':v4||v6||'unknown';
 }
 function refresh(i,a4,a6) {
     let now=time(),hs=i.latest_handshake;
@@ -46,7 +54,7 @@ function status_for(c,b,iface) {
     if (mode!='random'&&mode!='custom') mode='fresh';
     let underlay=c.get('network',iface,'tunlink');
     let i={interface:iface,account_mode:mode,account_stored:false,up:false,pending:false,available:false,state:'unavailable',
-        internet_ipv4:false,internet_ipv6:false};
+        internet_ipv4:false,internet_ipv6:false,warp_mode:'down',warp_ipv4:null,warp_ipv6:null};
     if (underlay!=null) i.underlay_interface=underlay;
     let net=b?b.call('network.interface.'+iface,'status',{}):null;
     if (net&&type(net.up)=='bool'&&type(net.pending)=='bool') {
@@ -73,6 +81,9 @@ function status_for(c,b,iface) {
         if (type(session.endpoint)=='string'&&length(session.endpoint)<=64&&match(session.endpoint,/^([0-9.]+|\[[0-9a-fA-F:.]+\]):[0-9]+$/)) i.endpoint=session.endpoint;
         if (device_ok(session.underlay_device)) i.underlay_device=session.underlay_device;
         if (type(session.started_at)=='int'&&session.started_at>0&&session.started_at<=time()) i.started_at=session.started_at;
+        if (valid_model(session.model)) i.model=session.model;
+        if (type(session.account_type)=='string'&&match(session.account_type,/^[A-Za-z0-9_-]{1,32}$/)) i.account_type=session.account_type;
+        if (type(session.account_warp_plus)=='bool') i.account_warp_plus=session.account_warp_plus;
         if(i.up) for (let family in ['ipv4','ipv6']) {
             let address=session[family],actual=net[family+'-address'];
             if(type(address)!='string'||length(address)>45||!match(address,/^[0-9a-fA-F:.]+$/)) continue;
@@ -98,6 +109,8 @@ function status_for(c,b,iface) {
     let p4=public_ip(iface,'4'),p6=public_ip(iface,'6');
     i.public_ipv4=p4[0];i.public_ipv6=p6[0];
     i.internet_ipv4=p4[0]!=null;i.internet_ipv6=p6[0]!=null;
+    i.warp_ipv4=p4[2];i.warp_ipv6=p6[2];
+    i.warp_mode=current_warp_mode(p4[2],p6[2]);
     if(i.up) refresh(i,p4[1],p6[1]);
     return i;
 }
@@ -144,6 +157,36 @@ function delete_profile(ref,scope) {
     if (output=='REMOTE_RECEIPT_FAILED') return {error:'CLOUDFLARE_RECEIPT_FAILED'};
     return {error:rc==76?'PROFILE_IN_USE':rc==77?'PROFILE_NOT_FOUND':rc==75?'TRY_AGAIN':'DELETE_FAILED'};
 }
+function backup_profile(ref,all) {
+    if (!all&&!uuid_ok(ref)) return {error:'INVALID_DEVICE'};
+    let cmd=all?'/usr/sbin/warp-reg backup-all-profiles':'/usr/sbin/warp-reg backup-profile '+ref;
+    let p=fs.popen(cmd+' 2>/dev/null','r');
+    if (!p) return {error:'BACKUP_FAILED'};
+    let raw=p.read(24577),rc=p.close();
+    if (rc!=0||type(raw)!='string'||length(raw)>24576||!decode(raw))
+        return {error:rc==76?'PROFILE_DELETE_PENDING':rc==77?'PROFILE_NOT_FOUND':rc==75?'TRY_AGAIN':rc==79?'BACKUP_LIMIT_OR_INVALID':'BACKUP_FAILED'};
+    return {backup:raw};
+}
+function import_profile(backup) {
+    if (type(backup)!='string'||length(backup)>24576||!length(backup)) return {error:'INVALID_BACKUP'};
+    // Never pass backup content (access_token) as a command-line argument.
+    let p=fs.popen('/usr/sbin/warp-reg import-profile >/dev/null 2>/dev/null','w');
+    if (!p) return {error:'IMPORT_FAILED'};
+    p.write(backup);let rc=p.close();
+    if (rc==0) {
+        let envelope=decode(backup);
+        return {ok:true,imported:type(envelope.profiles)=='array'?length(envelope.profiles):1};
+    }
+    return {error:rc==76?'PROFILE_EXISTS':rc==78?'PROFILE_VERIFY_FAILED':rc==79?'INVALID_BACKUP':rc==75?'TRY_AGAIN':'IMPORT_FAILED'};
+}
+function edit_profile_model(ref,model) {
+    if (!uuid_ok(ref)||!valid_model(model)) return {error:'INVALID_MODEL'};
+    let p=fs.popen('/usr/sbin/warp-reg edit-profile-model '+ref+' >/dev/null 2>/dev/null','w');
+    if (!p) return {error:'MODEL_UPDATE_FAILED'};
+    p.write(sprintf('%J',{model:model}));let rc=p.close();
+    if (rc==0) return {ok:true};
+    return {error:rc==76?'PROFILE_DELETE_PENDING':rc==77?'PROFILE_NOT_FOUND':rc==79?'INVALID_MODEL':rc==75?'TRY_AGAIN':'MODEL_UPDATE_FAILED'};
+}
 function profiles_for(iface) {
     if (iface!=null&&!name_ok(iface,15)) return {error:'invalid interface'};
     let dir='/etc/warp-reg/accounts',items=[],seen={},aliases={};
@@ -160,6 +203,7 @@ function profiles_for(iface) {
         if (seen[id]==null||m[1]==id) seen[id]={ref:id,device_id:id,
             device_id_masked:substr(id,0,4)+'...'+substr(id,-4),
             profile_name:valid_profile_name(a.profile_name)?a.profile_name:null,
+            model:valid_model(a.model)?a.model:null,
             remote_delete_pending:a.remote_delete_accepted==true,
             license_key:valid_license(a.issued_license)?a.issued_license:null};
     }
@@ -170,33 +214,37 @@ function profiles_for(iface) {
     }
     for (let id in seen) push(items,seen[id]);
     sort(items,function(a,b){return a.ref<b.ref?-1:a.ref>b.ref?1:0;});
-    let hostname=hostname_device_name();
+    let hostname=hostname_device_name(),model_default=default_model();
     if (iface==null) {
         let list=[];
         for (let item in items) push(list,{ref:item.ref,device_id:item.device_id,
-            profile_name:item.profile_name||hostname,remote_delete_pending:item.remote_delete_pending,used_by:profile_usage(item.ref,aliases)});
-        return {profiles:list,hostname:hostname};
+            profile_name:item.profile_name||hostname,model:item.model,remote_delete_pending:item.remote_delete_pending,used_by:profile_usage(item.ref,aliases)});
+        return {profiles:list,hostname:hostname,default_model:model_default};
     }
     let binding=decode(read('/etc/warp-reg/binding-'+iface+'.json',4096));
     let bound=binding&&profile_ref_ok(binding.account)?aliases[binding.account]||binding.account:null;
     let lp=decode(read('/etc/warp-reg/license-'+iface+'.json',8192));
     let np=decode(read('/etc/warp-reg/device-name-'+iface+'.json',8192));
     let error=lp&&type(lp.last_error)=='string'&&match(lp.last_error,/^[0-9]{3}$/)?lp.last_error:null;
-    return {profiles:items,aliases:aliases,bound:bound,hostname:hostname,
+    return {profiles:items,aliases:aliases,bound:bound,hostname:hostname,default_model:model_default,
         binding_request:binding&&name_ok(binding.request,32)?binding.request:null,
         preferred_license:lp&&valid_license(lp.license_key)?lp.license_key:null,
         preferred_name:np&&valid_profile_name(np.device_name)?np.device_name:null,license_error:error,
         license_applied:lp&&type(lp.applied_device_id)=='string'?true:false};
 }
 function main() {
-    if(ARGV[0]=='list') { print('{"status":{"interface":""},"status_all":{},"profiles":{"interface":""},"profile_list":{},"delete_profile":{"ref":"","scope":""}}\n'); return; }
-    if(ARGV[0]!='call'||(ARGV[1]!='status'&&ARGV[1]!='status_all'&&ARGV[1]!='profiles'&&ARGV[1]!='profile_list'&&ARGV[1]!='delete_profile')) {print('{}\n');return;}
-    let raw=fs.stdin.read(4097),req=decode(raw);
-    if(type(raw)!='string'||length(raw)>4096||!req) {print('{"error":"invalid request"}\n');return;}
+    if(ARGV[0]=='list') { print('{"status":{"interface":""},"status_all":{},"profiles":{"interface":""},"profile_list":{},"delete_profile":{"ref":"","scope":""},"backup_profile":{"ref":""},"backup_all_profiles":{},"import_profile":{"backup":""},"edit_profile_model":{"ref":"","model":""}}\n'); return; }
+    if(ARGV[0]!='call'||(ARGV[1]!='status'&&ARGV[1]!='status_all'&&ARGV[1]!='profiles'&&ARGV[1]!='profile_list'&&ARGV[1]!='delete_profile'&&ARGV[1]!='backup_profile'&&ARGV[1]!='backup_all_profiles'&&ARGV[1]!='import_profile'&&ARGV[1]!='edit_profile_model')) {print('{}\n');return;}
+    let limit=ARGV[1]=='import_profile'?65536:4096;
+    let raw=fs.stdin.read(limit+1),req=decode(raw);
+    if(type(raw)!='string'||length(raw)>limit||!req) {print('{"error":"invalid request"}\n');return;}
     let c=cursor();
     if(ARGV[1]=='profiles') {printf('%J\n',profiles_for(req.interface));return;}
     if(ARGV[1]=='profile_list') {printf('%J\n',profiles_for(null));return;}
     if(ARGV[1]=='delete_profile') {printf('%J\n',delete_profile(req.ref,req.scope));return;}
+    if(ARGV[1]=='backup_profile'||ARGV[1]=='backup_all_profiles') {printf('%J\n',backup_profile(req.ref,ARGV[1]=='backup_all_profiles'));return;}
+    if(ARGV[1]=='import_profile') {printf('%J\n',import_profile(req.backup));return;}
+    if(ARGV[1]=='edit_profile_model') {printf('%J\n',edit_profile_model(req.ref,req.model));return;}
     let b=connect();
     if(ARGV[1]=='status') {printf('%J\n',status_for(c,b,req.interface));return;}
     let items=[];

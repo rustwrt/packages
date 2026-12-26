@@ -14,7 +14,11 @@
     "write": {
       "ubus": {
         "luci.warp": [
-          "delete_profile"
+          "delete_profile",
+          "backup_profile",
+          "backup_all_profiles",
+          "import_profile",
+          "edit_profile_model"
         ]
       }
     }

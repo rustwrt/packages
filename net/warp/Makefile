@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=warp
-PKG_VERSION:=0.2.0
+PKG_VERSION:=0.2.1
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKGARCH:=all
@@ -27,6 +27,7 @@ define Package/warp/install
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/lib/warp
 	$(INSTALL_BIN) ./files/usr/sbin/warp-reg $(1)/usr/sbin/warp-reg
 	$(INSTALL_DATA) ./files/usr/lib/warp/warp-reg.uc $(1)/usr/lib/warp/warp-reg.uc
+	$(INSTALL_DATA) ./files/usr/lib/warp/warp-model.uc $(1)/usr/lib/warp/warp-model.uc
 	$(INSTALL_DIR) $(1)/lib/netifd/proto
 	$(INSTALL_BIN) ./files/lib/netifd/proto/warp.sh $(1)/lib/netifd/proto/warp.sh
 	$(INSTALL_DIR) $(1)/usr/libexec $(1)/etc/hotplug.d/iface

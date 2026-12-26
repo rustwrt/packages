@@ -7,7 +7,7 @@
  init_proto "$@" ""
 }
 proto_warp_init_config() {
- proto_config_add_string 'endpoint' 'tunlink' 'account_profile' 'license_key' 'device_name'
+ proto_config_add_string 'endpoint' 'tunlink' 'account_profile' 'license_key' 'device_name' 'device_model'
  proto_config_add_int 'mtu' 'keepalive'
  proto_config_add_boolean 'defaultroute' 'ipv6'
  proto_config_add_array 'dns'

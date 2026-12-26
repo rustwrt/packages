@@ -33,13 +33,17 @@ return network.registerProtocol('warp', {
   };
   // The backend caches only real Cloudflare-issued license keys. Native UCI
   // stores explicit overrides so the normal LuCI Save & Apply drives changes.
-  var profileCache = {}, profileData = {}, selector, licenseOption, nameOption;
+  var profileCache = {}, profileData = {}, selector, licenseOption, nameOption, modelOption;
   function profiles(section_id) {
    if (!profileCache[section_id])
     profileCache[section_id] = readProfiles(section_id).then(function(data) {
      return data && Array.isArray(data.profiles) ? data : {profiles: [], error: true};
     }).catch(function() { return {profiles: [], error: true}; });
    return profileCache[section_id];
+  }
+  function defaultModel(data) {
+   var model=data && data.default_model;
+   return typeof model === 'string' && model.length > 0 && model.length <= 128 && model.trim() === model && !/[\x00-\x1f\x7f]/.test(model) ? model : 'Router';
   }
   function findProfile(data, ref) { return data.profiles.find(function(p) { return p && p.ref === ref; }); }
   function selected(section_id, data) {
@@ -82,7 +86,7 @@ return network.registerProtocol('warp', {
    if (value === 'new') value = 'new-' + Date.now().toString(36) + Math.random().toString(36).slice(2,10);
    return this.map.data.set('network', section_id, 'account_profile', value);
   };
-  nameOption = s.taboption('general', form.Value, 'device_name', tr('Device name (optional)'), tr('Leave empty to use the router hostname as the device name.'));
+  nameOption = s.taboption('general', form.Value, 'device_name', tr('Device name'), tr('Leave empty to use the router hostname as the device name.'));
   nameOption.depends('account_profile', 'new');
   nameOption.retain = true;
   nameOption.rmempty = true;
@@ -101,7 +105,25 @@ return network.registerProtocol('warp', {
     tr('Enter a device name up to 128 bytes (no control characters).');
   };
   nameOption.remove = function(section_id) { return this.map.data.set('network', section_id, 'device_name', ''); };
-  licenseOption = s.taboption('general', form.Value, 'license_key', tr('License key (optional)'), tr('Leave empty to use the Cloudflare-issued license. The key appears after a successful connection when available.'));
+  modelOption = s.taboption('general', form.Value, 'device_model', tr('Device model'), tr('Used when registering a new device. The default is the current operating system and version. Existing device profiles keep their registered model.'));
+  modelOption.depends('account_profile', 'new');
+  modelOption.retain = true;
+  modelOption.rmempty = true;
+  modelOption.placeholder = 'Router';
+  modelOption.default = 'Router';
+  modelOption.load = function(section_id) {
+   return profiles(section_id).then(function(data) {
+    modelOption.placeholder = modelOption.default = defaultModel(data);
+    return selected(section_id,data) === 'new' ? (uci.get('network',section_id,'device_model') || defaultModel(data)) : '';
+   });
+  };
+  modelOption.validate = function(section_id, value) {
+   var bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(value || '').length : (value || '').length;
+   return !value || (bytes <= 128 && value.trim() === value && !/[\x00-\x1f\x7f]/.test(value)) ||
+    tr('Enter a device model up to 128 bytes (no control characters).');
+  };
+  modelOption.remove = function(section_id) { return this.map.data.set('network', section_id, 'device_model', ''); };
+  licenseOption = s.taboption('general', form.Value, 'license_key', tr('License key'), tr('Leave empty to use the Cloudflare-issued license. The key appears after a successful connection when available.'));
   licenseOption.rmempty = true;
   licenseOption.forcewrite = true;
   licenseOption.password = false;
@@ -128,9 +150,10 @@ return network.registerProtocol('warp', {
   licenseOption.remove = function(section_id) { return this.map.data.set('network', section_id, 'license_key', ''); };
   selector.onchange = function(ev, section_id, value) {
    profiles(section_id).then(function(data) {
-    var p = findProfile(data,value),licenseInput = licenseOption.getUIElement(section_id),nameInput = nameOption.getUIElement(section_id);
+    var p = findProfile(data,value),licenseInput = licenseOption.getUIElement(section_id),nameInput = nameOption.getUIElement(section_id),modelInput = modelOption.getUIElement(section_id);
     if (licenseInput) licenseInput.setValue(p && p.license_key || '');
     if (value === 'new' && nameInput) nameInput.setValue('');
+    if (value === 'new' && modelInput) modelInput.setValue(defaultModel(data));
    });
   };
   o = s.taboption('advanced', form.Value, 'endpoint', tr('Endpoint override'), tr('Optional IPv4 address and UDP port, for example 192.0.2.1:2408.'));

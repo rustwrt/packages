@@ -7,7 +7,49 @@
 var get = rpc.declare({ object: 'luci.warp', method: 'status_all', expect: { '': {} } });
 var getProfiles = rpc.declare({ object: 'luci.warp', method: 'profile_list', expect: { '': {} } });
 var deleteProfile = rpc.declare({ object: 'luci.warp', method: 'delete_profile', params: ['ref','scope'], expect: { '': {} } });
+var backupProfile = rpc.declare({ object: 'luci.warp', method: 'backup_profile', params: ['ref'], expect: { '': {} } });
+var backupAllProfiles = rpc.declare({ object: 'luci.warp', method: 'backup_all_profiles', expect: { '': {} } });
+var editProfileModel = rpc.declare({ object: 'luci.warp', method: 'edit_profile_model', params: ['ref','model'], expect: { '': {} } });
+var importProfile = rpc.declare({ object: 'luci.warp', method: 'import_profile', params: ['backup'], expect: { '': {} } });
 function tr(s) { return _(s, 'luci-app-warp'); }
+function profileModalBody(children) {
+    return E('div', {'class':'warp-profile-modal-body', style:'box-sizing:border-box;width:min(34rem,calc(100vw - 4rem));max-width:100%;min-width:0;overflow-wrap:anywhere'}, children);
+}
+function profileModalControl(id,label,input) {
+    return E('div', {style:'display:grid;gap:6px;min-width:0;max-width:100%;margin:12px 0'}, [
+        E('label', {'for':id,style:'display:block;min-width:0;overflow-wrap:anywhere'}, label), input
+    ]);
+}
+function profileModalActions(cancel,confirm) {
+    // Buttons can wrap without expanding the dialog on narrow/mobile viewports.
+    return E('div', {'class':'right',style:'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%;margin-top:12px'}, [cancel,confirm]);
+}
+function warpMode(mode) {
+    if (mode === 'on') return 'WARP';
+    if (mode === 'plus') return 'WARP+';
+    if (mode === 'off' || mode === 'down') return tr('Off');
+    if (mode === 'mixed') return tr('Mixed');
+    return tr('Unknown');
+}
+function accountPlan(accountType) {
+    // Account entitlement is independently reported by Cloudflare at connection.
+    // Do not infer it from warp_plus or the actual connection mode.
+    if (accountType === 'free') return tr('Free');
+    if (accountType === 'limited') return 'WARP+';
+    if (accountType === 'unlimited') return 'WARP+ Unlimited';
+    return tr('Unknown');
+}
+function backupError(result) {
+    var code = result && result.error;
+    if (code === 'PROFILE_DELETE_PENDING') return tr('Cloudflare deletion pending verification');
+    if (code === 'PROFILE_NOT_FOUND') return tr('This device profile no longer exists.');
+    if (code === 'PROFILE_EXISTS') return tr('A device profile with this Device ID already exists. It was not replaced.');
+    if (code === 'PROFILE_VERIFY_FAILED') return tr('Cloudflare could not verify this profile credential or identity.');
+    if (code === 'INVALID_BACKUP') return tr('Invalid or unsupported device profile backup.');
+    if (code === 'BACKUP_LIMIT_OR_INVALID') return tr('Backup exceeds the supported limit or contains an invalid profile. Try individual backups.');
+    if (code === 'TRY_AGAIN') return tr('Device profile is busy; try again.');
+    return tr('Could not back up or import the device profile.');
+}
 function deleteError(result) {
     var code = result && result.error;
     var http = result && /^[0-9]{3}$/.test(result.http_status || '') ? result.http_status : '-';
@@ -24,7 +66,7 @@ function deleteError(result) {
 }
 function profileManager(initial) {
     var content = E('div'), canWrite = typeof L.hasViewPermission !== 'function' || L.hasViewPermission();
-    var refreshSequence = 0, renderedSignature = null;
+    var refreshSequence = 0, renderedSignature = null, profileCount = 0, modelDefault = 'Router';
     function refresh() {
         var sequence = ++refreshSequence;
         return getProfiles().then(function(data) {
@@ -50,18 +92,115 @@ function profileManager(initial) {
                 return refresh();
             });
         }
-        cancel = E('button', {'class':'btn','type':'button','click':function() { ui.hideModal(); }}, tr('Cancel'));
-        confirm = E('button', {'class':'btn cbi-button-negative','type':'button','click':perform}, tr('Delete from Cloudflare and router'));
-        ui.showModal(tr('Delete saved device profile'), [
+        cancel = E('button', {'class':'btn','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function() { ui.hideModal(); }}, tr('Cancel'));
+        confirm = E('button', {'class':'btn cbi-button-negative','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':perform}, tr('Delete from Cloudflare and router'));
+        ui.showModal(tr('Delete saved device profile'), [profileModalBody([
             E('p', {}, p.profile_name + ' (' + p.ref + ')'),
             E('p', {}, tr('This deregisters the device from Cloudflare. The local profile will be removed only after deletion is verified.')),
-            E('div', {'class':'right',style:'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap'}, [cancel,confirm])
-        ]);
+            profileModalActions(cancel,confirm)
+        ])]);
+    }
+    function confirmBackup(p) {
+        var cancel, confirm, all = !p;
+        function perform() {
+            cancel.disabled = confirm.disabled = true;
+            (all ? backupAllProfiles() : backupProfile(p.ref)).then(function(result) {
+                if (!result || typeof result.backup !== 'string' || result.backup.length > 24576) {
+                    cancel.disabled = confirm.disabled = false;
+                    ui.addNotification(null,E('p',{},backupError(result)),'error');
+                    return;
+                }
+                var blob = new Blob([result.backup], {type:'application/json'});
+                var url = URL.createObjectURL(blob), link = E('a', {href:url, download:all?'warp-profiles.json':'warp-profile-'+p.ref+'.json'});
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+                ui.hideModal();
+                ui.addNotification(null,E('p',{},tr('Device profile backup downloaded.')));
+            }).catch(function() {
+                cancel.disabled = confirm.disabled = false;
+                ui.addNotification(null,E('p',{},tr('Could not back up or import the device profile.')),'error');
+            });
+        }
+        cancel = E('button', {'class':'btn','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function() { ui.hideModal(); }}, tr('Cancel'));
+        confirm = E('button', {'class':'btn cbi-button-action','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':perform}, tr('Download backup'));
+        ui.showModal(all ? tr('Back up all device profiles') : tr('Back up device profile'), [profileModalBody([
+            E('p',{},all ? tr('%s saved device profiles.').replace('%s',profileCount) + ' ' + tr('Back up every saved device profile (up to 16 profiles and 24 KiB). A pending deletion or invalid profile prevents the complete backup.') : p.profile_name + ' (' + p.ref + ')'),
+            E('p',{},tr('This backup contains the device access token. Keep it private and store it securely. Anyone with the token can control this registration.')),
+            profileModalActions(cancel,confirm)
+        ])]);
+    }
+    function confirmImport() {
+        var file = E('input', {'type':'file','accept':'.json,application/json','id':'warp-profile-import-file',style:'display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0'}),
+            cancel, confirm, message = E('p', {'aria-live':'polite'});
+        function setBusy(busy) { cancel.disabled = confirm.disabled = file.disabled = busy; }
+        function perform() {
+            if (!file.files || file.files.length !== 1 || file.files[0].size > 24576 || file.files[0].size === 0) {
+                message.textContent = tr('Choose a nonempty JSON backup no larger than 24 KiB.'); return;
+            }
+            setBusy(true);
+            var reader = new FileReader();
+            reader.onerror = function() { setBusy(false); message.textContent = tr('Could not read the backup file.'); };
+            reader.onload = function() {
+                importProfile(reader.result).then(function(result) {
+                    if (!result || result.ok !== true) { setBusy(false);message.textContent = backupError(result);return; }
+                    file.value = '';
+                    ui.hideModal();
+                    ui.addNotification(null,E('p',{},tr('%s device profile(s) imported and verified.').replace('%s',Number(result.imported)||1)));
+                    return refresh();
+                }).catch(function() { setBusy(false);message.textContent = tr('Could not back up or import the device profile.'); });
+            };
+            reader.readAsText(file.files[0]);
+        }
+        cancel = E('button',{'class':'btn','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function() { file.value='';ui.hideModal(); }},tr('Cancel'));
+        confirm = E('button',{'class':'btn cbi-button-action','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':perform},tr('Import profile'));
+        ui.showModal(tr('Import device profile'), [profileModalBody([
+            E('p',{},tr('Import one or more WARP profiles (up to 16). Every device ID and token is verified before saving. No new device is registered.')),
+            profileModalControl('warp-profile-import-file',tr('Device profile backup'),file),
+            message,
+            profileModalActions(cancel,confirm)
+        ])]);
+    }
+    function confirmModel(p) {
+        var input=E('input',{'type':'text','id':'warp-edit-model','class':'cbi-input-text','maxlength':'128','placeholder':modelDefault,'value':p.model||modelDefault,style:'display:block;box-sizing:border-box;width:100%;max-width:100%;min-width:0'}),
+            feedback=E('p',{'aria-live':'polite'}),cancel,confirm;
+        function setBusy(busy) { input.disabled=cancel.disabled=confirm.disabled=busy; }
+        function perform() {
+            var value=input.value,bytes=typeof TextEncoder!=='undefined'?new TextEncoder().encode(value).length:value.length;
+            if (!value||bytes>128||value.trim()!==value||/[\x00-\x1f\x7f]/.test(value)) {
+                feedback.textContent=tr('Enter a device model up to 128 bytes (no control characters).');return;
+            }
+            setBusy(true);
+            editProfileModel(p.ref,value).then(function(result) {
+                if (!result||result.ok!==true) {
+                    setBusy(false);
+                    feedback.textContent=result&&result.error==='PROFILE_DELETE_PENDING'?tr('Cloudflare deletion pending verification'):
+                        result&&result.error==='TRY_AGAIN'?tr('Device profile is busy; try again.'):
+                        tr('Cloudflare model update could not be verified. Reconnect or retry to refresh the profile.');
+                    return;
+                }
+                ui.hideModal();
+                ui.addNotification(null,E('p',{},tr('Device model updated and verified.')));
+                return refresh();
+            }).catch(function(){setBusy(false);feedback.textContent=tr('Cloudflare model update could not be verified. Reconnect or retry to refresh the profile.');});
+        }
+        cancel=E('button',{'class':'btn','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':function(){ui.hideModal();}},tr('Cancel'));
+        confirm=E('button',{'class':'btn cbi-button-action','type':'button',style:'max-width:100%;white-space:normal;overflow-wrap:anywhere','click':perform},tr('Save model'));
+        ui.showModal(tr('Edit device model'), [profileModalBody([
+            E('p',{},p.profile_name+' ('+p.ref+')'),
+            E('p',{},tr('This changes only the model of the existing Cloudflare device, not its ID or session keys.')),
+            profileModalControl('warp-edit-model',tr('Device model'),input),feedback,
+            profileModalActions(cancel,confirm)
+        ])]);
     }
     function update(data) {
         // Polling should not replace the controls or steal focus when nothing changed.
         var valid = data && !data.error && Array.isArray(data.profiles);
-        var signature = valid ? JSON.stringify([data.hostname, data.profiles]) : 'error';
+        profileCount=valid?data.profiles.length:0;
+        if (valid && typeof data.default_model === 'string' && data.default_model.length > 0 && data.default_model.length <= 128 && data.default_model.trim() === data.default_model && !/[\x00-\x1f\x7f]/.test(data.default_model))
+            modelDefault=data.default_model;
+        var signature = valid ? JSON.stringify([data.hostname, data.default_model, data.profiles]) : 'error';
         if (signature === renderedSignature) return;
         renderedSignature = signature;
         content.replaceChildren();
@@ -76,21 +215,31 @@ function profileManager(initial) {
             var btn = E('button', {'class':'btn cbi-button-negative','type':'button','disabled':(!canWrite || used.length) ? '' : null,
                 'click':function() { if (canWrite && !used.length) confirmDelete(p); }}, tr('Delete'));
             btn.disabled = !canWrite || used.length > 0;
+            var backup = E('button', {'class':'btn cbi-button-action','type':'button','click':function() { if (canWrite && !p.remote_delete_pending) confirmBackup(p); }}, tr('Back up'));
+            backup.disabled = !canWrite || p.remote_delete_pending === true;
+            var edit=E('button',{'class':'btn','type':'button','click':function(){if(canWrite&&!p.remote_delete_pending)confirmModel(p);}},tr('Edit model'));
+            edit.disabled=!canWrite||p.remote_delete_pending===true;
             var details = [
                 E('strong', {}, p.profile_name || data.hostname || 'OpenWrt'),
                 E('div', {}, p.ref),
+                E('div', {'class':'small'}, tr('Device model') + ': ' + (p.model || tr('Unknown'))),
                 E('div', {'class':'small'}, used.length ? tr('Used by: %s').replace('%s',used.join(', ')) : tr('Not in use'))
             ];
             if (p.remote_delete_pending === true)
                 details.push(E('div', {'class':'small'}, tr('Cloudflare deletion pending verification')));
             content.appendChild(E('div', {style:'border:1px solid var(--border-color,#ddd);border-radius:6px;padding:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px'}, [
-                E('div', {style:'min-width:0;flex:1 1 220px;overflow-wrap:anywhere'}, details), btn
+                E('div', {style:'min-width:0;flex:1 1 220px;overflow-wrap:anywhere'}, details),
+                E('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},[edit,backup,btn])
             ]));
         });
     }
     update(initial);
     return { node: E('div', {}, [
         E('p', {}, tr('Disconnect and remove the profile from all interface configurations before deleting it.')),
+        E('div',{style:'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px'},[
+            E('button',{'class':'btn cbi-button-action','type':'button','disabled':canWrite?null:'','click':function() { if (canWrite) confirmImport(); }},tr('Import profile')),
+            E('button',{'class':'btn cbi-button-action','type':'button','disabled':canWrite?null:'','click':function() { if (canWrite) confirmBackup(null); }},tr('Back up all'))
+        ]),
         content
     ]), refresh: refresh };
 }
@@ -135,6 +284,8 @@ function card(i) {
         ]),
         group(_('Connection', 'luci-app-warp'), [
             field(_('Interface', 'luci-app-warp'), i.interface || i.name),
+            field(tr('Account Plan'),accountPlan(i.account_type)),
+            field(tr('Connection Mode'),warpMode(i.up ? i.warp_mode : 'down')),
             field(_('Endpoint', 'luci-app-warp'), i.endpoint),
             field(_('Selected upstream', 'luci-app-warp'), i.underlay_interface === 'default' ? _('Default (OpenWrt Internet route)', 'luci-app-warp') : i.underlay_interface),
             field(_('Upstream device', 'luci-app-warp'), i.underlay_device),
