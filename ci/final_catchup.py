@@ -17,12 +17,31 @@ from publisher_trigger import verify_metadata, wait_visible, dispatch, REPO, SHA
 
 MAX_PAGES = 3
 DEADLINE = 40
+# The final job has a five-minute timeout. Keep at least 120s for the
+# existing visibility/dispatch budgets and 30s for runner overhead.
+PROOF_BUDGET = 150
+COVERAGE_WAIT = 90
+COVERAGE_INTERVAL = 10
 
 
-def list_packages(repo, run_id, source_sha, fetch=get_api):
+def bounded_deadline(deadline):
+    own = time.monotonic() + DEADLINE
+    return own if deadline is None else min(own, deadline)
+
+
+def exact_inventory(items):
+    return {name: (item["id"], item["digest"]) for name, item in items.items()}
+
+
+def scoped_complete(plan, records):
+    return not (plan.get("changed", {}).get("release_packages") or plan.get("release_packages")) or (
+        set(records) == set(plan["expected"]) - set(plan.get("reused", {})))
+
+
+def list_packages(repo, run_id, source_sha, fetch=get_api, *, deadline=None):
     if not REPO.fullmatch(repo) or not run_id.isdecimal() or not SHA.fullmatch(source_sha):
         raise ValueError("invalid source identity")
-    deadline = time.monotonic() + DEADLINE
+    deadline = bounded_deadline(deadline)
     artifacts = {}
     ids = set()
     for page in range(1, MAX_PAGES + 1):
@@ -49,8 +68,8 @@ def list_packages(repo, run_id, source_sha, fetch=get_api):
     raise ValueError("source artifact inventory exceeded bounded pagination")
 
 
-def stable_snapshot(repo, fetch=get_api, binary=read_bounded):
-    deadline = time.monotonic() + DEADLINE
+def stable_snapshot(repo, fetch=get_api, binary=read_bounded, *, deadline=None):
+    deadline = bounded_deadline(deadline)
     release = json.loads(fetch(f"repos/{repo}/releases/tags/stable", deadline, limit=MAX_METADATA_BYTES))
     rid = str(release["id"])
     if not rid.isdecimal() or release.get("tag_name") != "stable":
@@ -86,9 +105,8 @@ def coverage(plan, records, manifest, assets):
     # Scoped releases are atomic: only fully scheduled, built records can
     # prove a scoped release already landed. A standard run may have failed
     # shards; compare every verified completed binary, not planned guesses.
-    if plan.get("changed", {}).get("release_packages") or plan.get("release_packages"):
-        if set(records) != set(plan["expected"]) - set(plan.get("reused", {})):
-            return False
+    if not scoped_complete(plan, records):
+        return False
     rows = {item["name"]: item for item in manifest["packages"]}
     if len(rows) != len(manifest["packages"]):
         return False
@@ -115,7 +133,8 @@ def coverage(plan, records, manifest, assets):
 
 def final_action(repo, run_id, source_sha, ref, scope, inventory=list_packages,
                  evidence=candidate_evidence, stable=stable_snapshot,
-                 visible=wait_visible, send=dispatch, *, expect_artifacts=False, pause=time.sleep):
+                 visible=wait_visible, send=dispatch, *, expect_artifacts=False, pause=time.sleep, clock=time.monotonic):
+    proof_deadline = clock() + PROOF_BUDGET
     artifacts = inventory(repo, run_id, source_sha)
     delayed = False
     if not artifacts and expect_artifacts:
@@ -135,19 +154,54 @@ def final_action(repo, run_id, source_sha, ref, scope, inventory=list_packages,
     try:
         result = None if delayed else evidence(repo, run_id)
         if result is not None:
-            plan, records, _, seen = result
+            plan, records, shard_ids, seen = result
             # Reject changed inventories between snapshots (for example a
             # rerun); a late artifact must not be hidden by a stale proof.
-            exact = lambda items: {name: (item["id"], item["digest"]) for name, item in items.items()}
-            if exact(artifacts) == exact(seen):
+            planned_names = {"package-" + sid for sid in shard_ids}
+            if (exact_inventory(artifacts) == exact_inventory(seen)
+                    and (not expect_artifacts or set(artifacts) == planned_names)):
                 count = len(records)
                 if not records:
-                    print("::notice::Verified completed artifacts contain no package binaries; skipping catch-up")
-                    return "empty"
-                manifest, assets = stable(repo)
-                if coverage(plan, records, manifest, assets):
-                    print(f"::notice::Final catch-up unnecessary: {count} verified candidate packages already stable")
-                    return "covered"
+                    latest = inventory(repo, run_id, source_sha, deadline=proof_deadline)
+                    if exact_inventory(artifacts) == exact_inventory(latest):
+                        print("::notice::Verified completed artifacts contain no package binaries; skipping catch-up")
+                        return "empty"
+                    if latest:
+                        artifacts = latest
+                    count = 0
+                    raise ValueError("inventory changed during empty coverage proof")
+                # No reliable workflow_dispatch input correlation is exposed by
+                # the run listing. Do not guess from titles or branch SHA.
+                # A bounded, read-only stable poll allows an already-dispatched
+                # shard publisher to finish; only exact coverage can suppress
+                # the fallback. Partial scoped releases cannot prove coverage.
+                if scoped_complete(plan, records):
+                    deadline = min(proof_deadline, clock() + COVERAGE_WAIT)
+                    for _ in range(1 + COVERAGE_WAIT // COVERAGE_INTERVAL):
+                        if clock() >= deadline:
+                            break
+                        manifest, assets = stable(repo, deadline=deadline)
+                        if clock() >= deadline:
+                            break
+                        if coverage(plan, records, manifest, assets):
+                            # Recheck after waiting: a late source artifact or
+                            # rerun must not be hidden by the old candidate set.
+                            latest = inventory(repo, run_id, source_sha, deadline=deadline)
+                            if clock() >= deadline:
+                                break
+                            if exact_inventory(artifacts) != exact_inventory(latest):
+                                if latest:
+                                    artifacts = latest
+                                count = 0
+                                print("::notice::Completed artifact inventory changed; dispatching final catch-up")
+                                break
+                            print(f"::notice::Final catch-up unnecessary: {count} verified candidate packages already stable")
+                            return "covered"
+                        remaining = deadline - clock()
+                        if remaining <= COVERAGE_INTERVAL:
+                            break
+                        print("::notice::Stable coverage incomplete; waiting briefly for shard publication")
+                        pause(COVERAGE_INTERVAL)
     except Exception:
         # Dispatch fallback is the authority. An optional title/coverage proof
         # can never hide an otherwise authorized publication failure.

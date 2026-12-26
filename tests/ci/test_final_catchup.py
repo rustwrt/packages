@@ -27,12 +27,16 @@ class CatchupTests(unittest.TestCase):
         self.args=(self.repo,self.run,self.sha,"main","")
         self.calls=[]
 
-    def run_action(self, evidence=None, stable=None, inventory=None):
-        return final.final_action(*self.args,inventory=inventory or (lambda *_:self.inventory),
+    def run_action(self, evidence=None, stable=None, inventory=None, **kwargs):
+        self.now=0; self.waits=[]
+        def pause(seconds):
+            self.waits.append(seconds);self.now+=seconds
+        return final.final_action(*self.args,inventory=inventory or (lambda *_,**k:self.inventory),
             evidence=evidence or (lambda *_:(self.plan,{"k":self.record},["a"],self.inventory)),
-            stable=stable or (lambda *_:(self.manifest,self.assets)),
+            stable=stable or (lambda *_,**k:(self.manifest,self.assets)),
             visible=lambda *v:self.calls.append(("visible",v)),
-            send=lambda *v,**kw:self.calls.append(("dispatch",v,kw)))
+            send=lambda *v,**kw:self.calls.append(("dispatch",v,kw)),
+            clock=lambda:self.now,pause=pause,**kwargs)
 
     def test_empty_inventory_and_verified_all_unsupported_skip(self):
         self.assertEqual(self.run_action(inventory=lambda *_:{}),"empty")
@@ -56,6 +60,82 @@ class CatchupTests(unittest.TestCase):
     def test_exact_stable_fingerprint_bytes_skip_no_duplicate(self):
         self.assertEqual(self.run_action(),"covered")
         self.assertEqual(self.calls,[])
+        self.assertEqual(self.waits,[])
+
+    def test_active_publication_finishes_during_wait(self):
+        missing={"packages":[],"build_state":{"entries":{}}}
+        snapshots=iter(((missing,{}),(self.manifest,self.assets)))
+        self.assertEqual(self.run_action(stable=lambda *_,**k:next(snapshots)),"covered")
+        self.assertEqual(self.waits,[final.COVERAGE_INTERVAL]);self.assertEqual(self.calls,[])
+
+    def test_stale_partial_never_skips_and_wait_budget_is_bounded(self):
+        missing={"packages":[],"build_state":{"entries":{}}}
+        deadlines=[]
+        def stable(*_,deadline):
+            deadlines.append(deadline);return missing,{}
+        self.assertEqual(self.run_action(stable=stable),"dispatched")
+        self.assertTrue(self.waits)
+        self.assertLessEqual(sum(self.waits),final.COVERAGE_WAIT)
+        self.assertEqual(set(deadlines),{final.COVERAGE_WAIT})
+        self.assertLessEqual(len(deadlines),1+final.COVERAGE_WAIT//final.COVERAGE_INTERVAL)
+
+    def test_wait_does_not_consume_reserved_fallback_budget(self):
+        missing={"packages":[],"build_state":{"entries":{}}}
+        def evidence(*_):
+            self.now=85;return self.plan,{"k":self.record},["a"],self.inventory
+        deadlines=[]
+        def stable(*_,deadline):
+            deadlines.append(deadline);self.now=min(deadline,self.now+20);return missing,{}
+        self.assertEqual(self.run_action(evidence=evidence,stable=stable),"dispatched")
+        self.assertEqual(set(deadlines),{final.PROOF_BUDGET})
+        self.assertLessEqual(self.now,final.PROOF_BUDGET)
+
+    def test_waiting_inventory_changed_dispatches_latest_artifact(self):
+        late={**self.artifact,"id":457,"name":"package-b","digest":"sha256:"+"d"*64}
+        latest={**self.inventory,late["name"]:late}
+        inventories=iter((self.inventory,latest))
+        missing={"packages":[],"build_state":{"entries":{}}}
+        snapshots=iter(((missing,{}),(self.manifest,self.assets)))
+        self.assertEqual(self.run_action(inventory=lambda *_,**k:next(inventories),stable=lambda *_,**k:next(snapshots)),"dispatched")
+        self.assertEqual(self.calls[-1][1][4:7],("457",late["digest"],"0"))
+
+    def test_failed_or_timed_out_stable_proof_dispatches(self):
+        missing={"packages":[],"build_state":{"entries":{}}}
+        attempts=[]
+        def stable(*_,deadline):
+            attempts.append(deadline)
+            if len(attempts)==1:return missing,{}
+            raise TimeoutError("publisher unavailable")
+        self.assertEqual(self.run_action(stable=stable),"dispatched")
+        self.assertEqual(self.waits,[final.COVERAGE_INTERVAL]);self.assertEqual(len(attempts),2)
+        self.calls.clear()
+        def over_deadline(*_,deadline):
+            self.now=deadline;return self.manifest,self.assets
+        self.assertEqual(self.run_action(stable=over_deadline),"dispatched")
+
+    def test_replaced_artifact_same_name_digest_changed_never_skips(self):
+        replacement={**self.artifact,"id":457,"digest":"sha256:"+"d"*64}
+        latest={replacement["name"]:replacement}
+        inventories=iter((self.inventory,latest))
+        self.assertEqual(self.run_action(inventory=lambda *_,**k:next(inventories)),"dispatched")
+        self.assertEqual(self.calls[-1][1][4:7],("457",replacement["digest"],"0"))
+
+    def test_success_missing_shard_cannot_skip_even_if_visible_covered(self):
+        self.assertEqual(self.run_action(evidence=lambda *_:(self.plan,{"k":self.record},["a","b"],self.inventory),expect_artifacts=True),"dispatched")
+        self.assertEqual(self.waits,[])
+
+    def test_multiple_shards_wait_until_every_exact_record_covered(self):
+        late={**self.artifact,"id":457,"name":"package-b","digest":"sha256:"+"d"*64}
+        self.inventory[late["name"]]=late
+        second={**self.record,"name":"other","sha256":"d"*64}
+        row={**self.rows[0],"name":"other.ipk","package":"other","sha256":"d"*64}
+        state={**self.state,"package":"other","sha256":"d"*64,"assets":["other.ipk"]}
+        complete={"packages":self.rows+[row],"build_state":{"entries":{"k":self.state,"other":state}}}
+        complete_assets={**self.assets,"other.ipk":{"size":321,"digest":"sha256:"+"d"*64}}
+        snapshots=iter(((self.manifest,self.assets),(complete,complete_assets)))
+        evidence=lambda *_:(self.plan,{"k":self.record,"other":second},["a","b"],self.inventory)
+        self.assertEqual(self.run_action(evidence=evidence,stable=lambda *_,**k:next(snapshots),expect_artifacts=True),"covered")
+        self.assertEqual(self.waits,[final.COVERAGE_INTERVAL]);self.assertEqual(self.calls,[])
 
     def test_name_only_or_stale_fingerprint_or_digest_never_skip(self):
         for location, field, value in ((self.state,"fingerprint","old"),(self.assets["warp.ipk"],"digest",""),
@@ -77,7 +157,7 @@ class CatchupTests(unittest.TestCase):
             with self.subTest():
                 self.calls.clear()
                 self.assertEqual(self.run_action(evidence=evidence),"dispatched")
-        def fail(*args):raise ValueError("bounded proof unavailable")
+        def fail(*args,**kwargs):raise ValueError("bounded proof unavailable")
         self.assertEqual(self.run_action(stable=fail),"dispatched")
         with self.assertRaises(ValueError):self.run_action(inventory=fail)
 
