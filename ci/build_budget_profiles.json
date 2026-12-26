@@ -2043,6 +2043,165 @@
         "track": "apk-25",
         "vendor": "openwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17928512811,
+          "artifact_zip_sha256": "8e383d8c618fec139ecd8a892f5181b6cdf9d1f2068cb0980f436df8804eaaa2",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:36:51Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5643,
+          "job_id": 160655385478,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "31188fded3cff401fd2a0edad8d018b4b5dc2780c62d70ed5112a27bb6f07497"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "31188fded3cff401fd2a0edad8d018b4b5dc2780c62d70ed5112a27bb6f07497",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "mipsel_74kc",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "mipsel_74kc",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "bcm47xx-mips74k-mipsel_74kc",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "928d8d7845a46c9ac6ce4b09f481203e5a762efe42f3b73c214d74931dada21d",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm47xx/mips74k/openwrt-sdk-25.12.6-bcm47xx-mips74k_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "mips74k",
+        "target": "bcm47xx",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17930527163,
+          "artifact_zip_sha256": "d9fda0c91bb7c25297d48be041be555d009e1a6e2601c91cbce8e32c87c97262",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T19:23:55Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5645,
+          "job_id": 160655385843,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "7edcb7ebf2afe95e7eecb71838167e3e35d60d408749c00738cb3b4b4f1c629d"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "7edcb7ebf2afe95e7eecb71838167e3e35d60d408749c00738cb3b4b4f1c629d",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a8_vfpv3",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a8_vfpv3",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "omap-generic-arm_cortex-a8_vfpv3",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "99313dc6b40d121657d85a6394bab43ccd93c36696c7b6b61a3c6e77d5c41297",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/omap/generic/openwrt-sdk-25.12.6-omap-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "omap",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17930671365,
+          "artifact_zip_sha256": "6761a223cb32c78ea9e100ade7b76a8754dee267040822863f628a36d72540bf",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T19:16:09Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5322,
+          "job_id": 160655385859,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "2b916774feef2d2524868f4b090555710221804812b35d997cfd7c29701b0083"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "2b916774feef2d2524868f4b090555710221804812b35d997cfd7c29701b0083",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a8_vfpv3",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a8_vfpv3",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "omap-generic-arm_cortex-a8_vfpv3",
+        "sdk_mode": "standard",
+        "sdk_sha256": "99313dc6b40d121657d85a6394bab43ccd93c36696c7b6b61a3c6e77d5c41297",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/omap/generic/openwrt-sdk-25.12.6-omap-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "omap",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
     }
   ]
 }
