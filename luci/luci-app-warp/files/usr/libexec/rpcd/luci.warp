@@ -187,6 +187,15 @@ function edit_profile_model(ref,model) {
     if (rc==0) return {ok:true};
     return {error:rc==76?'PROFILE_DELETE_PENDING':rc==77?'PROFILE_NOT_FOUND':rc==79?'INVALID_MODEL':rc==75?'TRY_AGAIN':'MODEL_UPDATE_FAILED'};
 }
+function profile_license(ref) {
+    if (!uuid_ok(ref)) return {error:'INVALID_DEVICE'};
+    let p=fs.popen('/usr/sbin/warp-reg read-profile-license '+ref+' 2>/dev/null','r');
+    if (!p) return {error:'LICENSE_UNAVAILABLE'};
+    let raw=p.read(257),rc=p.close(),data=decode(raw);
+    if (rc==0&&type(raw)=='string'&&length(raw)<=256&&data&&valid_license(data.license_key))
+        return {license_key:data.license_key};
+    return {error:rc==76?'PROFILE_DELETE_PENDING':rc==77?'PROFILE_NOT_FOUND':rc==75?'TRY_AGAIN':'LICENSE_UNAVAILABLE'};
+}
 function profiles_for(iface) {
     if (iface!=null&&!name_ok(iface,15)) return {error:'invalid interface'};
     let dir='/etc/warp-reg/accounts',items=[],seen={},aliases={};
@@ -204,8 +213,7 @@ function profiles_for(iface) {
             device_id_masked:substr(id,0,4)+'...'+substr(id,-4),
             profile_name:valid_profile_name(a.profile_name)?a.profile_name:null,
             model:valid_model(a.model)?a.model:null,
-            remote_delete_pending:a.remote_delete_accepted==true,
-            license_key:valid_license(a.issued_license)?a.issued_license:null};
+            remote_delete_pending:a.remote_delete_accepted==true};
     }
     let legacy=decode(read('/etc/warp-reg/profile-aliases.json',1048576));
     for (let alias in legacy||{}) {
@@ -233,14 +241,15 @@ function profiles_for(iface) {
         license_applied:lp&&type(lp.applied_device_id)=='string'?true:false};
 }
 function main() {
-    if(ARGV[0]=='list') { print('{"status":{"interface":""},"status_all":{},"profiles":{"interface":""},"profile_list":{},"delete_profile":{"ref":"","scope":""},"backup_profile":{"ref":""},"backup_all_profiles":{},"import_profile":{"backup":""},"edit_profile_model":{"ref":"","model":""}}\n'); return; }
-    if(ARGV[0]!='call'||(ARGV[1]!='status'&&ARGV[1]!='status_all'&&ARGV[1]!='profiles'&&ARGV[1]!='profile_list'&&ARGV[1]!='delete_profile'&&ARGV[1]!='backup_profile'&&ARGV[1]!='backup_all_profiles'&&ARGV[1]!='import_profile'&&ARGV[1]!='edit_profile_model')) {print('{}\n');return;}
+    if(ARGV[0]=='list') { print('{"status":{"interface":""},"status_all":{},"profiles":{"interface":""},"profile_list":{},"profile_license":{"ref":""},"delete_profile":{"ref":"","scope":""},"backup_profile":{"ref":""},"backup_all_profiles":{},"import_profile":{"backup":""},"edit_profile_model":{"ref":"","model":""}}\n'); return; }
+    if(ARGV[0]!='call'||(ARGV[1]!='status'&&ARGV[1]!='status_all'&&ARGV[1]!='profiles'&&ARGV[1]!='profile_list'&&ARGV[1]!='profile_license'&&ARGV[1]!='delete_profile'&&ARGV[1]!='backup_profile'&&ARGV[1]!='backup_all_profiles'&&ARGV[1]!='import_profile'&&ARGV[1]!='edit_profile_model')) {print('{}\n');return;}
     let limit=ARGV[1]=='import_profile'?65536:4096;
     let raw=fs.stdin.read(limit+1),req=decode(raw);
     if(type(raw)!='string'||length(raw)>limit||!req) {print('{"error":"invalid request"}\n');return;}
     let c=cursor();
     if(ARGV[1]=='profiles') {printf('%J\n',profiles_for(req.interface));return;}
     if(ARGV[1]=='profile_list') {printf('%J\n',profiles_for(null));return;}
+    if(ARGV[1]=='profile_license') {printf('%J\n',profile_license(req.ref));return;}
     if(ARGV[1]=='delete_profile') {printf('%J\n',delete_profile(req.ref,req.scope));return;}
     if(ARGV[1]=='backup_profile'||ARGV[1]=='backup_all_profiles') {printf('%J\n',backup_profile(req.ref,ARGV[1]=='backup_all_profiles'));return;}
     if(ARGV[1]=='import_profile') {printf('%J\n',import_profile(req.backup));return;}

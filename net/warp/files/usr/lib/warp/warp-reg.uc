@@ -43,6 +43,13 @@ function valid_account(a) {
     return obj(a) && uuid_ok(a.device_id) && str(a.access_token) && length(a.access_token)>=8 &&
         length(a.access_token)<=4096 && !match(a.access_token, /[[:cntrl:]]/);
 }
+// A Cloudflare-issued account license is remote metadata, not device identity.
+function profile_without_license(a) {
+    let clean={};
+    for (let field in a) if (field!='issued_license') clean[field]=a[field];
+    return clean;
+}
+function save_profile(path,a) { return save_json(path,profile_without_license(a)); }
 // Profile filenames are the original Cloudflare UUID. Keep a small local
 // alias map for saved UCI references created by previous versions.
 const alias_path='/etc/warp-reg/profile-aliases.json';
@@ -53,12 +60,13 @@ function profile_aliases() {
     return aliases;
 }
 function account_path(ref) { return accounts+'/'+ref+'.json'; }
-function canonicalize_profile(ref,a) {
+function canonicalize_profile(ref,a,scrub_legacy) {
     if (!profile_ref_ok(ref)||!valid_account(a)) die('invalid saved device profile');
     if (uuid_ok(ref)&&ref!=a.device_id) die('device profile identity mismatch');
-    let id=a.device_id,path=account_path(id);
+    let id=a.device_id,path=account_path(id),legacy=exists(a,'issued_license');
+    a=profile_without_license(a);
     if (ref==id) {
-        if (!fs.stat(path)&&!save_json(path,a)) die('cannot save canonical device profile');
+        if ((!fs.stat(path)||(scrub_legacy&&legacy))&&!save_profile(path,a)) die('cannot save canonical device profile');
         return {account:a,path:path,reference:id};
     }
     let aliases=profile_aliases();
@@ -68,11 +76,11 @@ function canonicalize_profile(ref,a) {
         die('profile credential conflict');
     if (stored) {
         // Existing canonical metadata wins; fill missing attributes only.
-        for (let field in ['profile_name','issued_license','account_id','version','model'])
+        for (let field in ['profile_name','account_id','version','model'])
             if (stored[field]==null&&a[field]!=null) stored[field]=a[field];
-        a=stored;
+        a=profile_without_license(stored);
     }
-    if (!save_json(path,a)) die('cannot save canonical device profile');
+    if (!save_profile(path,a)) die('cannot save canonical device profile');
     aliases[ref]=id;
     if (!save_json(alias_path,aliases)) die('cannot save profile alias');
     // The canonical copy and alias must both be durable before removing
@@ -110,7 +118,7 @@ function migrate_profiles() {
         let m=match(file,/^([A-Za-z0-9_-]+)[.]json$/);
         if (!m||!profile_ref_ok(m[1])) continue;
         let a=read_json(accounts+'/'+file,65536);
-        if (valid_account(a)) canonicalize_profile(m[1],a);
+        if (valid_account(a)) canonicalize_profile(m[1],a,true);
     }
     let aliases=profile_aliases();
     for (let file in fs.lsdir('/etc/warp-reg')||[]) {
@@ -239,7 +247,7 @@ function registration_payload(input,key) {
 function valid_license(s) {
     return str(s)&&match(s,/^[A-Za-z0-9]{8}-[A-Za-z0-9]{8}-[A-Za-z0-9]{8}$/);
 }
-function issued_license(data) {
+function account_license(data) {
     if (!obj(data)) return null;
     let value=obj(data.account)?data.account.license:data.license;
     return valid_license(value)?value:null;
@@ -263,24 +271,14 @@ function register_account(path,options,retain) {
     if (!valid_account(a)) die('invalid registration response');
     // Persist the server-issued device ID and token first. A failed metadata
     // extraction or verification must not cause a second registration.
-    if (retain && !save_json(path,a)) die('cannot store registered account');
-    let issued=issued_license(r[1]);
-    if (issued) {
-        a.issued_license=issued;
-        if (retain&&!save_json(path,a)) die('cannot store issued license');
-    }
+    if (retain && !save_profile(path,a)) die('cannot store registered account');
     let v=api(a,'GET');
     if (v[0]!='200'||!obj(v[1])||v[1].id!=a.device_id||v[1].key!=key||!session_data(v[1],'')) die('registered account could not be verified'+suffix(v),http_exit(v));
     if (valid_model(v[1].model)) {
         a.model=v[1].model;
-        if (retain&&!save_json(path,a)) die('cannot store verified model');
+        if (retain&&!save_profile(path,a)) die('cannot store verified model');
     }
-    let verified_license=issued_license(v[1]);
-    if (verified_license&&a.issued_license!=verified_license) {
-        a.issued_license=verified_license;
-        if (retain&&!save_json(path,a)) die('cannot store issued license');
-    }
-    if (!retain && !save_json(path,a)) die('cannot store registered account');
+    if (!retain && !save_profile(path,a)) die('cannot store registered account');
     return a;
 }
 function reserve_fresh() {
@@ -401,7 +399,7 @@ function delete_cloudflare_registration(p) {
     // Preserve this receipt before making a follow-up GET. A retry can
     // verify an accepted deletion without creating or deleting another device.
     a.remote_delete_accepted=true;
-    if (!save_json(p.path,a)) {
+    if (!save_profile(p.path,a)) {
         print('REMOTE_RECEIPT_FAILED\n');
         die('cannot preserve Cloudflare deletion receipt',78);
     }
@@ -456,17 +454,6 @@ function reuse_session_key(paths,expected,dest) {
     }
     return false;
 }
-function refresh_profile_license(a,path,changed) {
-    if (!changed&&valid_license(a.issued_license)) return;
-    let r=api(a,'GET',null,true),value=r[0]=='200'?issued_license(r[1]):null;
-    if (value) {
-        a.issued_license=value;
-        if (!save_json(path,a)) warn('warp-reg: cannot cache issued license\n');
-    } else if (changed&&a.issued_license) {
-        a.issued_license=null;
-        if (!save_json(path,a)) warn('warp-reg: cannot clear stale license cache\n');
-    }
-}
 function license_path(iface) { return '/etc/warp-reg/license-'+iface+'.json'; }
 function load_license(iface) {
     let path=license_path(iface);
@@ -510,7 +497,7 @@ function apply_license(a,iface,shared) {
     }
     let current=api(a,'GET',null,true);license_http(current,'read account');
     if (!obj(current[1])||!valid_license(current[1].license)) die('invalid account response');
-    let changed=current[1].license!=pref.license_key||a.issued_license!=pref.license_key;
+    let changed=current[1].license!=pref.license_key;
     if (current[1].license!=pref.license_key) {
         if (shared) die('cannot change the license while another interface uses this device profile');
         let updated=api(a,'PUT',{license:pref.license_key},true);
@@ -568,7 +555,7 @@ function apply_device_name(a,iface,force,profile_path,use_preference,newly_regis
     if (!found) { warn('warp-reg: device name could not be verified'+suffix(verified)+'\n'); return; }
     if (profile_path) {
         a.profile_name=pref.device_name;
-        if (!save_json(profile_path,a)) warn('warp-reg: cannot cache verified device name\n');
+        if (!save_profile(profile_path,a)) warn('warp-reg: cannot cache verified device name\n');
     }
     if (!automatic_name&&use_preference) {
         pref.applied_device_id=a.device_id;
@@ -582,7 +569,7 @@ function refresh_profile_name(a,path) {
         for (let item in result[1]) {
             if (obj(item)&&item.id==a.device_id&&valid_device_name(item.name)) {
                 a.profile_name=item.name;
-                if (!save_json(path,a)) warn('warp-reg: cannot cache device name\n');
+                if (!save_profile(path,a)) warn('warp-reg: cannot cache device name\n');
                 return;
             }
         }
@@ -600,7 +587,6 @@ function backup_record(a) {
     if (a.remote_delete_accepted==true) die('Cloudflare deletion pending verification',76);
     let out={format:backup_format,version:1,device_id:a.device_id,access_token:a.access_token};
     if (valid_device_name(a.profile_name)) out.profile_name=a.profile_name;
-    if (valid_license(a.issued_license)) out.issued_license=a.issued_license;
     if (valid_model(a.model)) out.model=a.model;
     // account_id is account metadata, not registration identity; omit a cached value that may be stale after license rebinding.
     return out;
@@ -623,6 +609,25 @@ function backup_accounts(id,all) {
         if (!seen[ref]||m[1]==ref) seen[ref]=a;
     }
     return seen;
+}
+// Read only the requested registration under the existing global lock.
+// Never persist the remote license or emit its access token.
+function read_profile_license(id) {
+    if (!uuid_ok(id)) die('invalid device ID',79);
+    let seen=backup_accounts(id,false),a=seen[id];
+    if (!a) die('device profile not found',77);
+    let r=api(a,'GET',null,null,true);
+    if (r[0]!='200') die('device profile verification failed'+suffix(r),http_exit(r)==75?75:78);
+    if (!obj(r[1])||r[1].id!=a.device_id) die('device identity mismatch',78);
+    let license=account_license(r[1]);
+    if (!license) {
+        // Some registration responses omit account license metadata.
+        let account=api(a,'GET',null,true,true);
+        if (account[0]!='200') die('account license read failed'+suffix(account),http_exit(account)==75?75:78);
+        license=account_license(account[1]);
+    }
+    if (!license) die('Cloudflare account license unavailable',78);
+    printf('%J\n',{license_key:license});
 }
 function profile_backup(id,all) {
     if (!all&&!uuid_ok(id)) die('invalid device ID',79);
@@ -664,7 +669,7 @@ function edit_profile_model(id) {
             die('model update could not be verified'+suffix(check),http_exit(check)==75?75:78);
     }
     a.model=req.model;
-    if (!save_json(p.path,a)) die('cannot cache verified device model');
+    if (!save_profile(p.path,a)) die('cannot cache verified device model');
     print('PROFILE_MODEL_UPDATED\n');
 }
 function validate_backup(a) {
@@ -719,8 +724,6 @@ function import_profile() {
         if (valid_device_name(remote.name)) out.profile_name=remote.name;
         else if (valid_device_name(a.profile_name)) out.profile_name=a.profile_name;
         if (valid_model(remote.model)) out.model=remote.model;
-        let license=issued_license(remote);
-        if (license) out.issued_license=license;
         push(verified,out);
     }
     // All remote identities have been verified. Stage root-only files on
@@ -754,6 +757,7 @@ function main(args) {
     let command=args[0],name=args[1],extra=args[2],device=args[3],owner=args[4];
     if (command=='backup-profile'||command=='backup-all-profiles') { profile_backup(name,command=='backup-all-profiles'); return; }
     if (command=='import-profile') { import_profile(); return; }
+    if (command=='read-profile-license') { read_profile_license(name); return; }
     if (command=='edit-profile-model') { edit_profile_model(name); return; }
     if (command=='migrate-profiles') { migrate_profiles(); print('profile migration complete\n'); return; }
     if (command=='delete-profile'||command=='delete-profile-remote') { delete_profile(name,command=='delete-profile-remote'); return; }
@@ -796,7 +800,7 @@ function main(args) {
         let ref=a.device_id,path=account_path(ref);
         let stored=read_json(path,65536);
         if (fs.stat(path)&&(!stored||stored.device_id!=a.device_id||stored.access_token!=a.access_token)) die('credential conflict');
-        if (!stored&&!save_json(path,envelope)) die('credential storage failed');
+        if (!stored&&!save_profile(path,envelope)) die('credential storage failed');
         let response={account:ref};
         if(command=='ui-generate') response.account_id_token=sprintf('%J',envelope);
         printf('%J\n',response);
@@ -841,7 +845,6 @@ function main(args) {
             if (a.remote_delete_accepted==true) die('Cloudflare device deletion pending verification');
             let shared_now=length(shared_session_paths(a,extra))>0;
             let license_changed=apply_license(a,extra,shared_now);
-            refresh_profile_license(a,profile.path,license_changed);
             if (!profile.newly_registered) refresh_profile_name(a,profile.path);
             if (!shared_now&&(profile.automatic||!valid_device_name(a.profile_name)))
                 apply_device_name(a,extra,license_changed,profile.path,profile.automatic,profile.newly_registered);
@@ -885,7 +888,7 @@ function main(args) {
             data.model=after[1].model;
             if (profile_path&&a.model!=data.model) {
                 a.model=data.model;
-                if (!save_json(profile_path,a)) warn('warp-reg: cannot cache verified model\n');
+                if (!save_profile(profile_path,a)) warn('warp-reg: cannot cache verified model\n');
             }
         }
         // Account entitlement metadata describes the last successful API read,

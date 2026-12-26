@@ -115,7 +115,7 @@ printf '%s\n' '{"status_all":{},"profiles":{},"profile_list":{}}'
         self.assertNotIn("NEVER_LOG_SECRET", r.stdout+r.stderr)
         return r.stdout
     def test_native_backend_dependency_and_25x_target(self):
-        self.assertIn("EXTRA_DEPENDS:=warp (>=0.2.2)",LUCI.read_text())
+        self.assertIn("EXTRA_DEPENDS:=warp (>=0.2.2-r2)",LUCI.read_text())
         for doc in ("README.md","README_VI.md"):
             content=(ROOT/"net/warp"/doc).read_text()
             self.assertIn("OpenWrt 25.x",content)

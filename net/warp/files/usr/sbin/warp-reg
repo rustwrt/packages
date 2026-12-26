@@ -20,5 +20,5 @@ for path in /etc/warp-reg /etc/warp-reg/accounts; do
  chmod 700 "$path" || exit 1
 done
 wait=30
-case "$1" in delete-profile|delete-profile-remote) wait=2;; esac
+case "$1" in delete-profile|delete-profile-remote|read-profile-license) wait=2;; esac
 exec flock -F -E 75 -w "$wait" /tmp/warp/.global.lock /usr/bin/ucode /usr/lib/warp/warp-reg.uc "$@"

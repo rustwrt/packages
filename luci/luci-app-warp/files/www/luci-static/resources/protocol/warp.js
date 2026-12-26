@@ -3,8 +3,10 @@
 'require network';
 'require uci';
 'require rpc';
+'require ui';
 
 var readProfiles = rpc.declare({ object: 'luci.warp', method: 'profiles', params: ['interface'], expect: { '': {} } });
+var readProfileLicense = rpc.declare({ object: 'luci.warp', method: 'profile_license', params: ['ref'], expect: { '': {} } });
 
 return network.registerProtocol('warp', {
  getI18n: function() { return 'Cloudflare WARP'; },
@@ -31,9 +33,9 @@ return network.registerProtocol('warp', {
     uci.sections('network', 'interface').some(function(n) { return n['.name'] === value && n.proto !== 'warp'; }) ||
     tr('Choose an existing non-WARP upstream interface.');
   };
-  // The backend caches only real Cloudflare-issued license keys. Native UCI
-  // stores explicit overrides so the normal LuCI Save & Apply drives changes.
-  var profileCache = {}, profileData = {}, selector, licenseOption, nameOption, modelOption;
+  // Only an explicitly configured key is stored in UCI, never a displayed remote key.
+  var profileCache = {}, profileData = {}, licenseStates = Object.create(null), licenseRequests = Object.create(null);
+  var selector, licenseOption, nameOption, modelOption;
   function profiles(section_id) {
    if (!profileCache[section_id])
     profileCache[section_id] = readProfiles(section_id).then(function(data) {
@@ -123,7 +125,33 @@ return network.registerProtocol('warp', {
     tr('Enter a device model up to 128 bytes (no control characters).');
   };
   modelOption.remove = function(section_id) { return this.map.data.set('network', section_id, 'device_model', ''); };
-  licenseOption = s.taboption('general', form.Value, 'license_key', tr('License key'), tr('Leave empty to use the Cloudflare-issued license. The key appears after a successful connection when available.'));
+  var licenseDescription = tr('The current Cloudflare license is read on demand and is not stored in the device profile. Enter a custom key only to change the account license.');
+  var licenseUnavailable = tr('Cloudflare license is unavailable. Existing license preferences are preserved.');
+  var licenseConfirm = tr('Changing device profile with a custom license requires editing or clearing the key.');
+  function validLicense(value) { return typeof value === 'string' && /^[A-Za-z0-9]{8}-[A-Za-z0-9]{8}-[A-Za-z0-9]{8}$/.test(value); }
+  function fetchLicense(ref) {
+   if (!licenseRequests[ref]) {
+    var request = readProfileLicense(ref).then(function(data) {
+     return data && !data.error && validLicense(data.license_key) ? data.license_key : null;
+    }).catch(function() { return null; });
+    licenseRequests[ref] = request;
+    request.then(function() { if (licenseRequests[ref] === request) delete licenseRequests[ref]; });
+   }
+   return licenseRequests[ref];
+  }
+  function autoLicense(state, ref, value) {
+   return state && state.autoRef === ref && state.autoValue != null && state.autoValue === value;
+  }
+  function manualConflict(state, ref, value) {
+   return state && value && !autoLicense(state, ref, value) &&
+    state.manualRef != null && state.manualRef !== ref && state.manualValue === value;
+  }
+  function cancelLicenseRequest(state) {
+   if (state.timer != null) clearTimeout(state.timer);
+   state.timer = null;
+   return ++state.epoch;
+  }
+  licenseOption = s.taboption('general', form.Value, 'license_key', tr('License key'), licenseDescription);
   licenseOption.rmempty = true;
   licenseOption.forcewrite = true;
   licenseOption.password = false;
@@ -131,29 +159,84 @@ return network.registerProtocol('warp', {
   licenseOption.load = function(section_id) {
    var self = this;
    return profiles(section_id).then(function(data) {
-    var stored = uci.get('network', section_id, 'license_key'),p = findProfile(data,selected(section_id,data));
+    var stored = uci.get('network', section_id, 'license_key'),ref = selected(section_id,data),p = findProfile(data,ref);
+    var manual = stored == null ? data.preferred_license || '' : stored;
+    var state = licenseStates[section_id] = { ref: ref, manualRef: manual ? ref : null, manualValue: manual,
+     autoRef: null, autoValue: null, epoch: 0, timer: null };
+    self.description = licenseDescription;
     if (data.license_error) self.description += ' ' + tr('Last license binding error') + ': HTTP ' + data.license_error;
-    return stored || (stored == null && data.preferred_license) || (p && p.license_key) || '';
+    if (manual || !p || p.remote_delete_pending || data.error) return manual;
+    return fetchLicense(ref).then(function(key) {
+     if (key == null) {
+      self.description += ' ' + licenseUnavailable;
+      return '';
+     }
+     state.autoRef = ref;
+     state.autoValue = key;
+     return key;
+    });
    });
+  };
+  licenseOption.onchange = function(ev, section_id, value) {
+   var state = licenseStates[section_id];
+   if (!state || autoLicense(state,state.ref,value)) return;
+   cancelLicenseRequest(state);
+   state.autoRef = state.autoValue = null;
+   state.manualRef = state.ref;
+   state.manualValue = value;
   };
   licenseOption.validate = function(section_id, value) {
-   return !value || /^[A-Za-z0-9]{8}-[A-Za-z0-9]{8}-[A-Za-z0-9]{8}$/.test(value) || tr('Enter a valid WARP license key.');
+   if (value && !validLicense(value)) return tr('Enter a valid WARP license key.');
+   return !manualConflict(licenseStates[section_id],selector.formvalue(section_id),value) || licenseConfirm;
   };
   licenseOption.write = function(section_id, value) {
-   var self = this;
-   return profiles(section_id).then(function(data) {
-    var p = findProfile(data,selector.formvalue(section_id));
-    // Displaying the issued license must not turn it into a manual override.
-    return self.map.data.set('network', section_id, 'license_key', p && value === p.license_key ? '' : value);
-   });
+   var state = licenseStates[section_id],ref = selector.formvalue(section_id);
+   if (manualConflict(state,ref,value)) throw new Error(licenseConfirm);
+   // A live display value must not become a persisted manual override.
+   return this.map.data.set('network', section_id, 'license_key', autoLicense(state,ref,value) ? '' : value);
   };
   licenseOption.remove = function(section_id) { return this.map.data.set('network', section_id, 'license_key', ''); };
   selector.onchange = function(ev, section_id, value) {
    profiles(section_id).then(function(data) {
+    if (selector.formvalue(section_id) !== value) return;
     var p = findProfile(data,value),licenseInput = licenseOption.getUIElement(section_id),nameInput = nameOption.getUIElement(section_id),modelInput = modelOption.getUIElement(section_id);
-    if (licenseInput) licenseInput.setValue(p && p.license_key || '');
     if (value === 'new' && nameInput) nameInput.setValue('');
     if (value === 'new' && modelInput) modelInput.setValue(defaultModel(data));
+    var state = licenseStates[section_id];
+    if (!licenseInput || !state) return;
+    var previousRef = state.ref, current = licenseInput.getValue(),token = cancelLicenseRequest(state);
+    if (current && !autoLicense(state,previousRef,current)) {
+     // Do not overwrite an explicit preference or text typed while the lookup
+     // was pending. Require an edit/clear before binding it to another device.
+     if (current !== state.manualValue) {
+      state.manualRef = previousRef;
+      state.manualValue = current;
+     }
+     state.autoRef = state.autoValue = null;
+     state.ref = value;
+     return;
+    }
+    state.ref = value;
+    state.autoRef = state.autoValue = null;
+    state.manualRef = null;
+    state.manualValue = '';
+    licenseInput.setValue('');
+    if (!p || p.remote_delete_pending || data.error) return;
+    // Only the current selector choice triggers a short, debounced read.
+    state.timer = setTimeout(function() {
+     state.timer = null;
+     fetchLicense(value).then(function(key) {
+      if (licenseStates[section_id] !== state || state.epoch !== token ||
+          selector.formvalue(section_id) !== value || licenseInput.getValue() !== '') return;
+      if (key == null) {
+       ui.addNotification(null, E('p', {}, [licenseUnavailable]), 'warning');
+       return;
+      }
+      state.autoRef = value;
+      state.autoValue = key;
+      licenseInput.setValue(key);
+     });
+    }, 250);
    });
   };
   o = s.taboption('advanced', form.Value, 'endpoint', tr('Endpoint override'), tr('Optional IPv4 address and UDP port, for example 192.0.2.1:2408.'));

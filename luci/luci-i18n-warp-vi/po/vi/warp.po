@@ -258,8 +258,16 @@ msgid "Profile unavailable"
 msgstr "Profile không khả dụng"
 
 msgctxt "luci-app-warp"
-msgid "Leave empty to use the Cloudflare-issued license. The key appears after a successful connection when available."
-msgstr "Để trống để dùng License do Cloudflare cấp. Key sẽ xuất hiện sau khi kết nối thành công nếu API cung cấp."
+msgid "The current Cloudflare license is read on demand and is not stored in the device profile. Enter a custom key only to change the account license."
+msgstr "License hiện tại được đọc trực tiếp từ Cloudflare khi cần và không lưu trong Device profile. Chỉ nhập key tùy chỉnh khi muốn đổi License của tài khoản."
+
+msgctxt "luci-app-warp"
+msgid "Cloudflare license is unavailable. Existing license preferences are preserved."
+msgstr "Không đọc được License từ Cloudflare. License đã cấu hình vẫn được giữ nguyên."
+
+msgctxt "luci-app-warp"
+msgid "Changing device profile with a custom license requires editing or clearing the key."
+msgstr "Khi đổi Device profile, hãy chỉnh sửa hoặc xóa License key tùy chỉnh trước khi lưu."
 
 msgctxt "luci-app-warp"
 msgid "Automatic (Cloudflare-issued)"

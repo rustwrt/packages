@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-warp
 PKG_VERSION:=0.2.2
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=MIT
 PKGARCH:=all
 
@@ -15,7 +15,7 @@ define Package/luci-app-warp
   SUBMENU:=3. Applications
   TITLE:=LuCI Cloudflare WARP management application
   DEPENDS:=+warp +luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +wireguard-tools +uci
-  EXTRA_DEPENDS:=warp (>=0.2.2)
+  EXTRA_DEPENDS:=warp (>=0.2.2-r2)
 endef
 
 define Package/luci-app-warp/description
