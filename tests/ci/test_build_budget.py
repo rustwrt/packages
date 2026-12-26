@@ -172,6 +172,8 @@ class CiBudgetTests(unittest.TestCase):
             160655384008:("mipsel_mips32","ipk",115),
             160655384024:("riscv64_generic","apk",128),
             160655384052:("mipsel_24kc_24kf","apk",115),
+            160655384097:("mipsel_24kc_24kf","ipk",111),
+            160655384327:("mipsel_74kc","apk",114),
         }
         r={**recipe("sponsorblocktv","native"),"release":"4"}
         by_name={r["name"]:r}
@@ -196,11 +198,11 @@ class CiBudgetTests(unittest.TestCase):
                 self.assertIsNone(build_budget.calibrated_timing(e,{"sponsorblocktv":{**r,"release":"5"}},[qualified],now=now))
                 entries.append(e);estimates[e["id"]]=cost
         self.assertEqual(seen,set(expected))
-        self.assertFalse(any(o["job_id"]==160655384092 for p in build_budget.timing_catalog() for o in p["observations"])) # guarded no-kernel, not baseline
+        self.assertFalse(any(o["job_id"] in {160655384092,160655384113} for p in build_budget.timing_catalog() for o in p["observations"])) # guarded no-kernel, not baseline
         paired={j["entries"][0]["architecture"]:j["estimated_minutes"]
                 for j in resolve_build_matrix.shard_entries(entries,estimates=estimates)
                 if len(j["entries"])==2}
-        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276,"arm_cortex-a7":227,"powerpc64_e5500":245,"x86_64":259,"arm_cortex-a9_neon":216,"mips_mips32":258,"i386_pentium-mmx":236,"arm_fa526":230,"arm_cortex-a9":269,"arm_arm1176jzf-s_vfp":226,"mipsel_mips32":232,"riscv64_generic":248})
+        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276,"arm_cortex-a7":227,"powerpc64_e5500":245,"x86_64":259,"arm_cortex-a9_neon":216,"mips_mips32":258,"i386_pentium-mmx":236,"arm_fa526":230,"arm_cortex-a9":269,"arm_arm1176jzf-s_vfp":226,"mipsel_mips32":232,"riscv64_generic":248,"mipsel_24kc_24kf":211})
         # Use the entire catalog including older slower seeds for scheduling,
         # rather than falsely lowering the conservative estimate to the latest pair.
         x86=[e for e in entries if e["architecture"]=="x86_64"]

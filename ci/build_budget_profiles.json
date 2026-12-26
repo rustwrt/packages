@@ -1937,6 +1937,112 @@
         "track": "apk-25",
         "vendor": "openwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17927715492,
+          "artifact_zip_sha256": "a219ab147ba471e59fb18470d50e5d50b808eaa525923dd2c3d144a367738e7c",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:08:28Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5495,
+          "job_id": 160655384097,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "3ae16c3bc4cbdf1ba2c7ae42ec8cd98f75d29972e96107a6338628487e29fd97"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "3ae16c3bc4cbdf1ba2c7ae42ec8cd98f75d29972e96107a6338628487e29fd97",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "mipsel_24kc_24kf",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "mipsel_24kc_24kf",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "pistachio-generic-mipsel_24kc_24kf",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "604a7a4e0172ccd9806aa64b17999e7acac233b9fac0ed3e1750697e30f21391",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/pistachio/generic/openwrt-sdk-25.12.6-pistachio-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "pistachio",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17928786971,
+          "artifact_zip_sha256": "0a205649c94ddca6d1d37e610d95d2e7f20208a9cb185960158db96c04879f66",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:33:45Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5683,
+          "job_id": 160655384327,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "3a32f7aa79e05104bf59a9ab2db81273e9391039dd23da5b812909013b25e42a"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "3a32f7aa79e05104bf59a9ab2db81273e9391039dd23da5b812909013b25e42a",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "mipsel_74kc",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "mipsel_74kc",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "bcm47xx-mips74k-mipsel_74kc",
+        "sdk_mode": "standard",
+        "sdk_sha256": "928d8d7845a46c9ac6ce4b09f481203e5a762efe42f3b73c214d74931dada21d",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm47xx/mips74k/openwrt-sdk-25.12.6-bcm47xx-mips74k_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "mips74k",
+        "target": "bcm47xx",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
     }
   ]
 }
