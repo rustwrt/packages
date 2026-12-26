@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 from pathlib import Path
 
@@ -67,6 +68,40 @@ def scoped_changes(root: Path, base: str, head: str, files: list[str]) -> dict[s
     return result
 
 
+def reverse_local_closure(selected: set[str], packages: list[dict[str, object]]) -> set[str]:
+    selected = set(selected)
+    changed = True
+    while changed:
+        changed = False
+        for package in packages:
+            name = str(package["name"])
+            dependencies = {str(value) for value in package.get("local_dependencies", [])}
+            if name not in selected and dependencies & selected:
+                selected.add(name)
+                changed = True
+    return selected
+
+
+def resolve_explicit(raw: str, packages: list[dict[str, object]]) -> dict[str, object]:
+    """Build-only selection, not an override of the automatic publish scope."""
+    if len(raw) > 4096 or not re.fullmatch(r"[A-Za-z0-9_.+, -]+", raw):
+        raise ValueError("invalid explicit package selection: use comma-separated package names")
+    names = [item.strip(" ") for item in raw.split(",")]
+    if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", name) for name in names):
+        raise ValueError("invalid or empty package name in explicit selection")
+    selected = set(names)
+    unknown = selected - {str(package["name"]) for package in packages}
+    if unknown:
+        raise ValueError("unknown explicit package names: " + ", ".join(sorted(unknown)))
+    return {
+        "schema": 1,
+        "files": [],
+        "global_change": False,
+        "explicit_packages": sorted(selected),
+        "packages": sorted(reverse_local_closure(selected, packages)),
+    }
+
+
 def resolve(files: list[str], packages: list[dict[str, object]], full: bool = False,
             scoped: dict[str, frozenset[str]] | None = None) -> dict[str, object]:
     all_names = {str(package["name"]) for package in packages}
@@ -84,15 +119,7 @@ def resolve(files: list[str], packages: list[dict[str, object]], full: bool = Fa
             if any(path.startswith(prefix) for path in files):
                 selected.add(str(package["name"]))
 
-    changed = True
-    while changed:
-        changed = False
-        for package in packages:
-            name = str(package["name"])
-            dependencies = {str(value) for value in package.get("local_dependencies", [])}
-            if name not in selected and dependencies & selected:
-                selected.add(name)
-                changed = True
+    selected = reverse_local_closure(selected, packages)
 
     return {
         "schema": 1,
@@ -109,12 +136,21 @@ def main() -> None:
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--select-packages", help="explicit build-only CSV package selection")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     package_data = load_json(args.packages)
-    files = git_files(args.root.resolve(), args.base, args.head)
-    scoped = scoped_changes(args.root.resolve(), args.base, args.head, files)
-    result = resolve(files, package_data["packages"], args.full, scoped)
+    if args.select_packages is not None:
+        if args.full:
+            parser.error("--select-packages cannot be combined with --full")
+        try:
+            result = resolve_explicit(args.select_packages, package_data["packages"])
+        except ValueError as exc:
+            parser.error(str(exc))
+    else:
+        files = git_files(args.root.resolve(), args.base, args.head)
+        scoped = scoped_changes(args.root.resolve(), args.base, args.head, files)
+        result = resolve(files, package_data["packages"], args.full, scoped)
     save_json(args.output, result)
     print("Affected packages:", ", ".join(result["packages"]) or "none")
 

@@ -12,6 +12,10 @@ on:
       - 'repository/config/**'
   workflow_dispatch:
     inputs:
+      build_packages:
+        description: Optional CSV package names for build-only validation (set the three booleans below to false)
+        type: string
+        default: ''
       full_rebuild:
         description: Rebuild every package target even when its fingerprint is unchanged
         type: boolean
@@ -39,7 +43,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Verify package-only publishing responsibility
+        env:
+          BUILD_PACKAGES: ${{ inputs.build_packages || '' }}
+          FULL_REBUILD: ${{ inputs.full_rebuild || false }}
+          PUBLISH_STABLE: ${{ inputs.publish_stable || false }}
+          CLEANUP: ${{ inputs.cleanup || false }}
         run: |
+          if [[ -n "$BUILD_PACKAGES" ]] && [[ "$FULL_REBUILD" == true || "$PUBLISH_STABLE" == true || "$CLEANUP" == true ]]; then
+            echo "::error::Explicit package selection is build-only; set full_rebuild, publish_stable and cleanup to false"
+            exit 1
+          fi
           # SDK builds binaries. rustwrt-site audits them and exclusively
           # signs the published OPKG/APK repository indexes.
           echo "Feed index signing belongs to rustwrt/rustwrt-site"
@@ -80,9 +93,15 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           FULL_REBUILD: ${{ inputs.full_rebuild || false }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BUILD_PACKAGES: ${{ inputs.build_packages || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/plan"
           python ci/discover_packages.py --output "$RUNNER_TEMP/plan/packages.json"
+          if [ -n "$BUILD_PACKAGES" ]; then
+            python ci/detect_changes.py --packages "$RUNNER_TEMP/plan/packages.json" --base HEAD --select-packages="$BUILD_PACKAGES" --output "$RUNNER_TEMP/plan/changes.json"
+            python ci/discover_architectures.py --output "$RUNNER_TEMP/plan/architectures.json"
+            exit 0
+          fi
           python ci/discover_architectures.py --output "$RUNNER_TEMP/plan/architectures.json"
           base="$BEFORE_SHA"
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
@@ -247,7 +266,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Dispatch incremental package publication
-        if: success() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || inputs.publish_stable == true)
+        if: success() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || (inputs.publish_stable == true && inputs.build_packages == ''))
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
@@ -276,7 +295,7 @@ jobs:
             -f source_sha="$SOURCE_SHA"
   publish-final:
     needs: [plan, build]
-    if: always() && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || inputs.publish_stable == true)
+    if: always() && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || (inputs.publish_stable == true && inputs.build_packages == ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
