@@ -149,6 +149,10 @@ class CiBudgetTests(unittest.TestCase):
             160655381780:("mipsel_24kc","apk",118),
             160655381796:("mipsel_24kc","ipk",116),
             160655381802:("arm_fa526","ipk",115),
+            160655381735:("loongarch64_generic","ipk",160),
+            160655381743:("arm_cortex-a7_vfpv4","ipk",161),
+            160655381749:("i386_pentium-mmx","apk",108),
+            160655381767:("mips_mips32","ipk",157),
         }
         r={**recipe("sponsorblocktv","native"),"release":"4"}
         by_name={r["name"]:r}
@@ -176,7 +180,7 @@ class CiBudgetTests(unittest.TestCase):
         paired={j["entries"][0]["architecture"]:j["estimated_minutes"]
                 for j in resolve_build_matrix.shard_entries(entries,estimates=estimates)
                 if len(j["entries"])==2}
-        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256})
+        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276})
 
     def test_general_history_policy_max_fresh_and_fail_closed(self):
         r = {**recipe("example", "native"),"release":"1"}
