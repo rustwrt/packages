@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "sdk": {
+        "architecture": "x86_64",
+        "sdk_id": "x86-64-x86_64",
+        "sdk_sha256": "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "target": "x86",
+        "subtarget": "64",
+        "firmware": "25.12.6",
+        "series": "25.12",
+        "abi_family": "25.x",
+        "format": "apk",
+        "sdk_mode": "standard",
+        "manager": "apk",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      },
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "4795294339a90f237cf2193e8484ab88497a08050f94e1cb294a11ea3ea0d17b",
+          "published_architecture": "x86_64",
+          "release": "4",
+          "kind": "native",
+          "local_dependencies": []
+        }
+      },
+      "qualification": "Reviewed canary SponsorBlockTV r4 source equals production native backend; APK/IPK baseline policy; observed additional LuCI/VI r7 output only bounds the smaller native-only selection. No warm-cache or serial shared-overhead saving assumed.",
+      "observations": [
+        {
+          "run_id": 51943751787,
+          "job_id": 160600073561,
+          "artifact_id": 17915657691,
+          "source_commit": "e87ad2dd0701bb2a69153dea8df9f26f6e390c07",
+          "plan_zip_sha256": "81f6148c72f06f159192ee34c674696426974c96fd3fbafb8ca4e3adfe39cdc9",
+          "artifact_zip_sha256": "991d79cbd1c47853f51f7e6aa6545e845aed51549904bf7348678e8eb7c03aff",
+          "elapsed_seconds": 8010,
+          "completed_at": "2026-12-26T14:06:08Z",
+          "conclusion": "success",
+          "cold_build_verified": true,
+          "complete_outputs_verified": true,
+          "standalone_format_job": true,
+          "observed_roots": [
+            "sponsorblocktv",
+            "luci-app-sponsorblocktv",
+            "luci-i18n-sponsorblocktv-vi"
+          ],
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "complete_config_baseline": true,
+          "observed_source_fingerprints": {
+            "luci-app-sponsorblocktv": "0c171bbfa46e8dba70d55575fca648933099046284a5c267241c81887ab2a2ce",
+            "luci-i18n-sponsorblocktv-vi": "1e22efa7a755b9c1cf6b7066cd8f4dcfe8b415c043908b4d5102a74f8f2b33f1",
+            "sponsorblocktv": "38121b046133543dcaa1e2ee9997b6ce2b1a9a0bd382e1cffbefcc3d0f8410b0"
+          },
+          "observed_pipeline_sha256": "9e5dd51362d01a8b6cd4df6d67308ac5b5cc62dc330f0193ad15a01b06f33596",
+          "observed_policy_provenance": "Pre-kmod-policy canary: ordinary SDK baseline, no guard/optimized path; verified native result and full cold rust/host log."
+        }
+      ],
+      "reviewed_pipeline_compatibility": {
+        "observed_root_fingerprints": {
+          "sponsorblocktv": "38121b046133543dcaa1e2ee9997b6ce2b1a9a0bd382e1cffbefcc3d0f8410b0"
+        },
+        "qualified_root_fingerprints": {
+          "sponsorblocktv": "4795294339a90f237cf2193e8484ab88497a08050f94e1cb294a11ea3ea0d17b"
+        },
+        "observed_pipeline_sha256": "9e5dd51362d01a8b6cd4df6d67308ac5b5cc62dc330f0193ad15a01b06f33596",
+        "qualified_pipeline_sha256": "ab3e5fd67be863403c53cb9f72eb35dce0a838105b048abdbc7034fc95afd6a5",
+        "qualified_source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+        "review_basis": "Same verified SponsorBlockTV r4 backend source and x86 SDK; new production kmod policy chooses baseline for x86; exact reviewed pipeline mapping, not direct measurement of new fingerprint."
+      }
+    },
+    {
+      "sdk": {
+        "architecture": "x86_64",
+        "sdk_id": "x86-64-x86_64",
+        "sdk_sha256": "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "target": "x86",
+        "subtarget": "64",
+        "firmware": "25.12.6",
+        "series": "25.12",
+        "abi_family": "25.x",
+        "format": "ipk",
+        "sdk_mode": "kwrt-opkg",
+        "manager": "opkg",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      },
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "201e397a8375bed69a5a21f39b9f055ab77c1d601a0d038b985209df50b8b19b",
+          "published_architecture": "x86_64",
+          "release": "4",
+          "kind": "native",
+          "local_dependencies": []
+        }
+      },
+      "qualification": "Reviewed canary SponsorBlockTV r4 source equals production native backend; APK/IPK baseline policy; observed additional LuCI/VI r7 output only bounds the smaller native-only selection. No warm-cache or serial shared-overhead saving assumed.",
+      "observations": [
+        {
+          "run_id": 51943751787,
+          "job_id": 160600073405,
+          "artifact_id": 17916896004,
+          "source_commit": "e87ad2dd0701bb2a69153dea8df9f26f6e390c07",
+          "plan_zip_sha256": "81f6148c72f06f159192ee34c674696426974c96fd3fbafb8ca4e3adfe39cdc9",
+          "artifact_zip_sha256": "d41e3791ef76d18f4614e001125d018c0204fa30fc2b52be978e0218be4ae56d",
+          "elapsed_seconds": 8498,
+          "completed_at": "2026-12-26T14:14:16Z",
+          "conclusion": "success",
+          "cold_build_verified": true,
+          "complete_outputs_verified": true,
+          "standalone_format_job": true,
+          "observed_roots": [
+            "sponsorblocktv",
+            "luci-app-sponsorblocktv",
+            "luci-i18n-sponsorblocktv-vi"
+          ],
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "complete_config_baseline": true,
+          "observed_source_fingerprints": {
+            "luci-app-sponsorblocktv": "bf5ca5365e4b96ae8472e424471691c9f8791dce764b4ae7ef224df22c3528b7",
+            "luci-i18n-sponsorblocktv-vi": "44198f302ad69346e2a67986ffc8e80699ac58010bab8de3244c5e4d1ec96c28",
+            "sponsorblocktv": "5bf92b40fd5d5c7451be5c2070438749add220e781eda52b8a92795fff809fb8"
+          },
+          "observed_pipeline_sha256": "9e5dd51362d01a8b6cd4df6d67308ac5b5cc62dc330f0193ad15a01b06f33596",
+          "observed_policy_provenance": "Pre-kmod-policy canary: ordinary SDK baseline, no guard/optimized path; verified native result and full cold rust/host log."
+        }
+      ],
+      "reviewed_pipeline_compatibility": {
+        "observed_root_fingerprints": {
+          "sponsorblocktv": "5bf92b40fd5d5c7451be5c2070438749add220e781eda52b8a92795fff809fb8"
+        },
+        "qualified_root_fingerprints": {
+          "sponsorblocktv": "201e397a8375bed69a5a21f39b9f055ab77c1d601a0d038b985209df50b8b19b"
+        },
+        "observed_pipeline_sha256": "9e5dd51362d01a8b6cd4df6d67308ac5b5cc62dc330f0193ad15a01b06f33596",
+        "qualified_pipeline_sha256": "ab3e5fd67be863403c53cb9f72eb35dce0a838105b048abdbc7034fc95afd6a5",
+        "qualified_source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+        "review_basis": "Same verified SponsorBlockTV r4 backend source and x86 SDK; new production kmod policy chooses baseline for x86; exact reviewed pipeline mapping, not direct measurement of new fingerprint."
+      }
+    }
+  ]
+}

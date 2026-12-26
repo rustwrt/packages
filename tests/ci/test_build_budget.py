@@ -1,5 +1,7 @@
 """5-hour CI budget splits only independent package closures."""
 import sys
+import copy
+import datetime as dt
 import unittest
 from pathlib import Path
 
@@ -85,6 +87,73 @@ class CiBudgetTests(unittest.TestCase):
         by_name["sponsorblocktv"]["release"]="4"
         self.assertEqual(len(build_budget.split_entries(entries,by_name)[0]),4)
 
+    def test_exact_cold_x86_r4_pair_calibration(self):
+        r = {**recipe("sponsorblocktv", "native"), "release": "4"}
+        by_name = {r["name"]: r}
+        profiles = build_budget.timing_catalog()
+        self.assertEqual(len(profiles), 2)
+        entries = []
+        for profile in profiles:
+            fmt = profile["sdk"]["format"]
+            e = entry([r], fmt+"-x86-r4")
+            e.update(profile["sdk"])
+            e["packages"][0]["fingerprint"] = profile["roots"]["sponsorblocktv"]["fingerprint"]
+            entries.append(e)
+        now = dt.datetime(2026,12,26,15,tzinfo=dt.timezone.utc)
+        costs = {e["id"]:build_budget.calibrated_timing(e, by_name, profiles, now=now) for e in entries}
+        self.assertEqual(costs, {"apk-x86-r4":153, "ipk-x86-r4":161})
+        jobs = resolve_build_matrix.shard_entries(entries, estimates=costs)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["estimated_minutes"], 299)
+        self.assertEqual(jobs[0]["entries"], entries)
+        resolve_build_matrix.assign_display_names(jobs)
+        resolve_build_matrix.annotate_pristine_peers(jobs)
+        self.assertEqual(jobs[0]["pristine_role"], "direct")
+        self.assertEqual(jobs[0]["pristine_wait_seconds"], 0)
+        original = entries[0]
+        # A canary-to-production fingerprint mismatch needs the exact reviewed mapping.
+        unreviewed = copy.deepcopy(profiles); del unreviewed[0]["reviewed_pipeline_compatibility"]
+        self.assertIsNone(build_budget.calibrated_timing(original,by_name,unreviewed,now=now))
+        # Any SDK/track/firmware/mode or recipe/pipeline fingerprint change
+        # invalidates measurement, even without a release number change.
+        for key in build_budget.TIMING_SDK_FIELDS:
+            self.assertIsNone(build_budget.calibrated_timing({**original,key:"different"},by_name,profiles,now=now),key)
+        for changed_recipe in ({**r,"release":"5"},{**r,"local_dependencies":["warp"]}):
+            recipes = {r["name"]:changed_recipe, "warp":recipe("warp")}
+            self.assertIsNone(build_budget.calibrated_timing(original,recipes,profiles,now=now))
+        for key, value in (("fingerprint","different"),("published_architecture","all")):
+            changed = {**original,"packages":[{**original["packages"][0],key:value}]}
+            self.assertIsNone(build_budget.calibrated_timing(changed,by_name,profiles,now=now))
+        mixed = {**original,"packages":original["packages"]+entry([recipe("warp")])["packages"]}
+        self.assertIsNone(build_budget.calibrated_timing(mixed,{**by_name,"warp":recipe("warp")},profiles,now=now))
+
+    def test_general_history_policy_max_fresh_and_fail_closed(self):
+        r = {**recipe("example", "native"),"release":"1"}
+        e = entry([r],"arbitrary-sdk")
+        e.update({k:"test" for k in build_budget.TIMING_SDK_FIELDS},sdk_sha256="a"*64)
+        e["packages"][0].update(fingerprint="b"*64)
+        p = copy.deepcopy(build_budget.timing_catalog()[0])
+        p["sdk"] = {k:e[k] for k in build_budget.TIMING_SDK_FIELDS}
+        p["roots"] = {"example":{"fingerprint":"b"*64,"published_architecture":"x86_64",
+                   "release":"1","kind":"native","local_dependencies":[]}}
+        obs = p["observations"][0]
+        obs.update(observed_roots=["example"],observed_source_fingerprints={"example":"b"*64},elapsed_seconds=1800)
+        now = dt.datetime(2026,12,26,15,tzinfo=dt.timezone.utc)
+        by_name={"example":r}
+        self.assertEqual(build_budget.calibrated_timing(e,by_name,[p],now=now),49)
+        p["observations"].append({**obs,"elapsed_seconds":2400})
+        self.assertEqual(build_budget.calibrated_timing(e,by_name,[p],now=now),59)
+        self.assertIsNone(build_budget.calibrated_timing(e,by_name,[p],now=now+dt.timedelta(days=181)))
+        for field,value in (("conclusion","failure"),("cold_build_verified",False),
+             ("complete_outputs_verified",False),("standalone_format_job",False),
+             ("kmod_policy","guarded-kmod-v1"),("kmod_status","optimized"),("kmod_status","fallback"),
+             ("complete_config_baseline",False),("observed_source_fingerprints",{"example":"c"*64}),
+             ("source_commit","bogus"),("artifact_zip_sha256","bogus"),("elapsed_seconds",0),
+             ("observed_roots",[]),("completed_at","invalid"),("completed_at","2026-12-27T00:00:00Z")):
+            bad = {**p,"observations":[{**obs,field:value}]}
+            self.assertIsNone(build_budget.calibrated_timing(e,by_name,[bad],now=now),field)
+        self.assertIsNone(build_budget.calibrated_timing(e,by_name,[None,{},{"sdk":p["sdk"],"roots":p["roots"],"observations":[None]}],now=now))
+
     def test_pair_only_matching_compatible_formats(self):
         a=entry([recipe("warp")],"apk-test")
         b=entry([recipe("warp")],"ipk-test")
@@ -167,7 +236,7 @@ class CiBudgetTests(unittest.TestCase):
                 sdk_sizes={(s["sdk_sha256"],s["sdk_url"]):100 for s in sdks})
 
     def test_policy_is_not_global_fingerprint_input(self):
-        files=["ci/build_budget.py","ci/resolve_build_matrix.py",
+        files=["ci/build_budget.py","ci/build_budget_profiles.json","ci/resolve_build_matrix.py",
                ".github/workflows/build-packages.yml","tests/ci/test_build_budget.py"]
         changed=detect_changes.resolve(files,discover_packages.discover(ROOT))
         self.assertFalse(changed["global_change"]);self.assertEqual(changed["packages"],[])
