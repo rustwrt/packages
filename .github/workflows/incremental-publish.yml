@@ -1,7 +1,13 @@
 name: Publish completed RustWRT shards
+run-name: ${{ inputs.candidate_count > 0 && format('Publish stable · {0} candidate {1}', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages') || 'Publish stable' }}
 on:
   workflow_dispatch:
     inputs:
+      candidate_count:
+        description: Verified source build candidate count for display only (not publish authorization)
+        type: number
+        required: false
+        default: 0
       source_run_id:
         description: Build workflow run that produced the verified SDK artifacts
         type: string
@@ -25,6 +31,7 @@ concurrency:
 
 jobs:
   publish:
+    name: Publish stable
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -103,10 +110,20 @@ jobs:
             --output "$RUNNER_TEMP/publication/staged" \
             --build-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --github-output "$GITHUB_OUTPUT"
+      - name: Count newly admitted package binaries
+        id: publish_count
+        if: steps.prepare.outputs.has_update == 'true'
+        continue-on-error: true
+        run: |
+          python ci/publish_count.py \
+            --previous "$RUNNER_TEMP/current" \
+            --staged "$RUNNER_TEMP/publication/staged" \
+            --assembly "$RUNNER_TEMP/assembly/assembly.json" \
+            --github-output "$GITHUB_OUTPUT"
       - name: Test manifest rollback before publishing
         if: steps.prepare.outputs.has_update == 'true'
         run: python -m unittest discover -s tests/ci -p test_publish_rollback.py
-      - name: Publish verified APK/IPK and retire obsolete assets
+      - name: ${{ steps.publish_count.outputs.title || 'Publish stable' }}
         if: steps.prepare.outputs.has_update == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,6 +135,12 @@ jobs:
             --previous "$RUNNER_TEMP/current" \
             --expected-manifest-sha "$current_sha" \
             --execute
+      - name: Record verified publication count
+        if: steps.prepare.outputs.has_update == 'true' && steps.publish_count.outputs.title != ''
+        env:
+          PUBLISH_TITLE: ${{ steps.publish_count.outputs.title }}
+        continue-on-error: true
+        run: printf '## %s\n' "$PUBLISH_TITLE" >> "$GITHUB_STEP_SUMMARY"
       - name: Notify rustwrt-site to rebuild and sign feeds
         if: steps.prepare.outputs.has_update == 'true'
         env:

@@ -289,16 +289,26 @@ jobs:
           # Independent publisher runs are serialized and rerun the dependency
           # gate against all completed artifacts. Failed shards do not block
           # previously verified packages.
+          # Candidate count is optional display metadata; a read failure never
+          # prevents the existing publisher dispatch.
+          candidate_count=$(python ci/candidate_count.py --repo "$GITHUB_REPOSITORY" --run-id "$SOURCE_RUN_ID" || echo 0)
+          [[ "$candidate_count" =~ ^[0-9]+$ ]] || candidate_count=0
           gh workflow run incremental-publish.yml --repo "$GITHUB_REPOSITORY" \
             --ref "$GITHUB_REF_NAME" \
             -f source_run_id="$SOURCE_RUN_ID" \
-            -f source_sha="$SOURCE_SHA"
+            -f source_sha="$SOURCE_SHA" \
+            -f candidate_count="$candidate_count"
   publish-final:
     needs: [plan, build]
     if: always() && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || (inputs.publish_stable == true && inputs.build_packages == ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Check out optional title helper
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Dispatch final incremental publication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -307,7 +317,12 @@ jobs:
           # or an earlier publish ran before the final artifact existed.
           # Duplicate dispatches are harmless: publish concurrency keeps one
           # pending run, which sees every completed artifact.
+          # Candidate count is optional display metadata; a read failure never
+          # prevents the existing publisher dispatch.
+          candidate_count=$(python ci/candidate_count.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID" || echo 0)
+          [[ "$candidate_count" =~ ^[0-9]+$ ]] || candidate_count=0
           gh workflow run incremental-publish.yml --repo "$GITHUB_REPOSITORY" \
             --ref "$GITHUB_REF_NAME" \
             -f source_run_id="$GITHUB_RUN_ID" \
-            -f source_sha="$GITHUB_SHA"
+            -f source_sha="$GITHUB_SHA" \
+            -f candidate_count="$candidate_count"
