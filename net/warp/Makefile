@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=warp
-PKG_VERSION:=0.2.1
+PKG_VERSION:=0.2.2
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKGARCH:=all
@@ -32,7 +32,17 @@ define Package/warp/install
 	$(INSTALL_BIN) ./files/lib/netifd/proto/warp.sh $(1)/lib/netifd/proto/warp.sh
 	$(INSTALL_DIR) $(1)/usr/libexec $(1)/etc/hotplug.d/iface
 	$(INSTALL_BIN) ./files/usr/libexec/warp-health $(1)/usr/libexec/warp-health
+	$(INSTALL_BIN) ./files/usr/libexec/warp-rpc-refresh $(1)/usr/libexec/warp-rpc-refresh
 	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/90-warp-health $(1)/etc/hotplug.d/iface/90-warp-health
+endef
+
+# A prior LuCI upgrade may have attempted rpcd discovery before the backend
+# model helper was installed. Recheck after this package's files are ready.
+define Package/warp/postinst
+#!/bin/sh
+[ -z "$${IPKG_INSTROOT}" ] || exit 0
+/usr/libexec/warp-rpc-refresh backend || :
+exit 0
 endef
 
 $(eval $(call BuildPackage,warp))

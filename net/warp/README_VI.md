@@ -10,7 +10,7 @@ WARP tích hợp Cloudflare WARP với WireGuard gốc của OpenWrt và LuCI.
 - `luci-app-warp`: giao thức tại Network > Interfaces và Status > Cloudflare WARP.
 - `luci-i18n-warp-vi`: bản dịch tiếng Việt.
 
-Phiên bản mã nguồn hiện tại của ba gói là **0.2.1-r1**. Mục tiêu build là OpenWrt 24.x (IPK) và 25.x (APK); không đồng nghĩa với việc đã kiểm thử mọi firmware hoặc kiến trúc.
+Phiên bản mã nguồn hiện tại của ba gói là **0.2.2-r1**. Mục tiêu build là OpenWrt 25.x (cả IPK và APK gốc); không đồng nghĩa với việc đã kiểm thử mọi firmware hoặc kiến trúc.
 
 ## Device Profiles
 
@@ -22,3 +22,5 @@ Phiên bản mã nguồn hiện tại của ba gói là **0.2.1-r1**. Mục tiê
 - Nhiều Interface có thể chọn cùng một profile, nhưng các tunnel đồng thời có thể ảnh hưởng đến kết nối của nhau.
 
 Dùng Save & Apply để lưu cấu hình Interface. Quá trình cài gói không tự khởi động lại hệ thống mạng.
+
+Sau khi cài hoặc nâng cấp một trong hai gói WARP, hook post-install kiểm tra đăng ký LuCI RPC. Backend cũng khắc phục RPC bị thiếu khi LuCI được nâng cấp trước. Nếu không thể hoàn tất kiểm tra RPC, hệ thống hiển thị cảnh báo và không tự khởi động lại mạng.

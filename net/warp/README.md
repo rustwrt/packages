@@ -10,7 +10,7 @@ WARP integrates Cloudflare WARP with the native OpenWrt WireGuard stack and LuCI
 - `luci-app-warp`: Network > Interfaces protocol and Status > Cloudflare WARP.
 - `luci-i18n-warp-vi`: Vietnamese translation.
 
-The current source version for these three packages is **0.2.1-r1**. The package build targets are OpenWrt 24.x (IPK) and 25.x (APK); this does not guarantee that every firmware or architecture has been tested.
+The current source version for these three packages is **0.2.2-r1**. The package build targets are OpenWrt 25.x (both native IPK and APK); this does not guarantee that every firmware or architecture has been tested.
 
 ## Device profiles
 
@@ -22,3 +22,5 @@ The current source version for these three packages is **0.2.1-r1**. The package
 - Multiple interfaces can select one profile, but simultaneous tunnels can affect each other's connectivity.
 
 Use Save & Apply for interface settings. Package installation does not restart networking automatically.
+
+After installing or upgrading either WARP package, the post-install hook checks the LuCI RPC registration. The backend also repairs a missing RPC object when LuCI was upgraded first. If the RPC check cannot finish, a warning is shown; networking is not restarted.

@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-warp
-PKG_VERSION:=0.2.1
+PKG_VERSION:=0.2.2
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKGARCH:=all
@@ -15,6 +15,7 @@ define Package/luci-app-warp
   SUBMENU:=3. Applications
   TITLE:=LuCI Cloudflare WARP management application
   DEPENDS:=+warp +luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus +wireguard-tools +uci
+  EXTRA_DEPENDS:=warp (>=0.2.2)
 endef
 
 define Package/luci-app-warp/description
@@ -44,8 +45,12 @@ define Package/luci-app-warp/postinst
 [ -z "$${IPKG_INSTROOT}" ] || exit 0
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache/
-/etc/init.d/rpcd reload 2>/dev/null || :
-if handlers="$$(ubus call network get_proto_handlers 2>/dev/null)"; then
+if [ -x /usr/libexec/warp-rpc-refresh ]; then
+ /usr/libexec/warp-rpc-refresh luci || :
+else
+ printf '%s\n' 'WARP RPC refresh deferred until the WARP backend upgrade is complete.'
+fi
+if handlers="$$(ubus -t 2 call network get_proto_handlers 2>/dev/null)"; then
  if ! printf '%s\n' "$$handlers" | grep -q '"warp"[[:space:]]*:'; then
   printf '%s\n' 'WARP installed. Restart networking from a local console (or reboot the router) to enable the new protocol, then refresh LuCI.'
  fi
