@@ -214,6 +214,25 @@ jobs:
           key: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
           restore-keys: |
             rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-
+      - name: Wait briefly for shared cold SDK leader
+        if: matrix.pristine_role == 'follower' && steps.pristine-sdk.outputs.cache-matched-key == ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
+          LEADER_NAME: ${{ matrix.pristine_leader_name }}
+        run: python ci/prewarm_sdk.py wait --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$CACHE_KEY" --run "$GITHUB_RUN_ID" --leader-name "$LEADER_NAME"
+      - name: Retry pristine restore for shared cold SDK
+        id: pristine-retry
+        timeout-minutes: 2
+        if: matrix.pristine_role == 'follower' && steps.pristine-sdk.outputs.cache-matched-key == ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rustwrt-cache/sdk-extracted
+          key: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
+          restore-keys: |
+            rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-
       - name: Restore completed build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -234,6 +253,33 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/build"
           python -c 'import os, pathlib; pathlib.Path(os.environ["RUNNER_TEMP"], "build", "shard.json").write_text(os.environ["SHARD_JSON"] + "\n", encoding="utf-8")'
+      - name: Prepare shared cold pristine SDK
+        id: prewarm-pristine
+        if: matrix.pristine_role == 'leader' && steps.pristine-sdk.outputs.cache-matched-key == ''
+        continue-on-error: true
+        env:
+          RUSTWRT_SDK_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sdk
+          RUSTWRT_EXTRACTED_SDK_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sdk-extracted
+        run: timeout --kill-after=5s 150s python ci/prewarm_sdk.py prepare --shard "$RUNNER_TEMP/build/shard.json" --github-output "$GITHUB_OUTPUT"
+      - name: Save verified pristine SDK early for cold peers
+        id: early-pristine-save
+        timeout-minutes: 2
+        if: steps.prewarm-pristine.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rustwrt-cache/sdk-extracted
+          key: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
+      - name: Verify exact early pristine cache exists
+        id: early-pristine-proof
+        if: steps.prewarm-pristine.outputs.ready == 'true'
+        timeout-minutes: 1
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/rustwrt-cache/sdk-extracted
+          key: rustwrt-pristine-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/prepared_sdk_cache.py') }}-${{ github.run_id }}
+          lookup-only: true
       - name: Build shard with matching SDKs
         env:
           RUSTWRT_SDK_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sdk
@@ -255,11 +301,13 @@ jobs:
           snapshot="$RUNNER_TEMP/rustwrt-cache/sdk-extracted/$SDK_SHA"
           # Save only a new complete snapshot. Warm hits do not create duplicate
           # multi-gigabyte caches; a rejected/corrupt cache can be refreshed.
+          # Early save may warn yet return success. Only exact lookup proof
+          # suppresses the late attempt; a miss/uncertain lookup keeps fallback.
           if [[ -d "$snapshot/sdk" && -f "$snapshot/manifest.json" && "$snapshot/manifest.json" -nt "$RUNNER_TEMP/rustwrt-cache-build-start" ]]; then
             echo "new_pristine=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Cache the verified pristine SDK once for both formats
-        if: always() && steps.prune-build-cache.outputs.new_pristine == 'true'
+        if: always() && steps.prune-build-cache.outputs.new_pristine == 'true' && steps.early-pristine-proof.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

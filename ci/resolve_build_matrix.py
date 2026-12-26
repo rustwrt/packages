@@ -256,6 +256,30 @@ def select_universal_sdks(tracks: list[dict[str, object]], sizes: dict[tuple[str
     return selected
 
 
+def annotate_pristine_peers(matrix: list[dict[str, object]]) -> None:
+    """Coordinate only shared cold SDK snapshots; identities/build configs stay unchanged."""
+    from collections import defaultdict
+    groups = defaultdict(list)
+    for shard in matrix:
+        identities = {sdk_identity(entry) for entry in shard["entries"]}
+        if len(identities) != 1 or next(iter(identities))[0] != shard["sdk_sha256"]:
+            raise ValueError("mixed SDK identity in planned shard")
+        groups[next(iter(identities))].append(shard)
+    for peers in groups.values():
+        # Reserve up to six minutes for optional prewarm/wait within the
+        # existing 300-minute hard timeout. Do not delay a near-budget job.
+        eligible = [job for job in peers
+                    if int(job.get("estimated_minutes", JOB_BUDGET_MINUTES)) <= JOB_BUDGET_MINUTES - 6]
+        leader = min(eligible, key=lambda item: str(item["id"])) if len(eligible) >= 2 else None
+        for job in peers:
+            job["pristine_peer_count"] = len(peers)
+            job["pristine_role"] = "direct"
+            job["pristine_leader_name"] = ""
+            if leader is not None and job in eligible:
+                job["pristine_role"] = "leader" if job is leader else "follower"
+                job["pristine_leader_name"] = str(leader["display_name"])
+
+
 def build_display_name(entries: list[dict[str, object]]) -> str:
     """Describe published package architectures, not representative SDKs."""
     targets: dict[tuple[str, str], set[str]] = {}
@@ -408,6 +432,7 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
     build_entries, estimates = split_entries(build_entries, by_name)
     matrix = shard_entries(build_entries, estimates=estimates)
     assign_display_names(matrix)
+    annotate_pristine_peers(matrix)
     if len(matrix) > 256:
         raise RuntimeError(
             f"build matrix has {len(matrix)} jobs within the {JOB_BUDGET_MINUTES}-minute "
