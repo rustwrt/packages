@@ -539,7 +539,7 @@ class PipelineFingerprintTests(unittest.TestCase):
                     "sdk_url": "https://example.test/sdk.tar.zst", "sdk_sha256": "a" * 64,
                 }],
             }]}
-            initial = resolve_build_matrix.resolve(
+            initial = fixture_resolve(
                 root, package_data, architecture_data, None,
                 {"files": ["utils/example/Makefile"], "packages": ["example"]}, False,
             )
@@ -551,7 +551,7 @@ class PipelineFingerprintTests(unittest.TestCase):
                 }
                 for key, value in initial["expected"].items()
             }}
-            reused = resolve_build_matrix.resolve(
+            reused = fixture_resolve(
                 root, package_data, architecture_data, previous,
                 {"files": ["ci/site_release.py"], "packages": []}, False,
             )
@@ -560,7 +560,7 @@ class PipelineFingerprintTests(unittest.TestCase):
             self.assertEqual(set(reused["reused"]), set(initial["expected"]))
             for key, row in reused["expected"].items():
                 self.assertEqual(row["fingerprint"], previous["entries"][key]["fingerprint"])
-            affected = resolve_build_matrix.resolve(
+            affected = fixture_resolve(
                 root, package_data, architecture_data, previous,
                 {"files": ["utils/example/Makefile"], "packages": ["example"]}, False,
             )
@@ -570,13 +570,13 @@ class PipelineFingerprintTests(unittest.TestCase):
             last_track = {**original_track, "abi_family": "25.12",
                           "sdks": [{**original_track["sdks"][0], "sdk_sha256": "b" * 64}]}
             both = {"tracks": [original_track, last_track]}
-            with_new_sdk = resolve_build_matrix.resolve(
+            with_new_sdk = fixture_resolve(
                 root, package_data, both, previous, {"packages": ["example"]}, False,
             )
             self.assertEqual(with_new_sdk["build_entry_count"], 1)
             self.assertEqual(len(with_new_sdk["expected"]), 1)
             self.assertEqual(len(with_new_sdk["matrix"]["include"][0]["entries"][0]["packages"]), 1)
-            unchanged = resolve_build_matrix.resolve(
+            unchanged = fixture_resolve(
                 root, package_data, both, previous, {"packages": []}, False,
             )
             self.assertEqual(unchanged["build_entry_count"], 0)
@@ -654,6 +654,13 @@ class PackageFormatTests(unittest.TestCase):
         self.assertEqual(files, ["usr/sbin/sponsorblocktv-engine"])
 
 
+def fixture_resolve(root, packages, architectures, previous, changes, full):
+    sizes = {(sdk["sdk_sha256"], sdk["sdk_url"]): 100
+             for track in architectures["tracks"] for sdk in track["sdks"]}
+    return resolve_build_matrix.resolve(root, packages, architectures, previous, changes, full,
+                                        sdk_sizes=sizes)
+
+
 class MatrixTests(unittest.TestCase):
     def setUp(self) -> None:
         self.packages = {"schema": 1, "packages": discover_packages.discover(ROOT)}
@@ -670,23 +677,23 @@ class MatrixTests(unittest.TestCase):
         self.changes = {"packages": [item["name"] for item in self.packages["packages"]], "files": [], "global_change": True}
 
     def test_first_plan_builds_and_second_plan_reuses(self) -> None:
-        first = resolve_build_matrix.resolve(ROOT, self.packages, self.architectures, None, self.changes, False)
+        first = fixture_resolve(ROOT, self.packages, self.architectures, None, self.changes, False)
         self.assertTrue(first["matrix"]["include"])
         previous = {"entries": {
             key: {**value, "status": "built", "assets": [key.replace("|", "-") + ".apk"]}
             for key, value in first["expected"].items()
         }}
-        second = resolve_build_matrix.resolve(ROOT, self.packages, self.architectures, previous, {"packages": [], "files": []}, False)
+        second = fixture_resolve(ROOT, self.packages, self.architectures, previous, {"packages": [], "files": []}, False)
         self.assertEqual(second["matrix"]["include"], [])
         self.assertEqual(set(second["reused"]), set(first["expected"]))
 
     def test_unsupported_state_is_reused(self) -> None:
-        first = resolve_build_matrix.resolve(ROOT, self.packages, self.architectures, None, self.changes, False)
+        first = fixture_resolve(ROOT, self.packages, self.architectures, None, self.changes, False)
         previous = {"entries": {
             key: {**value, "status": "unsupported", "assets": [], "reason": "test"}
             for key, value in first["expected"].items()
         }}
-        second = resolve_build_matrix.resolve(ROOT, self.packages, self.architectures, previous, {"packages": [], "files": []}, False)
+        second = fixture_resolve(ROOT, self.packages, self.architectures, previous, {"packages": [], "files": []}, False)
         self.assertEqual(second["matrix"]["include"], [])
 
     def test_same_sdk_apk_ipk_entries_run_in_parallel_share_cache(self) -> None:
@@ -769,9 +776,12 @@ class MatrixTests(unittest.TestCase):
                 {**base, "id": "ipk-25", "manager": "opkg", "format": "ipk", "sdk_mode": "kwrt-opkg"},
             ],
         }
-        result = resolve_build_matrix.resolve(ROOT, self.packages, architectures, None, self.changes, False)
+        result = fixture_resolve(ROOT, self.packages, architectures, None, self.changes, False)
         shards = result["matrix"]["include"]
-        self.assertEqual(len(shards), 10)
+        # Five SDKs x two formats, with the two mixed representative
+        # groups split by the 300-minute budget.
+        self.assertEqual(len(shards), 12)
+        self.assertTrue(all(shard["estimated_minutes"] <= 300 for shard in shards))
         self.assertTrue(all(shard["entry_count"] == 1 for shard in shards))
         packed = [entry["id"] for shard in shards for entry in shard["entries"]]
         self.assertEqual(len(packed), result["build_entry_count"])

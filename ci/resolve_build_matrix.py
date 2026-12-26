@@ -4,10 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import re
 import hashlib
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
+from build_budget import JOB_BUDGET_MINUTES, split_entries
 from common import canonical_json, load_json, safe_id, save_json, sha256_bytes, tree_hash
 
 FINGERPRINT_SCHEMA = 4
@@ -85,15 +90,14 @@ def package_fingerprint(root: Path, package: dict[str, object], by_name: dict[st
     return sha256_bytes(canonical_json({"source": source, "pipeline": pipeline, "extra": extra}))
 
 
-def shard_entries(entries: list[dict[str, object]], requested: int | None = None) -> list[dict[str, object]]:
-    """Run independent SDK/format entries in parallel by default.
-
-    A pristine SDK archive is shared by digest across formats, but each
-    build gets its own runner and staging directory. Only pack matching
-    SDK entries together when the Actions 256-job limit requires it.
-    Keep legacy paired cache IDs so existing verified caches remain usable.
-    """
+def shard_entries(entries: list[dict[str, object]], requested: int | None = None,
+                  *, estimates: dict[str, int] | None = None) -> list[dict[str, object]]:
+    """Use separate runners by default; pair only matching SDKs within budget."""
     from collections import defaultdict
+    if estimates is not None and any(
+        not 0 < estimates[str(entry["id"])] <= JOB_BUDGET_MINUTES for entry in entries
+    ):
+        raise ValueError("SDK entry estimate exceeds CI job budget")
     grouped: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     for entry in entries:
         grouped[(str(entry["sdk_sha256"]), str(entry["sdk_url"]))].append(entry)
@@ -101,26 +105,154 @@ def shard_entries(entries: list[dict[str, object]], requested: int | None = None
     pack = len(entries) > 256
     for key in sorted(grouped):
         sdk_entries = sorted(grouped[key], key=lambda item: str(item["id"]))
-        # Preserve former pair identities for migration of warm caches.
-        for offset in range(0, len(sdk_entries), 2):
-            pair = sdk_entries[offset:offset+2]
-            legacy_id = "sdk-" + safe_id("-".join(str(item["id"]) for item in pair))
-            jobs = [pair] if pack else [[item] for item in pair]
-            for job in jobs:
-                identity = "-".join(str(item["id"]) for item in job)
-                matrix.append({
-                    "id": "sdk-" + safe_id(identity),
-                    "entry_count": len(job),
-                    "tracks": "+".join(sorted({str(item["track"]) for item in job})),
-                    "sdk_sha256": key[0],
-                    "legacy_cache_id": legacy_id,
-                    "entries": job,
-                })
+        legacy_pairs = [sdk_entries[i:i+2] for i in range(0, len(sdk_entries), 2)]
+        legacy_ids = {}
+        for pair in legacy_pairs:
+            identity = "sdk-" + safe_id("-".join(str(item["id"]) for item in pair))
+            for item in pair:
+                legacy_ids[str(item["id"])] = identity
+        if not pack:
+            jobs = [[item] for item in sdk_entries]
+        elif estimates is None or all(
+            sum(estimates[str(item["id"])] for item in pair) <= JOB_BUDGET_MINUTES for pair in legacy_pairs
+        ):
+            jobs = legacy_pairs
+        else:
+            # Maximize number of safe pairs (two-pointer matching) within this
+            # same SDK group. Never pack unrelated SDKs or over-budget work.
+            pending = sorted(sdk_entries, key=lambda item: (estimates[str(item["id"])], str(item["id"])))
+            jobs = []
+            while pending:
+                last = pending.pop()
+                if pending and estimates[str(last["id"])] + estimates[str(pending[0]["id"])] <= JOB_BUDGET_MINUTES:
+                    jobs.append(sorted([last, pending.pop(0)], key=lambda item: str(item["id"])))
+                else:
+                    jobs.append([last])
+            jobs.sort(key=lambda job: tuple(str(item["id"]) for item in job))
+        for job in jobs:
+            identity = "sdk-" + safe_id("-".join(str(item["id"]) for item in job))
+            legacy_set = {legacy_ids[str(item["id"])] for item in job}
+            legacy_id = next(iter(legacy_set)) if len(legacy_set) == 1 else identity
+            matrix.append({
+                **({"estimated_minutes": sum(estimates[str(item["id"])] for item in job)}
+                   if estimates is not None else {}),
+                "id": identity,
+                "entry_count": len(job),
+                "tracks": "+".join(sorted({str(item["track"]) for item in job})),
+                "sdk_sha256": key[0],
+                "legacy_cache_id": legacy_id,
+                "entries": job,
+            })
     return matrix
 
 
+def sdk_identity(sdk: dict[str, object]) -> tuple[str, str]:
+    digest, url = str(sdk["sdk_sha256"]), str(sdk["sdk_url"])
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError(f"invalid SDK digest: {digest}")
+    return digest, url
+
+
+def sdk_archive_size(sdk: dict[str, object]) -> int:
+    """Fetch exact pinned URL metadata only; never fetch a SDK body for sizing."""
+    _, url = sdk_identity(sdk)
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc not in {
+        "downloads.openwrt.org", "downloads.immortalwrt.org"
+    }:
+        raise ValueError(f"SDK size requires pinned metadata for non-official URL: {url}")
+    error = None
+    for _ in range(2):
+        try:
+            request = Request(url, headers={"Accept-Encoding": "identity"}, method="HEAD")
+            with urlopen(request, timeout=12) as response:
+                if response.status != 200 or response.geturl() != url:
+                    raise ValueError(f"SDK metadata did not return exact URL with HTTP 200: {url}")
+                size = int(response.headers["Content-Length"])
+                if size <= 0 or response.headers.get("Content-Encoding", "identity") != "identity":
+                    raise ValueError(f"invalid SDK Content-Length: {url}")
+            return size
+        except (OSError, TypeError, ValueError, KeyError) as exc:
+            error = exc
+    raise RuntimeError(f"could not determine compressed SDK size: {url}") from error
+
+
+def collect_sdk_sizes(root: Path, architecture_data: dict[str, object]) -> dict[tuple[str, str], int]:
+    """Use immutable URL+digest records, then bounded HEAD for newly discovered SDKs."""
+    known: dict[tuple[str, str], int] = {}
+    path = root / "ci/sdk_archive_sizes.json"
+    if path.is_file():
+        data = load_json(path)
+        if data.get("schema") != 1:
+            raise ValueError("unsupported SDK size metadata schema")
+        for record in data["records"]:
+            key, size = sdk_identity(record), record["size_bytes"]
+            if type(size) is not int or size <= 0 or (key in known and known[key] != size):
+                raise ValueError(f"invalid/conflicting pinned SDK size: {key}")
+            known[key] = size
+    unique = {sdk_identity(sdk): sdk for track in architecture_data["tracks"] for sdk in track["sdks"]}
+    missing = sorted(set(unique) - set(known))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        for key, size in zip(missing, pool.map(sdk_archive_size, (unique[key] for key in missing))):
+            known[key] = size
+    return {key: known[key] for key in unique}
+
+
+def select_universal_sdks(tracks: list[dict[str, object]], sizes: dict[tuple[str, str], int]
+                          ) -> dict[str, tuple[int, dict[str, object]]]:
+    """Select the lightest eligible SDK across groups of the same output track."""
+    selected = {}
+    best = {}
+    contracts = {}
+    for index, track in enumerate(tracks):
+        family = state_key(track, "all", "universal", "")
+        contract = (str(track["format"]), str(track["series"]), str(track.get("sdk_mode", "standard")))
+        if family in contracts and contracts[family] != contract:
+            raise ValueError(f"inconsistent SDK modes/formats in universal family: {family}")
+        contracts[family] = contract
+        for sdk in track["sdks"]:
+            identity = sdk_identity(sdk)
+            size = sizes.get(identity)
+            if type(size) is not int or size <= 0:
+                raise ValueError(f"missing positive SDK size: {identity}")
+            order = (size, str(sdk["architecture"]), str(sdk.get("sdk_id", "")),
+                     identity[1], identity[0], index)
+            if family not in best or order < best[family]:
+                selected[family] = (index, sdk)
+                best[family] = order
+    return selected
+
+
+def build_display_name(entries: list[dict[str, object]]) -> str:
+    """Describe published package architectures, not representative SDKs."""
+    targets: dict[tuple[str, str], set[str]] = {}
+    for entry in entries:
+        key = (str(entry["format"]).upper(), str(entry["series"]))
+        targets.setdefault(key, set()).update(str(package["published_architecture"])
+                                              for package in entry["packages"])
+    parts = []
+    for (format_name, series), architectures in sorted(targets.items()):
+        arch_names = "+".join(sorted(architectures, key=lambda arch: (arch != "all", arch)))
+        parts.append(f"{format_name} {series} ({arch_names})")
+    return "Build " + " + ".join(parts)
+
+
+def assign_display_names(matrix: list[dict[str, object]]) -> None:
+    """Disambiguate duplicate output labels without changing build identities."""
+    groups: dict[str, list[dict[str, object]]] = {}
+    for shard in matrix:
+        label = build_display_name(shard["entries"])
+        groups.setdefault(label, []).append(shard)
+    for label, shards in groups.items():
+        ordered = sorted(shards, key=lambda shard: str(shard["id"]))
+        total = len(ordered)
+        for number, shard in enumerate(ordered, start=1):
+            shard["display_name"] = f"{label} [{number}/{total}]" if total > 1 else label
+
+
 def resolve(root: Path, package_data: dict[str, object], architecture_data: dict[str, object],
-            previous: dict[str, object] | None, changed: dict[str, object], full: bool) -> dict[str, object]:
+            previous: dict[str, object] | None, changed: dict[str, object], full: bool,
+            *, sdk_sizes: dict[tuple[str, str], int] | None = None) -> dict[str, object]:
     packages = package_data["packages"]
     by_name = {str(package["name"]): package for package in packages}
     previous_entries = (previous or {}).get("entries", {})
@@ -131,23 +263,25 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
     pipeline_digest = build_pipeline_fingerprint(root)
 
     tracks = [track for track in architecture_data["tracks"] if track["sdks"]]
-    # Multiple SDK groups can share a firmware/manager (e.g. official and
-    # custom MIPS). Keep the existing canonical last representative only.
-    universal_owners = {}
+    # Resolve output-family representatives by compressed SDK bytes, across
+    # official/derived and custom groups; never change native SDK selection.
+    # Direct callers without metadata use the same strict pinned/HEAD path as CLI.
+    if sdk_sizes is None:
+        sdk_sizes = collect_sdk_sizes(root, architecture_data)
+    universal_choices = select_universal_sdks(tracks, sdk_sizes)
     universal_abis: dict[str, set[tuple[str, str]]] = {}
     for index, track in enumerate(tracks):
         family = state_key(track, "all", "universal", "")
-        universal_owners[family] = index
         abi = str(track.get("abi_family", track["series"]))
         universal_abis.setdefault(family, set()).update(
             (str(item["sdk_sha256"]), abi) for item in track["sdks"]
         )
     for index, track in enumerate(tracks):
         sdks = track["sdks"]
-        representative = sorted(sdks, key=lambda item: str(item["architecture"]))[0]
+        owner, representative = universal_choices[state_key(track, "all", "universal", "")]
         for package in packages:
             if (package["kind"] == "universal" and
-                    universal_owners[state_key(track, "all", "universal", "")] != index):
+                    owner != index):
                 continue
             targets = [("all", representative)] if package["kind"] == "universal" else [
                 (str(sdk["architecture"]), sdk) for sdk in sdks
@@ -232,9 +366,14 @@ def resolve(root: Path, package_data: dict[str, object], architecture_data: dict
     build_entries = sorted(groups.values(), key=lambda item: str(item["id"]))
     for entry in build_entries:
         entry["packages"] = sorted(entry["packages"], key=lambda item: str(item["name"]))
-    matrix = shard_entries(build_entries)
+    build_entries, estimates = split_entries(build_entries, by_name)
+    matrix = shard_entries(build_entries, estimates=estimates)
+    assign_display_names(matrix)
     if len(matrix) > 256:
-        raise RuntimeError(f"build matrix has {len(matrix)} jobs; GitHub Actions limit is 256")
+        raise RuntimeError(
+            f"build matrix has {len(matrix)} jobs within the {JOB_BUDGET_MINUTES}-minute "
+            "budget; GitHub Actions limit is 256. Narrow the requested package/target scope."
+        )
     return {
         "schema": 1,
         "fingerprint_schema": FINGERPRINT_SCHEMA,
@@ -259,13 +398,22 @@ def main() -> None:
     parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
     previous = load_json(args.previous) if args.previous else None
+    architectures = load_json(args.architectures)
+    sizes = collect_sdk_sizes(args.root.resolve(), architectures)
+    # Preserve exact size evidence in the plan artifact without changing source.
+    save_json(args.output.with_name("sdk-archive-sizes.json"), {
+        "schema": 1,
+        "records": [{"sdk_sha256": digest, "sdk_url": url, "size_bytes": sizes[digest, url]}
+                    for digest, url in sorted(sizes)],
+    })
     result = resolve(
         args.root.resolve(),
         load_json(args.packages),
-        load_json(args.architectures),
+        architectures,
         previous,
         load_json(args.changes),
         args.full,
+        sdk_sizes=sizes,
     )
     save_json(args.output, result)
     include = result["matrix"]["include"]

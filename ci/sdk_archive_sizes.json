@@ -1,0 +1,183 @@
+{
+  "schema": 1,
+  "source": "Official OpenWrt SDK HTTP HEAD Content-Length; all 35 pinned URLs HTTP 200; no SDK body downloaded.",
+  "observed_date": "2026-12-26",
+  "source_architecture_artifact": 17886359878,
+  "records": [
+    {
+      "sdk_sha256": "0369aee972f351502d78abb5736d0a7bf1a8b7b81bca8308bef8eb3bdfdd2b23",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/kirkwood/generic/openwrt-sdk-25.12.6-kirkwood-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 227720159
+    },
+    {
+      "sdk_sha256": "0880ec99247909c53a15cfb7edb08a621e28a112d6f1c1f5ee6a67cff86663eb",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/at91/sama7/openwrt-sdk-25.12.6-at91-sama7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 214363193
+    },
+    {
+      "sdk_sha256": "0f20b089c3964500c86c9cfdd062bfc7d61477d1bbf441e45373b127c4b60934",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/at91/sama5/openwrt-sdk-25.12.6-at91-sama5_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 230726973
+    },
+    {
+      "sdk_sha256": "1864152619092e781fa36a401960c8e9ae42d6a364c44ee5f0b197ca5f3c0fcc",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-sdk-25.12.6-x86-64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 285832189
+    },
+    {
+      "sdk_sha256": "1d7d25860d2acae1074317fde29db49e18c9ba34fa1441d48b40b52c6704d730",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/loongarch64/generic/openwrt-sdk-25.12.6-loongarch64-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 264767103
+    },
+    {
+      "sdk_sha256": "215640214c04c5fb7863e60bf681edc3530eee562b6b089543937d3be65368a5",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/apm821xx/nand/openwrt-sdk-25.12.6-apm821xx-nand_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 231680973
+    },
+    {
+      "sdk_sha256": "24bdc20c0c53bf3bce1fcea53f31435afecd582257514d49acfe10683ecedcd7",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/imx/cortexa9/openwrt-sdk-25.12.6-imx-cortexa9_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 235448986
+    },
+    {
+      "sdk_sha256": "2739c633c09be77d37078892fdec01e6094e3fcc5e83d9e95e6dc8edd7a33112",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/ramips/mt7620/openwrt-sdk-25.12.6-ramips-mt7620_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 227698004
+    },
+    {
+      "sdk_sha256": "274afbd0c999bac6d558c27de29f5271137157b995823d4f1b929925c899bc25",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/gemini/generic/openwrt-sdk-25.12.6-gemini-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 236230969
+    },
+    {
+      "sdk_sha256": "291c0899a045a963aa5f610e885b9eb335cfeb5c8478c9c431770ba9cdbc98bf",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm53xx/generic/openwrt-sdk-25.12.6-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 235538138
+    },
+    {
+      "sdk_sha256": "30df16d2a4ea0d271361e49ddd1d3faf6ebbe1135fedaddeec9985de867e96e1",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bmips/bcm6318/openwrt-sdk-25.12.6-bmips-bcm6318_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 228836240
+    },
+    {
+      "sdk_sha256": "3cebd10c450c2a487e5b07c6dacd4c9187bc4c699ce2daadd4c84726b55dd1f4",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/mediatek/mt7629/openwrt-sdk-25.12.6-mediatek-mt7629_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 230357272
+    },
+    {
+      "sdk_sha256": "40768be14ca2cdf243e91874a952a5b8c141749558a792c6ef89c83a7cff2fc4",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/geode/openwrt-sdk-25.12.6-x86-geode_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 272546045
+    },
+    {
+      "sdk_sha256": "434b91ff42e652e29d21f3c461db9b013a7993e38e3dc5c15d127510541eb4ad",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/qoriq/generic/openwrt-sdk-25.12.6-qoriq-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 239021696
+    },
+    {
+      "sdk_sha256": "4f4270db0bb770de03718a1b8944e41c803b8b4f09a83f7285d69337f41df4fc",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2708/openwrt-sdk-25.12.6-bcm27xx-bcm2708_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 218578964
+    },
+    {
+      "sdk_sha256": "604a7a4e0172ccd9806aa64b17999e7acac233b9fac0ed3e1750697e30f21391",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/pistachio/generic/openwrt-sdk-25.12.6-pistachio-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 215306132
+    },
+    {
+      "sdk_sha256": "657488eb218e823cb48da74eba8aeabe1970194766dbd08547cf1cab2ff0c424",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm47xx/generic/openwrt-sdk-25.12.6-bcm47xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 228100657
+    },
+    {
+      "sdk_sha256": "6cdb2e5ccdf061d61e7e5bbbdeae7daaa9205f130d2a82621b2c09c65fe8e390",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/d1/generic/openwrt-sdk-25.12.6-d1-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 288115629
+    },
+    {
+      "sdk_sha256": "80672030b3ff8ac7f089f9b7309f663ab9387f2cda63896ade5353c36e8d2fa2",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/octeon/generic/openwrt-sdk-25.12.6-octeon-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 180907818
+    },
+    {
+      "sdk_sha256": "928d8d7845a46c9ac6ce4b09f481203e5a762efe42f3b73c214d74931dada21d",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm47xx/mips74k/openwrt-sdk-25.12.6-bcm47xx-mips74k_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 229468096
+    },
+    {
+      "sdk_sha256": "941c19d4787944e569bc0ca7fb4b6d0f4387ba24d188900bf0ffb6787fee31c6",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/ath79/generic/openwrt-sdk-25.12.6-ath79-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 229371452
+    },
+    {
+      "sdk_sha256": "99313dc6b40d121657d85a6394bab43ccd93c36696c7b6b61a3c6e77d5c41297",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/omap/generic/openwrt-sdk-25.12.6-omap-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 211441019
+    },
+    {
+      "sdk_sha256": "9b10b56e766edc47d1cca5ebd44918777516b67a0878dbc43950ecc445217462",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2710/openwrt-sdk-25.12.6-bcm27xx-bcm2710_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 256059082
+    },
+    {
+      "sdk_sha256": "9edc70b7bd3714ec31512af91c0152be40f029e7ea3ef626eef26d42433bd1ce",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2712/openwrt-sdk-25.12.6-bcm27xx-bcm2712_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 256373161
+    },
+    {
+      "sdk_sha256": "9fc79aa1856539ea9100f5178cf4b475bd9dda35a87dc82c1f5d1a6a573e0b86",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/ixp4xx/generic/openwrt-sdk-25.12.6-ixp4xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 227576723
+    },
+    {
+      "sdk_sha256": "b29c5b96d757c3518a4f4df18e3187e16de618381625847b8874461935358179",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/armsr/armv7/openwrt-sdk-25.12.6-armsr-armv7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 231153820
+    },
+    {
+      "sdk_sha256": "b73bcb9d3072240b4fd6af1670bf9c1744f4951f000a11b55b782b97bd3fc240",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/mpc85xx/p1010/openwrt-sdk-25.12.6-mpc85xx-p1010_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 236109175
+    },
+    {
+      "sdk_sha256": "c04cec9e97f73cb13dab6135c397640478ea5a15694efe9bf8a5ea03fe9e0927",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/generic/openwrt-sdk-25.12.6-x86-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 275319725
+    },
+    {
+      "sdk_sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/malta/le64/openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 227403729
+    },
+    {
+      "sdk_sha256": "cbf3343bc3d6dc6180fc84077b966c13596a79904adaadbfe68409d563b0b596",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/armsr/armv8/openwrt-sdk-25.12.6-armsr-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 259484411
+    },
+    {
+      "sdk_sha256": "d5faf36e92bc7311f138607606e8dd9fc4a6bda3fcf5277b0a5647515758df8e",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2711/openwrt-sdk-25.12.6-bcm27xx-bcm2711_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 256524422
+    },
+    {
+      "sdk_sha256": "dae144bfa0ebac9e6537b040fbf0e865b9a6fce291388e714d32acf171c41a8c",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/at91/sam9x/openwrt-sdk-25.12.6-at91-sam9x_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 228167403
+    },
+    {
+      "sdk_sha256": "e4c104f869a94b80f7e3dd5ffffb7c4b9a4468dda8246beddb89fc3ba139451d",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2709/openwrt-sdk-25.12.6-bcm27xx-bcm2709_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 230944873
+    },
+    {
+      "sdk_sha256": "f0d70fe5b1a8031f36c05738e7335106b743360feaf3e2945625edb5fe8c7ef9",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/malta/be64/openwrt-sdk-25.12.6-malta-be64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+      "size_bytes": 229113741
+    },
+    {
+      "sdk_sha256": "fc59dddc696b88e32662f4b1611c880bed24a88115ae423b640c81d071bec8ab",
+      "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/mvebu/cortexa9/openwrt-sdk-25.12.6-mvebu-cortexa9_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+      "size_bytes": 233408831
+    }
+  ]
+}

@@ -120,7 +120,7 @@ jobs:
           retention-days: 14
 
   build:
-    name: Build ${{ matrix.entry_count > 1 && join(matrix.entries.*.format, '+') || (matrix.entries[0].format == 'apk' && 'APK' || 'IPK') }} ${{ join(matrix.entries.*.series, '+') }} ${{ join(matrix.entries.*.sdk_id, '+') }} (${{ matrix.tracks }})
+    name: ${{ matrix.display_name }}
     needs: plan
     if: needs.plan.outputs.has_builds == 'true'
     strategy:
@@ -130,7 +130,7 @@ jobs:
       max-parallel: 19
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -239,7 +239,7 @@ jobs:
             ${{ runner.temp }}/rustwrt-cache/compiled
           key: rustwrt-build-v2-${{ runner.os }}-${{ matrix.id }}-${{ github.run_id }}
       - id: uploaded
-        if: always()
+        if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.id }}
@@ -247,14 +247,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Dispatch incremental package publication
-        if: always() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || inputs.publish_stable == true)
+        if: success() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || inputs.publish_stable == true)
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
-          # A partially failed shard can still contain completed SDK entries.
-          # Only enqueue publication when a completed result.json exists.
+          # Publish only complete successful shards; failed/timed-out shards
+          # may retain verified cache progress but upload no release artifacts.
           # Success means at least one actual APK/IPK asset, not an SDK that
           # only reported unsupported package selections.
           status=0
