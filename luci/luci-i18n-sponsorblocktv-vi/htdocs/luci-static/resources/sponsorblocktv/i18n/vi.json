@@ -317,5 +317,13 @@
   "SponsorBlockTV Core status unavailable": "Không thể đọc trạng thái SponsorBlockTV Core",
   "Core update available": "Có bản cập nhật Core",
   "Stop SponsorBlockTV before updating Core": "Dừng SponsorBlockTV trước khi cập nhật Core",
-  "Update Core": "Cập nhật Core"
+  "Update Core": "Cập nhật Core",
+  "SponsorBlockTV Core": "SponsorBlockTV Core",
+  "Version": "Phiên bản",
+  "Architecture": "Kiến trúc",
+  "Check for updates": "Kiểm tra cập nhật",
+  "Checking for Core updates": "Đang kiểm tra cập nhật Core",
+  "Core update check failed": "Kiểm tra cập nhật Core thất bại",
+  "Core update check completed": "Đã kiểm tra cập nhật Core",
+  "Core operation timed out": "Thao tác Core hết thời gian chờ"
 }

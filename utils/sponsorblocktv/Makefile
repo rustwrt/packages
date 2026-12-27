@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -30,7 +30,7 @@ PKG_DEPENDS:=\
 	+rpcd +ucode +ucode-mod-fs +ucode-mod-ubus +ca-bundle \
 	+ucode-mod-uloop +ucode-mod-uclient +ucode-mod-socket \
 	+ucode-mod-struct +ucode-mod-digest \
-	+curl +usign +jsonfilter +flock
+	+curl +usign +jsonfilter +flock +coreutils-od +coreutils-timeout
 
 define Package/sponsorblocktv
   SECTION:=utils

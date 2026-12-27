@@ -497,3 +497,25 @@
 .sbtv-ad-sound[data-muted=true] { background:rgba(22,163,74,.14); }
 
 .sbtv-live-card .sbtv-ad-sound .sbtv-live-icon { width:1.1em!important; height:1.1em!important; }
+
+/* Independent Core panel; the host theme owns the card and button radii. */
+.sbtv-dashboard-heading > h2 { margin-bottom:8px; }
+.sbtv-dashboard-heading > .cbi-map-descr { margin-bottom:var(--sbtv-panel-gap); }
+.sbtv-page .sbtv-core-panel > h3:first-child {
+    border-bottom:0!important; padding-bottom:0!important; margin-bottom:14px!important;
+}
+.sbtv-core-summary:empty { display:none; }
+.sbtv-core-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; min-width:0; }
+.sbtv-core-ready { display:inline-flex; align-items:center; gap:8px; font-weight:700; color:var(--success,#25803b); }
+.sbtv-core-dot { display:inline-block; width:10px; height:10px; flex:none; border-radius:50%; background:currentColor; }
+.sbtv-core-meta { border-inline-start:1px solid var(--sbtv-border); padding-inline-start:16px; min-width:0; overflow-wrap:anywhere; }
+.sbtv-core-check { display:inline-flex!important; align-items:center; justify-content:center; gap:8px; margin-inline-start:auto; white-space:normal!important; min-height:34px; }
+.sbtv-core-check .sbtv-live-icon { width:18px!important; height:18px!important; }
+.sbtv-core-available { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--sbtv-border); }
+.sbtv-core-feedback { margin-top:8px; overflow-wrap:anywhere; }
+.sbtv-core-feedback:empty { display:none; }
+@media(max-width:600px){
+    .sbtv-core-row { gap:10px 12px; }
+    .sbtv-core-meta { border-inline-start:0; padding-inline-start:0; }
+    .sbtv-core-check { margin-inline-start:0; }
+}

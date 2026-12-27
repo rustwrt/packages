@@ -3,7 +3,7 @@ set -eu
 
 # Package dependencies are resolved by OpenWrt for the local CPU.
 # Core ABI/signature checks are handled by its separate signed manager.
-packages='sponsorblocktv flock ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle curl usign jsonfilter'
+packages='sponsorblocktv flock ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle curl usign jsonfilter coreutils-od coreutils-timeout'
 if command -v opkg >/dev/null; then
     installed=$(awk '/^Package: / {p=$2} /^Status: / && $NF=="installed" {print p}' /usr/lib/opkg/status)
 elif command -v apk >/dev/null; then

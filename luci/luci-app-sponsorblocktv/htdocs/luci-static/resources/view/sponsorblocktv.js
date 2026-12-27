@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=133',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=134',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -851,7 +851,7 @@ function execOutput(path, args) {
 
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
-var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false;
+var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false;
 var coreStates={
     ready: 'SponsorBlockTV Core is ready',
     downloading: 'Downloading SponsorBlockTV Core',
@@ -863,44 +863,97 @@ var coreStates={
     failed: 'SponsorBlockTV Core installation failed',
     not_installed: 'Preparing SponsorBlockTV Core'
 };
-async function coreReadiness(){
+function createCorePanel(){
+    return E('section',{class:'cbi-section sbtv-panel sbtv-core-panel'},[
+        E('h3',{},[tr('SponsorBlockTV Core')]),
+        E('div',{id:'sbtv-core-summary',class:'sbtv-core-summary','role':'status','aria-live':'polite'}),
+        E('div',{id:'sbtv-core-feedback',class:'sbtv-core-feedback','role':'status','aria-live':'polite'},[tr('Preparing SponsorBlockTV Core')])
+    ]);
+}
+async function waitCoreInstaller(){
+    for(var i=0;i<240;i++){
+        var result=await execOutput(installer,['status']);
+        if(result==='DONE')return;
+        if(!result.startsWith('RUN '))throw new Error(result);
+        await new Promise(resolve=>window.setTimeout(resolve,1000));
+    }
+    throw new Error(tr('Core operation timed out'));
+}
+async function checkCoreUpdate(manual){
+    if(coreCheckBusy||coreUpdateBusy||!mapNode?.isConnected)return;
+    coreCheckBusy=true;
+    lastCoreCheckAt=Date.now();
+    var button=document.getElementById('sbtv-core-check');
+    var feedback=document.getElementById('sbtv-core-feedback');
+    var update=document.getElementById('sbtv-core-update');
+    if(button)button.disabled=true;
+    if(update)update.disabled=true;
+    if(manual)actionFeedback(feedback,tr('Checking for Core updates'),'busy',true);
+    var failed=false;
+    try{
+        await execOutput(installer,['check']);
+        await waitCoreInstaller();
+    }catch(e){failed=true;}
+    finally{
+        coreCheckBusy=false;
+        var ready=await coreReadiness(true);
+        if(manual&&ready)actionFeedback(feedback,tr(failed?'Core update check failed':'Core update check completed'),failed?'error':'success',failed);
+    }
+}
+function renderReadyCore(summary,value){
+    if(!summary)return;
+    var version=/^[0-9]+[.][0-9]+[.][0-9]+$/.test(String(value.version||'')) && Number.isInteger(value.revision) && value.revision>0
+        ? String(value.version)+'-r'+String(value.revision) : '\u2014';
+    var arch=/^[A-Za-z0-9_]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
+    var check=E('button',{type:'button',id:'sbtv-core-check',class:'btn cbi-button cbi-button-action sbtv-core-check',click:function(){return checkCoreUpdate(true);}},[liveIcon('rotate-cw'),E('span',{},[tr('Check for updates')])]);
+    check.disabled=coreCheckBusy||coreUpdateBusy;
+    var row=E('div',{class:'sbtv-core-row'},[
+        E('span',{class:'sbtv-core-ready'},[E('span',{class:'sbtv-core-dot','aria-hidden':'true'}),tr('Ready')]),
+        E('span',{class:'sbtv-core-meta'},[tr('Version')+': '+version]),
+        E('span',{class:'sbtv-core-meta'},[tr('Architecture')+': '+arch]),
+        check
+    ]);
+    summary.replaceChildren(row);
+    if(value.available_version){
+        var update=E('button',{type:'button',id:'sbtv-core-update',class:'btn cbi-button cbi-button-action',click:async function(){
+            if(coreUpdateBusy||coreCheckBusy)return;
+            var feedback=document.getElementById('sbtv-core-feedback');
+            var service=await fs.exec('/etc/init.d/sponsorblocktv',['running']);
+            if(service.code===0){actionFeedback(feedback,tr('Stop SponsorBlockTV before updating Core'),'error',true);return;}
+            coreUpdateBusy=true;check.disabled=true;update.disabled=true;
+            actionFeedback(feedback,tr('Downloading SponsorBlockTV Core'),'busy',true);
+            var failed=false;
+            try{await execOutput(installer,['update']);await waitCoreInstaller();}
+            catch(e){failed=true;}
+            finally{
+                coreUpdateBusy=false;lastHealthyCheck=0;lastCoreCheckAt=Date.now();
+                await checkCoreDeps();
+                if(failed)actionFeedback(feedback,tr('SponsorBlockTV Core installation failed'),'error',true);
+            }
+        }},[tr('Update Core')]);
+        update.disabled=coreUpdateBusy||coreCheckBusy;
+        summary.appendChild(E('div',{class:'sbtv-core-available'},[E('span',{},[tr('Core update available')+' \u00b7 '+String(value.available_version)+'-r'+String(value.available_revision||0)]),update]));
+    }
+}
+async function coreReadiness(skipAuto){
     var node=document.getElementById('sbtv-core-feedback');
+    var summary=document.getElementById('sbtv-core-summary');
     var value;
     try { value=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status'])); }
-    catch(e) { actionFeedback(node,tr('SponsorBlockTV Core status unavailable'),'error',true);return false; }
+    catch(e) { if(summary)summary.replaceChildren();actionFeedback(node,tr('SponsorBlockTV Core status unavailable'),'error',true);return false; }
     var state=value?.state||'failed';
     var label=tr(Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:coreStates.failed);
     if(state==='ready'){
-        if(node && !coreUpdateBusy){
-            node.style.display='block';
-            node.replaceChildren(E('span',{},[label+(value.version?' · '+String(value.version)+'-r'+String(value.revision||0):'')]));
-            if(value.available_version){
-                node.appendChild(E('span',{style:'margin-left:8px'},[tr('Core update available')+' · '+String(value.available_version)+'-r'+String(value.available_revision||0)]));
-                node.appendChild(E('button',{type:'button',class:'btn cbi-button-action',style:'margin-left:8px',click:async function(){
-                    if(coreUpdateBusy)return;
-                    var service=await fs.exec('/etc/init.d/sponsorblocktv',['running']);
-                    if(service.code===0){actionFeedback(node,tr('Stop SponsorBlockTV before updating Core'),'error',true);return;}
-                    coreUpdateBusy=true;
-                    actionFeedback(node,tr('Downloading SponsorBlockTV Core'),'busy',true);
-                    try{
-                        await execOutput(installer,['update']);
-                        for(var i=0;i<240;i++){
-                            var result=await execOutput(installer,['status']);
-                            if(result==='DONE'){lastHealthyCheck=0;break;}
-                            if(!result.startsWith('RUN '))throw new Error(result);
-                            await new Promise(resolve=>window.setTimeout(resolve,1000));
-                        }
-                    }catch(e){actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
-                    finally{coreUpdateBusy=false;lastHealthyCheck=0;await checkCoreDeps();}
-                }},[tr('Update Core')]));
-            }
+        if(summary&&!coreUpdateBusy&&!coreCheckBusy){
+            clearFeedback(node);
+            renderReadyCore(summary,value);
         }
-        if(Date.now()-lastCoreCheckAt>=300000){
-            lastCoreCheckAt=Date.now();
-            execOutput(installer,['check']).catch(function(){});
+        if(!skipAuto && Date.now()-lastCoreCheckAt>=300000 && !coreCheckBusy && !coreUpdateBusy){
+            checkCoreUpdate(false).catch(function(){});
         }
         return true;
     }
+    if(summary)summary.replaceChildren();
     var busy=state==='downloading'||state==='verifying'||state==='not_installed';
     if(node){actionFeedback(node,label,busy?'busy':'error',true);}
     if(state==='not_installed'&&!coreInstallStarted){
@@ -956,7 +1009,11 @@ function checkCoreDeps() {
             var depFeedback = document.getElementById('sbtv-dependency-feedback');
             if (depFeedback) { depFeedback.replaceChildren(); depFeedback.style.display = 'none'; }
             if (mapNode) mapNode.inert = !sbtvCoreReady;
-            if (missing.length) showDependencies(missing.join('\n'));
+            if (missing.length) {
+                document.getElementById('sbtv-core-summary')?.replaceChildren();
+                actionFeedback(document.getElementById('sbtv-core-feedback'),tr('Required packages are missing'),'error',true);
+                showDependencies(missing.join('\n'));
+            }
             return sbtvCoreReady;
         }).catch(function(err) {
             sbtvCoreReady = false;
@@ -2124,6 +2181,8 @@ return view.extend({
 		   only once) keeps them present when LuCI re-renders the map, e.g.
 		   when the page footer "Reset" button calls Map.reset(). */
 		var livePlayer = createLivePlayer(function() { deviceSection.handleAdd(); });
+        var dashboardHeading=E('div',{class:'sbtv-dashboard-heading'});
+        var corePanel=createCorePanel();
         refreshTVsAfterAdd=async function(){
             await refreshGrid(deviceSection,m);
             await livePlayer.refresh();
@@ -2137,7 +2196,11 @@ return view.extend({
                 mapEl.setAttribute('data-sbtv-page','true');
                 var first=mapEl.firstChild;
                 // Keep the native LuCI title and description ahead of the dashboard.
-                while(first && first.nodeType===1 && (first.tagName==='H2' || (first.classList && first.classList.contains('cbi-map-descr'))))first=first.nextSibling;
+                var headingNodes=[];
+                while(first && first.nodeType===1 && (first.tagName==='H2' || (first.classList && first.classList.contains('cbi-map-descr')))){
+                    headingNodes.push(first);first=first.nextSibling;
+                }
+                if(headingNodes.length)dashboardHeading.replaceChildren(...headingNodes);
                 mapEl.insertBefore(livePlayer.panel,first);
                 mapEl.insertBefore(controlBox,first);
 				return mapEl;
@@ -2160,7 +2223,7 @@ return view.extend({
 			var loadingStyle = E('style', {}, [ 'body:has(#sbtv-page-loading) .cbi-page-actions, body:has(#sbtv-page-loading) .cbi-page-actions-wrapper { display:none !important; }' ]);
 			loading.id = 'sbtv-page-loading';
 			var feedbackStyle = E('style', {}, ['@keyframes sbtv-action-spin{to{transform:rotate(360deg)}} .sbtv-action-spinner{display:inline-block;width:14px;height:14px;border:2px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-action-spin .8s linear infinite;vertical-align:middle;margin-right:8px} button[aria-busy=true]{cursor:wait} @media(prefers-reduced-motion:reduce){.sbtv-action-spinner{animation:none!important}}']);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=183'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), E('div', {'id':'sbtv-core-feedback','role':'status','aria-live':'polite','style':'display:none;margin:10px 0;overflow-wrap:anywhere'}), node ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=184'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
 			window.requestAnimationFrame(function() {
 				Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
 					actionFeedback(document.getElementById('sbtv-dependency-feedback'), err.message || tr('Unable to check service status'), 'error');
