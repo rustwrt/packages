@@ -2520,6 +2520,165 @@
         "track": "ipk-25",
         "vendor": "kwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17927387170,
+          "artifact_zip_sha256": "0f979c80bb3bd701b3761e40c391e4ece5b704edcb2a7c5b173414e263c35fa0",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:15:07Z",
+          "conclusion": "success",
+          "elapsed_seconds": 367,
+          "job_id": 160655386114,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "da4985efcf3be572cd2c2badca7342f5b46fbdeb1cd3a4df5b8bc06d9c07f705"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "da4985efcf3be572cd2c2badca7342f5b46fbdeb1cd3a4df5b8bc06d9c07f705",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "armeb_xscale",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "armeb_xscale",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "ixp4xx-generic-armeb_xscale",
+        "sdk_mode": "standard",
+        "sdk_sha256": "9fc79aa1856539ea9100f5178cf4b475bd9dda35a87dc82c1f5d1a6a573e0b86",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/ixp4xx/generic/openwrt-sdk-25.12.6-ixp4xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "ixp4xx",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17926759802,
+          "artifact_zip_sha256": "467acc41cab1be844c2c47de16c03a8b9279ed480a5574061a614a5b7022b544",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:19:20Z",
+          "conclusion": "success",
+          "elapsed_seconds": 371,
+          "job_id": 160655387259,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "107ee9ea30a37651dae78496721c22cfa367f0a9d912699ca6d9bea1fc6715dc"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "107ee9ea30a37651dae78496721c22cfa367f0a9d912699ca6d9bea1fc6715dc",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "armeb_xscale",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "armeb_xscale",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "ixp4xx-generic-armeb_xscale",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "9fc79aa1856539ea9100f5178cf4b475bd9dda35a87dc82c1f5d1a6a573e0b86",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/ixp4xx/generic/openwrt-sdk-25.12.6-ixp4xx-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "ixp4xx",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17934174030,
+          "artifact_zip_sha256": "5f6ff0058ca25762e7abb73ca7be1a3362c604193b351372bcfd859af08b280d",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T20:47:10Z",
+          "conclusion": "success",
+          "elapsed_seconds": 9236,
+          "job_id": 160655387738,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "bba77879d8dd0dfbd85b762a6467682eee14ffc5dfec2b903eda424f133801db"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "bba77879d8dd0dfbd85b762a6467682eee14ffc5dfec2b903eda424f133801db",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a15_neon-vfpv4",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a15_neon-vfpv4",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "armsr-armv7-arm_cortex-a15_neon-vfpv4",
+        "sdk_mode": "standard",
+        "sdk_sha256": "b29c5b96d757c3518a4f4df18e3187e16de618381625847b8874461935358179",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/armsr/armv7/openwrt-sdk-25.12.6-armsr-armv7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "armv7",
+        "target": "armsr",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
     }
   ]
 }
