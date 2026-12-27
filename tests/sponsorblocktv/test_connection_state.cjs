@@ -13,7 +13,7 @@ const failures={network_error:'Network error',offline:'Offline / YouTube unavail
 const noProof=['unknown','Connected','',null,undefined];
 function check(connected,disconnected,localized){
     assert.deepEqual(app.connectionPresentation('connected'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
-    for(const value of [...pending,'disconnected'])
+    for(const value of [...pending,'disconnected',...Object.keys(failures),...noProof])
         assert.deepEqual(app.connectionPresentation(value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
     for(const [code,message] of Object.entries(failures)){
         const reason=localized?vi[message]:message;
@@ -22,10 +22,6 @@ function check(connected,disconnected,localized){
     assert.deepEqual(app.connectionPresentation('connected','auth_error'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
     for(const value of ['checking','unknown','<script>',null])
         assert.deepEqual(app.connectionPresentation('disconnected',value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
-    for(const [value,message] of [...Object.entries(failures),...noProof.map(v=>[v,'Live status unavailable'])]){
-        const reason=localized?vi[message]:message;
-        assert.deepEqual(app.connectionPresentation(value),{connected:false,status:'disconnected',label:disconnected,reason,aria:disconnected+': '+reason});
-    }
 }
 function checkPlayback(localized){
     const node={textContent:'',style:{}};

@@ -35,19 +35,14 @@ async function loadAppLanguage(){
     }catch(e){}
     CATEGORIES=categoryLabels.map(function(c){return [c[0],tr(c[1])];});
 }
-// Public Core state has two values; accept legacy states during migration.
+// The connection field has exactly two states. Unknown data fails closed.
 function connectionPresentation(value,connectionReason){
     var connected = value === 'connected';
-    var pending = ['connecting','reconnecting','checking','pending','retrying','retry'].indexOf(value)!==-1;
     var status = connected?'connected':'disconnected';
     var label = connected?tr('Connected'):tr('Disconnected');
     var reasons = { network_error: tr('Network error'), offline: tr('Offline / YouTube unavailable'), auth_error: tr('Authentication error'), unavailable: tr('Live status unavailable'), inactive: tr('Not loaded by runtime') };
-    // Failure detail never becomes a third connection state. Do not display
-    // arbitrary Core strings; preserve compatible older status payloads.
-    var reason = !connected && value==='disconnected' &&
-        Object.prototype.hasOwnProperty.call(reasons,connectionReason)?reasons[connectionReason]:
-        Object.prototype.hasOwnProperty.call(reasons,value)?reasons[value]:
-        (!connected && !pending && value!=='disconnected'?tr('Live status unavailable'):'');
+    // A separately validated failure reason is not a connection state.
+    var reason = !connected && Object.prototype.hasOwnProperty.call(reasons,connectionReason)?reasons[connectionReason]:'';
     return {connected:connected,status:status,label:label,reason:reason,aria:label+(reason?': '+reason:'')};
 }
 // Idle/unknown are internal playback states, not visible playback labels.
