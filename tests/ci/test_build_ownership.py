@@ -27,8 +27,8 @@ ARCH={"tracks":[
 SIZES={(SDK["sdk_sha256"],SDK["sdk_url"]):123}
 PKGS={"packages":discover_packages.discover(ROOT)}
 WARP=detect_changes.resolve(["net/warp/Makefile"],PKGS["packages"])
-SPONSOR=detect_changes.resolve(["utils/sponsorblocktv/rust/src/main.rs"],PKGS["packages"])
-BOTH=detect_changes.resolve(["net/warp/Makefile","utils/sponsorblocktv/rust/src/main.rs"],PKGS["packages"])
+SPONSOR=detect_changes.resolve(["utils/sponsorblocktv/files/core/sponsorblocktv-core"],PKGS["packages"])
+BOTH=detect_changes.resolve(["net/warp/Makefile","utils/sponsorblocktv/files/core/sponsorblocktv-core"],PKGS["packages"])
 
 
 def plan(changed,**kwargs):

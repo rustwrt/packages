@@ -39,6 +39,8 @@ install() {
     stage 'RUN Verifying installation'
     remaining=$(/usr/sbin/sponsorblocktv-deps) || return 1
     [ -z "$remaining" ] || { echo "$remaining"; return 1; }
+    stage 'RUN Downloading SponsorBlockTV Core'
+    /usr/sbin/sponsorblocktv-core ensure || { /usr/sbin/sponsorblocktv-core status; return 1; }
 }
 exec 9>"$dir/lock"
 case "${1:-}" in

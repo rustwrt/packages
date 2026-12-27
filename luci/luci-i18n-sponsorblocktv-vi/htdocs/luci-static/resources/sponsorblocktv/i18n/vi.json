@@ -289,5 +289,15 @@
   "Segment categories": "Loại phân đoạn",
   "SponsorBlock for YouTube TV and Cast.": "SponsorBlock cho YouTube TV và Cast.",
   "Report skipped segments to the SponsorBlock API.": "Báo cáo phân đoạn đã bỏ qua cho API SponsorBlock.",
-  "Exclude channels from automatic segment skipping. If lookup fails, skip is paused for that video.": "Loại trừ kênh khỏi tự động bỏ qua phân đoạn. Nếu không xác định được kênh, tạm dừng bỏ qua video đó."
+  "Exclude channels from automatic segment skipping. If lookup fails, skip is paused for that video.": "Loại trừ kênh khỏi tự động bỏ qua phân đoạn. Nếu không xác định được kênh, tạm dừng bỏ qua video đó.",
+  "SponsorBlockTV Core is ready": "SponsorBlockTV Core đã sẵn sàng",
+  "Downloading SponsorBlockTV Core": "Đang tải SponsorBlockTV Core",
+  "Verifying SponsorBlockTV Core": "Đang xác minh SponsorBlockTV Core",
+  "Device architecture is not supported by this Core release": "Bản Core này không hỗ trợ kiến trúc thiết bị",
+  "Waiting for a signed SponsorBlockTV Core release": "Đang chờ bản SponsorBlockTV Core có chữ ký",
+  "Compatible SponsorBlockTV Core release required": "Cần bản SponsorBlockTV Core tương thích",
+  "SponsorBlockTV Core signature verification failed": "Xác minh chữ ký SponsorBlockTV Core thất bại",
+  "SponsorBlockTV Core installation failed": "Cài đặt SponsorBlockTV Core thất bại",
+  "Preparing SponsorBlockTV Core": "Đang chuẩn bị SponsorBlockTV Core",
+  "SponsorBlockTV Core status unavailable": "Không thể đọc trạng thái SponsorBlockTV Core"
 }

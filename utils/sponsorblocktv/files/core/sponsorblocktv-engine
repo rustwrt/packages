@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+/usr/sbin/sponsorblocktv-core ready || { echo 'SponsorBlockTV Core unavailable' >&2; exit 1; }
+export OPENSSL_CONF=/dev/null
+exec /usr/lib/sponsorblocktv-core/current/sponsorblocktv-engine "$@"

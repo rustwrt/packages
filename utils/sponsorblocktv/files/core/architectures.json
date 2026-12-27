@@ -1,0 +1,250 @@
+{
+  "schema": 1,
+  "targets": {
+    "aarch64_cortex-a53": {
+      "class": 64,
+      "endian": "little",
+      "machine": 183,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "aarch64_cortex-a72": {
+      "class": 64,
+      "endian": "little",
+      "machine": 183,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "aarch64_cortex-a76": {
+      "class": 64,
+      "endian": "little",
+      "machine": 183,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "aarch64_generic": {
+      "class": 64,
+      "endian": "little",
+      "machine": 183,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "arm_arm1176jzf-s_vfp": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_arm926ej-s": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83886080
+    },
+    "arm_cortex-a15_neon-vfpv4": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_cortex-a5_vfpv4": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_cortex-a7": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83886080
+    },
+    "arm_cortex-a7_neon-vfpv4": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_cortex-a7_vfpv4": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_cortex-a8_vfpv3": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_cortex-a9": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83886080
+    },
+    "arm_cortex-a9_neon": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_cortex-a9_vfpv3-d16": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83887104
+    },
+    "arm_fa526": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83886080
+    },
+    "arm_xscale": {
+      "class": 32,
+      "endian": "little",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83886080
+    },
+    "armeb_xscale": {
+      "class": 32,
+      "endian": "big",
+      "machine": 40,
+      "flags_mask": 83887104,
+      "flags_value": 83886080
+    },
+    "i386_pentium-mmx": {
+      "class": 32,
+      "endian": "little",
+      "machine": 3,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "i386_pentium4": {
+      "class": 32,
+      "endian": "little",
+      "machine": 3,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "loongarch64_generic": {
+      "class": 64,
+      "endian": "little",
+      "machine": 258,
+      "flags_mask": 7,
+      "flags_value": 3
+    },
+    "mips64_mips64r2": {
+      "class": 64,
+      "endian": "big",
+      "machine": 8,
+      "flags_mask": 4026531840,
+      "flags_value": 2147483648
+    },
+    "mips64_octeonplus": {
+      "class": 64,
+      "endian": "big",
+      "machine": 8,
+      "flags_mask": 4026531840,
+      "flags_value": 2147483648
+    },
+    "mips64el_mips64r2": {
+      "class": 64,
+      "endian": "little",
+      "machine": 8,
+      "flags_mask": 4026531840,
+      "flags_value": 2147483648
+    },
+    "mips_24kc": {
+      "class": 32,
+      "endian": "big",
+      "machine": 8,
+      "flags_mask": 4026535936,
+      "flags_value": 1879052288
+    },
+    "mips_mips32": {
+      "class": 32,
+      "endian": "big",
+      "machine": 8,
+      "flags_mask": 4026535936,
+      "flags_value": 1342181376
+    },
+    "mipsel_24kc": {
+      "class": 32,
+      "endian": "little",
+      "machine": 8,
+      "flags_mask": 4026535936,
+      "flags_value": 1879052288
+    },
+    "mipsel_24kc_24kf": {
+      "class": 32,
+      "endian": "little",
+      "machine": 8,
+      "flags_mask": 4026535936,
+      "flags_value": 1879052288
+    },
+    "mipsel_74kc": {
+      "class": 32,
+      "endian": "little",
+      "machine": 8,
+      "flags_mask": 4026535936,
+      "flags_value": 1879052288
+    },
+    "mipsel_mips32": {
+      "class": 32,
+      "endian": "little",
+      "machine": 8,
+      "flags_mask": 4026535936,
+      "flags_value": 1342181376
+    },
+    "powerpc64_e5500": {
+      "class": 64,
+      "endian": "big",
+      "machine": 21,
+      "flags_mask": 3,
+      "flags_value": 2
+    },
+    "powerpc_464fp": {
+      "class": 32,
+      "endian": "big",
+      "machine": 20,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "powerpc_8548": {
+      "class": 32,
+      "endian": "big",
+      "machine": 20,
+      "flags_mask": 0,
+      "flags_value": 0
+    },
+    "riscv64_generic": {
+      "class": 64,
+      "endian": "little",
+      "machine": 243,
+      "flags_mask": 7,
+      "flags_value": 5
+    },
+    "x86_64": {
+      "class": 64,
+      "endian": "little",
+      "machine": 62,
+      "flags_mask": 0,
+      "flags_value": 0
+    }
+  }
+}

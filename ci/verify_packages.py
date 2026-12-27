@@ -65,6 +65,10 @@ def verify_record(record: dict[str, Any], assets: Path) -> dict[str, Any]:
     if record["name"] == "sponsorblocktv":
         required = {
             "usr/sbin/sponsorblocktv-engine",
+            "usr/sbin/sponsorblocktv-cast-bridge",
+            "usr/sbin/sponsorblocktvctl",
+            "usr/sbin/sponsorblocktv-core",
+            "usr/share/sponsorblocktv/core-architectures.json",
             "usr/sbin/sponsorblocktv-select-native",
             "etc/init.d/sponsorblocktv",
         }

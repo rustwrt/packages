@@ -760,10 +760,66 @@ function execOutput(path, args) {
 	});
 }
 
+// The backend package and Rust Core have independent lifecycles. UI remains
+// usable for status/feedback even when the configuration map is disabled.
+var coreInstallStarted=false, corePollBusy=false, corePollTimer=null;
+var coreStates={
+    ready: 'SponsorBlockTV Core is ready',
+    downloading: 'Downloading SponsorBlockTV Core',
+    verifying: 'Verifying SponsorBlockTV Core',
+    unsupported_arch: 'Device architecture is not supported by this Core release',
+    trust_key_missing: 'Waiting for a signed SponsorBlockTV Core release',
+    update_required: 'Compatible SponsorBlockTV Core release required',
+    signature_invalid: 'SponsorBlockTV Core signature verification failed',
+    failed: 'SponsorBlockTV Core installation failed',
+    not_installed: 'Preparing SponsorBlockTV Core'
+};
+async function coreReadiness(){
+    var node=document.getElementById('sbtv-core-feedback');
+    var value;
+    try { value=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status'])); }
+    catch(e) { actionFeedback(node,tr('SponsorBlockTV Core status unavailable'),'error',true);return false; }
+    var state=value?.state||'failed';
+    var label=tr(Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:coreStates.failed);
+    if(state==='ready'){
+        if(node){node.style.display='block';node.replaceChildren(E('span',{},[label+(value.version?' · '+String(value.version):'')]));}
+        return true;
+    }
+    var busy=state==='downloading'||state==='verifying'||state==='not_installed';
+    if(node){actionFeedback(node,label,busy?'busy':'error',true);}
+    if(state==='not_installed'&&!coreInstallStarted){
+        coreInstallStarted=true;
+        try{await execOutput(installer,['core']);}catch(e){actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
+    }
+    if((busy||coreInstallStarted)&&!corePollTimer){
+        corePollTimer=window.setTimeout(async function(){
+            corePollTimer=null;
+            if(!mapNode?.isConnected||corePollBusy)return;
+            corePollBusy=true;
+            try{
+                var ready=await checkCoreDeps();
+                if(ready){await updateControlButtons();}
+            }finally{corePollBusy=false;}
+        },2000);
+    }
+    if(!busy&&state!=='ready'){
+        coreInstallStarted=false;
+        if(node&&state!=='trust_key_missing'&&state!=='unsupported_arch'){
+            node.appendChild(E('button',{type:'button',class:'btn cbi-button',style:'margin-left:8px',click:async function(){
+                if(coreInstallStarted)return;
+                coreInstallStarted=true;
+                try{await execOutput(installer,['core']);await checkCoreDeps();}
+                catch(e){coreInstallStarted=false;actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
+            }},[tr('Retry')]));
+        }
+    }
+    return false;
+}
+
 function checkCoreDeps() {
     if(sbtvCoreReady && Date.now()-lastHealthyCheck<60000)return Promise.resolve(true);
     if (!pendingCheck)
-        pendingCheck = fs.exec('/usr/sbin/sponsorblocktv-deps', []).then(function(result) {
+        pendingCheck = fs.exec('/usr/sbin/sponsorblocktv-deps', []).then(async function(result) {
             var output = (result.stdout || '').trim();
             var lines = output.split(/\r?\n/).filter(Boolean);
             var missing = lines.filter(function(line) { return /^MISSING [A-Za-z0-9_.+-]+$/.test(line); });
@@ -779,7 +835,7 @@ function checkCoreDeps() {
                 showDependencyCheckError(output || tr('Unexpected dependency check response'));
                 return false;
             }
-            sbtvCoreReady = missing.length === 0;
+            sbtvCoreReady = missing.length === 0 && await coreReadiness();
             if(sbtvCoreReady)lastHealthyCheck=Date.now();
             var depFeedback = document.getElementById('sbtv-dependency-feedback');
             if (depFeedback) { depFeedback.replaceChildren(); depFeedback.style.display = 'none'; }
@@ -1988,7 +2044,7 @@ return view.extend({
 			var loadingStyle = E('style', {}, [ 'body:has(#sbtv-page-loading) .cbi-page-actions, body:has(#sbtv-page-loading) .cbi-page-actions-wrapper { display:none !important; }' ]);
 			loading.id = 'sbtv-page-loading';
 			var feedbackStyle = E('style', {}, ['@keyframes sbtv-action-spin{to{transform:rotate(360deg)}} .sbtv-action-spinner{display:inline-block;width:14px;height:14px;border:2px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-action-spin .8s linear infinite;vertical-align:middle;margin-right:8px} button[aria-busy=true]{cursor:wait} @media(prefers-reduced-motion:reduce){.sbtv-action-spinner{animation:none!important}}']);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=181'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), node ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=181'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), E('div', {'id':'sbtv-core-feedback','role':'status','aria-live':'polite','style':'display:none;margin:10px 0;overflow-wrap:anywhere'}), node ]);
 			window.requestAnimationFrame(function() {
 				Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
 					actionFeedback(document.getElementById('sbtv-dependency-feedback'), err.message || tr('Unable to check service status'), 'error');

@@ -63,13 +63,13 @@ package/feeds/rustwrt/b/compile: shared
             self.assertEqual(cwd, self.sdk)
             self.assertEqual(command[:4], ["make", build_sdk.AGGREGATE_TARGET, "-j4", "V=sc"])
             self.assertIn("SPONSORBLOCKTV_NATIVE_ABI=demo", command)
-            self.assertIn(f"SPONSORBLOCKTV_PREBUILT_DIR={self.sdk / 'prebuilt'}", command)
+            self.assertFalse(any("SPONSORBLOCKTV_PREBUILT_DIR" in arg for arg in command))
             self.assertIn(f"DL_DIR={self.sdk / 'downloads'}", command)
             self.assertNotIn("NO_DEPS=1", command)
             line = next(line for line in self.makefile.read_text().splitlines() if line.startswith(build_sdk.AGGREGATE_TARGET + ":"))
             self.assertEqual(line.split(), [build_sdk.AGGREGATE_TARGET + ":", "package/feeds/rustwrt/warp/compile", "package/feeds/rustwrt/luci-app-sponsorblocktv/compile"])
         with mock.patch.dict(os.environ, {"RUSTWRT_SOURCE_CACHE_DIR": str(self.sdk / "downloads")}), mock.patch.object(build_sdk, "live", side_effect=live) as make:
-            build_sdk.compile_selected_packages(self.sdk, ["warp", "luci-app-sponsorblocktv"], {"sdk_id": "demo"}, self.sdk / "prebuilt")
+            build_sdk.compile_selected_packages(self.sdk, ["warp", "luci-app-sponsorblocktv"], {"sdk_id": "demo"}, None)
         self.assertEqual(make.call_count, 1)
         self.assertEqual(self.makefile.read_bytes(), self.original)
 

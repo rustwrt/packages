@@ -1,2 +1,10 @@
 #!/bin/sh
+if [ "${1:-}" = list ]; then
+    printf '%s\n' '{"status":{},"control":{"id":"","action":"","text":"","value":0},"policy":{"id":"","key":"","value":""}}'
+    exit 0
+fi
+if ! /usr/sbin/sponsorblocktv-core ready; then
+    case "${2:-}" in status) printf '%s\n' '{"devices":[]}';; *) printf '%s\n' '{"error":"SponsorBlockTV Core unavailable"}';; esac
+    exit 0
+fi
 exec /usr/sbin/sponsorblocktv-engine rpcd "$@"

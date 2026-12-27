@@ -1,0 +1,31 @@
+name: Validate external SponsorBlockTV backend (branch only)
+on:
+  push:
+    branches: [feature/sponsorblocktv-core-backend]
+    paths:
+      - 'utils/sponsorblocktv/**'
+      - 'luci/luci-app-sponsorblocktv/**'
+      - 'luci/luci-i18n-sponsorblocktv-vi/**'
+      - 'ci/**'
+      - 'tests/**'
+      - '.github/workflows/sponsorblocktv-core-backend-validation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify package metadata, scripts and regression tests
+        run: |
+          set -euo pipefail
+          python3 ci/validate_repository.py
+          python3 -m unittest discover -s tests/ci -p 'test_*.py'
+          sh -n utils/sponsorblocktv/files/core/sponsorblocktv-core
+          sh -n luci/luci-app-sponsorblocktv/root/usr/sbin/sponsorblocktv-install-deps
+          node --check luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js
+          node tests/sponsorblocktv/test_connection_state.cjs
+          test ! -e utils/sponsorblocktv/rust
