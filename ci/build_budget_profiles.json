@@ -3315,6 +3315,59 @@
         "track": "apk-25",
         "vendor": "openwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17936105000,
+          "artifact_zip_sha256": "d312af39306d3a19ce0ccfc2452f24b19841e0f073c9a7e6df7f080bb12bd4ed",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T21:07:58Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5725,
+          "job_id": 160655389894,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "5718bc0baa41592a8c9d3a9a562e2bf89a1145d1de224e7947cfb2b98a6ce248"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "5718bc0baa41592a8c9d3a9a562e2bf89a1145d1de224e7947cfb2b98a6ce248",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a7_neon-vfpv4",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a7_neon-vfpv4",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "bcm27xx-bcm2709-arm_cortex-a7_neon-vfpv4",
+        "sdk_mode": "standard",
+        "sdk_sha256": "e4c104f869a94b80f7e3dd5ffffb7c4b9a4468dda8246beddb89fc3ba139451d",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/bcm27xx/bcm2709/openwrt-sdk-25.12.6-bcm27xx-bcm2709_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "bcm2709",
+        "target": "bcm27xx",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
     }
   ]
 }
