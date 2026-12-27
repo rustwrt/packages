@@ -1,11 +1,11 @@
 # SponsorBlockTV external Core — backend migration branch
 
-The packages repository ships **sponsorblocktv** (UCI/procd/pairing/runtime
-manager) and **luci-app-sponsorblocktv** (LuCI), plus the Vietnamese translation
-package. It does not compile or vendor Rust. The existing watch-page native C
-transport is retained until a separately tested replacement is available. Thus
-the backend package is still architecture-dependent, but only for the C module,
-not the Core. Existing UCI/data are preserved.
+The packages repository ships architecture-independent **sponsorblocktv**
+(UCI/procd/pairing/runtime manager) and **luci-app-sponsorblocktv** (LuCI), plus
+the Vietnamese translation package. All three use one APK and one IPK each.
+Core handles playback metadata directly; the compatibility watch-page helper
+uses system curl, so no private native C or Rust code is built in packages.
+Existing UCI/data and the separately authenticated Core store are preserved.
 
 ## Producer contract (for Muse / rustwrt/sponsorblocktv-core)
 

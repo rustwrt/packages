@@ -169,7 +169,7 @@ function ChannelResolver(fetch){
         try{fetch(vid,finish);}catch(e){finish(null);}
     };
 }
-// An isolated ucode worker uses the private HTTP module with bounded headers,
+// An isolated ucode worker uses system curl with bounded response bytes,
 // streaming output and an external hard deadline. Parsing and whitelist
 // decisions stay here; the main event loop never blocks on DNS or TLS setup.
 function fetch_watch_channel(vid,done){

@@ -1,4 +1,0 @@
-{
-  global: uc_module_entry;
-  local: *;
-};

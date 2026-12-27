@@ -335,7 +335,7 @@ class CiBudgetTests(unittest.TestCase):
         self.assertTrue(all(j["estimated_minutes"]==285 for j in pairs))
 
     def test_resolve_explicitly_rejects_infeasible_256_job_limit(self):
-        packages = [p for p in discover_packages.discover(ROOT) if p["name"] == "sponsorblocktv"]
+        packages = [{**p,"kind":"native"} for p in discover_packages.discover(ROOT) if p["name"] == "sponsorblocktv"]
         sdks = [{"architecture":f"arch_{i}","sdk_id":f"target_{i}",
                  "sdk_url":f"https://example.test/{i}","sdk_sha256":f"{i+1:064x}"}
                 for i in range(129)]

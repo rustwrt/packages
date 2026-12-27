@@ -69,13 +69,24 @@ def verify_record(record: dict[str, Any], assets: Path) -> dict[str, Any]:
             "usr/sbin/sponsorblocktvctl",
             "usr/sbin/sponsorblocktv-core",
             "usr/share/sponsorblocktv/core-architectures.json",
-            "usr/sbin/sponsorblocktv-select-native",
             "etc/init.d/sponsorblocktv",
         }
+        if record["published_architecture"] == "all":
+            required.update({"usr/share/sponsorblocktv/core-release.pub",
+                             "usr/share/sponsorblocktv/core-manifest-coverage.uc"})
+            forbidden = {p for p in payload_files if
+                         re.search(r"(?:\.so(?:\.|$)|\.(?:o|a|dll|dylib|exe|pyc|pyo)$)", p)
+                         or p.startswith("usr/lib/sponsorblocktv/abi/")
+                         or p == "usr/sbin/sponsorblocktv-select-native"}
+            if forbidden:
+                raise ValueError(f"portable SponsorBlockTV contains target-native payload: {sorted(forbidden)}")
+        else:
+            # Retain the verification contract for historical native artifacts.
+            required.add("usr/sbin/sponsorblocktv-select-native")
+            if not any(NATIVE_MODULE.fullmatch(name) for name in payload_files):
+                raise ValueError(f"SponsorBlockTV {record['format'].upper()} contains no ABI-scoped native module")
         if not required <= payload_files:
             raise ValueError(f"SponsorBlockTV payload is incomplete: {sorted(required - payload_files)}")
-        if not any(NATIVE_MODULE.fullmatch(name) for name in payload_files):
-            raise ValueError(f"SponsorBlockTV {record['format'].upper()} contains no ABI-scoped native module")
     return {**record, "control": control, "payload_files": sorted(payload_files)}
 
 

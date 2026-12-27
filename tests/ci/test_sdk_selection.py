@@ -92,7 +92,7 @@ class UniversalSdkTests(unittest.TestCase):
             self.assertEqual(request.call_count, 2)
 
     def test_native_entries_coalesce_only_matching_output_sdk(self):
-        packages = discover_packages.discover(ROOT)
+        packages = [{**p, "kind":"native"} if p["name"]=="sponsorblocktv" else p for p in discover_packages.discover(ROOT)]
         a, b = sdk("aarch64_generic", "1"), sdk("mips64_octeonplus", "2")
         architecture_data = {"tracks": [track("apk", [a, b]), track("ipk", [a, b])]}
         result = planner.resolve(ROOT, {"packages": packages}, architecture_data, None,

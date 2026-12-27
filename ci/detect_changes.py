@@ -20,6 +20,8 @@ GLOBAL_PREFIXES = ("repository/config/",)
 # Reviewed byte-exact transition: only the LuCI build gains daemon prerequisites.
 # A different edit to this shared builder is still treated as global.
 SCOPED_TRANSITIONS = {
+    # Verified SponsorBlockTV-only native-to-noarch payload gate.
+    ("ci/verify_packages.py", "8e095339e218c41382d92f48f77841c8e2c81f08", "93eb6b107642fd50cf2533a8785d8f326fce6028"): frozenset({"sponsorblocktv"}),
     ("ci/build_sdk.py", "96bbbcf71f554c713319b939a1a65916852e44d9",
      "14f52f1e3f83beea49c3a5d35144e526a27b19d0"): frozenset({
          "luci-app-sponsorblocktv", "luci-i18n-sponsorblocktv-vi",

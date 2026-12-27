@@ -250,6 +250,60 @@ def reverse_safe_selection(plan: dict[str, Any], assembled: dict[str, Any], new_
     raise ValueError("dependency-safe publication selection did not converge")
 
 
+# One-way migration of the former native backend to its portable replacement.
+# The old LuCI dependency checker loaded the native module, so the three
+# replacement outputs of a format must be admitted together. Never retire a
+# different package, format, firmware, or native version newer than the candidate.
+SPONSOR_PORTABLE_GROUP = frozenset({"sponsorblocktv", "luci-app-sponsorblocktv",
+                                   "luci-i18n-sponsorblocktv-vi"})
+
+def release_family(entry):
+    return tuple(entry.get(k) for k in ("track", "firmware", "manager", "format"))
+
+def sponsor_portable_migration(plan, selected, prior):
+    expected = plan["expected"]
+    selected_by_key = {r["state_key"]: r for r in selected}
+    legacy = {release_family(v) for v in prior.values()
+              if v.get("package") == "sponsorblocktv" and v.get("architecture") != "all"
+              and v.get("status") == "built"}
+    portable = {release_family(v) for v in expected.values()
+                if v.get("package") == "sponsorblocktv" and v.get("architecture") == "all"}
+    migrations = legacy & portable
+    ready_families = set()
+    for family in migrations:
+        group = {k:v for k,v in expected.items() if release_family(v) == family
+                 and v.get("package") in SPONSOR_PORTABLE_GROUP}
+        if (len(group) != 3 or {v["package"] for v in group.values()} != SPONSOR_PORTABLE_GROUP
+                or any(v.get("architecture") != "all" for v in group.values())):
+            continue
+        verified = {}
+        for k,v in group.items():
+            record = selected_by_key.get(k) or prior.get(k)
+            if not record or record.get("fingerprint") != v.get("fingerprint"):
+                break
+            control = record.get("control", {})
+            if control.get("Architecture") not in ("all", "noarch") or control.get("Package") != v["package"]:
+                break
+            verified[v["package"]] = control.get("Version", "")
+        if len(verified) != 3:
+            continue
+        fmt = family[3]
+        try:
+            if any(compare_versions(verified["sponsorblocktv"], old.get("control", {}).get("Version",""), fmt) <= 0
+                   for old in prior.values() if release_family(old) == family
+                   and old.get("package") == "sponsorblocktv" and old.get("architecture") != "all"):
+                continue
+        except (ValueError, TypeError):
+            continue
+        ready_families.add(family)
+    selected = [r for r in selected if not
+                (expected[r["state_key"]].get("package") in SPONSOR_PORTABLE_GROUP
+                 and release_family(expected[r["state_key"]]) in migrations - ready_families)]
+    retired = {k for k,v in prior.items() if release_family(v) in ready_families
+               and v.get("package") == "sponsorblocktv" and v.get("architecture") != "all"}
+    return selected, retired
+
+
 def produce(previous_manifest: dict[str, Any], old_assets: Path,
             assembled: dict[str, Any], new_assets: Path, plan: dict[str, Any],
             output: Path, build_id: str) -> tuple[dict[str, Any], bool]:
@@ -287,6 +341,8 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
 
     prior_ready = verified_prior_state(previous_state, old_rows)
     selected = reverse_safe_selection(plan, assembled, new_assets, prior_ready, admissible)
+    selected, portable_retired = sponsor_portable_migration(plan, selected, prior_ready["entries"])
+    retired_assets = {n for k in portable_retired for n in previous_state["entries"][k]["assets"]}
     effective_build_id = build_id if selected else str(
         previous_manifest.get("build_id", previous_state.get("build_id", build_id))
     )
@@ -298,6 +354,8 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
         "entries": dict(previous_state.get("entries", {})),
     })
 
+    for key in portable_retired:
+        state["entries"].pop(key, None)
     migrated: dict[str, tuple[dict[str, Any], Path, str]] = {}
     for key, item in state["entries"].items():
         if item.get("status") != "built" or not supported(item):
@@ -364,7 +422,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
             raise ValueError(f"merged state asset collision: {name}")
         fresh[name] = row
 
-    retained = remove_old_or_replaced(old_rows, list(fresh.values()))
+    retained = remove_old_or_replaced([r for r in old_rows if r["name"] not in retired_assets], list(fresh.values()))
     state["entries"] = {
         key: item for key, item in state["entries"].items()
         if item.get("status") != "built" or supported(item)
@@ -399,7 +457,7 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
         if key not in final_ready:
             raise ValueError(f"staged release missing admitted dependency closure: {key}")
     save_json(output / "package-feed.json", manifest)
-    changed = bool(applied) or migration_changed or previous_manifest.get("schema") != 2 or "build_state" not in previous_manifest
+    changed = bool(applied or portable_retired) or migration_changed or previous_manifest.get("schema") != 2 or "build_state" not in previous_manifest
     print(
         "SITE RELEASE", len(manifest["packages"]), "packages;",
         len(selected), "new;", len(migrated), "state entries;",

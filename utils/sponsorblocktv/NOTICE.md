@@ -8,4 +8,5 @@ The upstream iSponsorBlockTV repository is not downloaded or required to build o
 
 PyChromecast, Casttube and the private Python Protobuf payload are no longer installed by this recipe. Release 0.2.0-dev also replaces the watch-page HTTPS helper with ucode; Python is no longer a router runtime dependency. Development and payload validation scripts still use a host Python interpreter.
 
-The application-private `sponsorblocktv_uclient.so` embeds a minimal OpenWrt uclient source snapshot at commit 88ae8f208dd313f69e268234f7db55956aef1cb9, with bounded response-header handling and native read/cleanup fixes. These source files retain their ISC licenses and original copyright notices. See native/README.md and its provenance records for source hashes and changes. The module uses the system libubox, libucode and libustream TLS backend; it does not install a replacement global libuclient.
+
+The legacy watch-page helper uses the system curl executable. The external Core is built and distributed separately; the backend does not ship native binaries.

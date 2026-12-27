@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# Package names here are intentionally architecture/firmware neutral. Native
-# ELF dependencies are checked by the same manifest resolver used at runtime.
+# Package dependencies are resolved by OpenWrt for the local CPU.
+# Core ABI/signature checks are handled by its separate signed manager.
 packages='sponsorblocktv flock ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle curl usign jsonfilter'
 if command -v opkg >/dev/null; then
     installed=$(awk '/^Package: / {p=$2} /^Status: / && $NF=="installed" {print p}' /usr/lib/opkg/status)
@@ -22,29 +22,10 @@ for pkg in $packages; do
 done
 
 if [ "$missing" = 0 ]; then
-    # Select/validate the native ABI module before any other runtime check,
-    # including on a fresh install where the service is still disabled.
-    /usr/sbin/sponsorblocktv-select-native >/dev/null ||
-        { echo 'Native ABI selection failed' >&2; exit 1; }
     ucode -e 'import * as u from "/usr/lib/sponsorblocktv/util.uc"; u.info("deps", "runtime import verification ok")' ||
         { echo 'Runtime import verification failed' >&2; exit 1; }
-    ucode -e '
-        import * as native from "/usr/lib/sponsorblocktv/native-transport.uc";
-        let resolution = native.resolve_native_module();
-        if (!resolution.ok) {
-            printf("Native ABI resolver: %s\n", resolution.error);
-            exit(1);
-        }
-        let transport = native.load_transport();
-        let client = transport && transport.new("https://www.youtube.com/", null, {});
-        if (!client || !client.ssl_init({
-            verify: true,
-            ca_files: [ "/etc/ssl/certs/ca-certificates.crt" ]
-        })) {
-            printf("Native ABI selected but HTTPS/TLS initialization failed\n");
-            exit(1);
-        }
-    ' || { echo 'Watch-page HTTPS module or TLS backend unavailable' >&2; exit 1; }
+    command -v curl >/dev/null && curl --version >/dev/null ||
+        { echo 'HTTPS client unavailable' >&2; exit 1; }
 
 fi
 exit 0
