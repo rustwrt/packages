@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage,autoMuteMode,debugEventSnapshot};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage,autoMuteMode,debugEventSnapshot,renderAdSound};';
 const document={documentElement:{lang:'en'}},window={fetch:async()=>({ok:true,json:async()=>vi})};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},document,window);
 const pending=['connecting','reconnecting','checking','pending','retrying','retry'];
@@ -42,9 +42,26 @@ function checkPlayback(localized){
         assert.equal(node.style.display,label?'':'none');
     }
 }
+function checkAdSound(localized){
+    const badge={dataset:{}}, text={textContent:''}, icon={style:{}};
+    for(const [inAd,d,en,vi,visible] of [
+      [true,{mute_known:true,muted:true},'Muted','Đã tắt tiếng',true],
+      [true,{mute_known:true,muted:false,volume:50},'Unmuted','Đang bật tiếng',false],
+      [true,{mute_known:false,muted:true},'Audio unknown','Chưa rõ âm thanh',false],
+      [true,{mute_known:true,muted:false,ad_mute_attempts:1},'Mute requested','Đang chờ tắt tiếng',false],
+      [true,{mute_known:true,muted:false,volume:0},'Volume 0','Âm lượng 0',false],
+      [false,{mute_known:true,muted:true},'','',false],
+      [true,{mute_known:true,muted:true},'Muted','Đã tắt tiếng',true]
+    ]){
+      app.renderAdSound(badge,text,icon,inAd,d);
+      assert.equal(text.textContent,localized?vi:en);
+      assert.equal(icon.style.display,visible?'inline-block':'none');
+      assert.equal(badge.dataset.muted,String(visible));
+    }
+}
 (async()=>{
-    check('Connected','Disconnected',false);checkPlayback(false);
-    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkPlayback(true);
+    check('Connected','Disconnected',false);checkPlayback(false);checkAdSound(false);
+    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkPlayback(true);checkAdSound(true);
     assert(!source.includes("tr('Connecting')")&&!css.includes('data-connection=connecting'));
     for(const old of ['Connecting','Connecting...','Reconnecting...','Checking connection...'])assert(!Object.hasOwn(vi,old));
     assert(source.includes('connectionPresentation(d.connection,d.connection_reason)'));
@@ -80,5 +97,5 @@ function checkPlayback(localized){
     assert(!acl.read.file['/usr/sbin/sponsorblocktv-debug-events *']&&!acl.write.file['/usr/sbin/sponsorblocktvctl *']);
 
     for(const label of ['Auto mute','Normal','Aggressive','Keep the TV muted unless a video is playing.']) assert(vi[label]);
-    console.log('56 EN/VI connection cases + 62 playback presentation cases PASS (actual LuCI render helper, no browser)');
+    console.log('56 EN/VI connection cases + 62 playback presentation cases + 14 mute badge cases PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

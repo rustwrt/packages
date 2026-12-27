@@ -59,6 +59,20 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      // Exact device connection states, not playback, service, or API errors.
      const phases={connected:'Connected',connecting:'Disconnected',checking:'Disconnected',reconnecting:'Disconnected',pending:'Disconnected',retrying:'Disconnected',retry:'Disconnected',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
      const phaseChecks=[];
+     // The badge uses the packaged mute glyph only after confirmed TV mute.
+     for(const [fields,label,visible] of [
+      [{mute_known:true,muted:true},'Muted',true],
+      [{mute_known:true,muted:false},'Unmuted',false],
+      [{mute_known:false,muted:true},'Audio unknown',false],
+      [{mute_known:true,muted:false,ad_mute_attempts:1},'Mute requested',false],
+      [{mute_known:true,muted:false,volume:0},'Volume 0',false],
+      [{mute_known:true,muted:true,ad_active:false},'',false]
+     ]){
+      state.devices=[{...tv,ad_active:true,...fields}];await player.refresh();
+      const badge=q('.sbtv-ad-sound'), icon=badge.querySelector('.sbtv-live-icon');
+      phaseChecks.push(badge.textContent===label, badge.dataset.muted===String(visible), (getComputedStyle(icon).display!=='none')===visible, icon.getAttribute('aria-hidden')==='true', icon.style.mask.includes('volume-x.svg'));
+     }
+     state.devices=[tv];await player.refresh();
      function noUpNext(container) {
       return !container.querySelector('.sbtv-live-info')&&!container.textContent.includes('next1234567')&&!container.textContent.includes('Up next:')&&!container.textContent.includes('Tiếp theo:');
      }

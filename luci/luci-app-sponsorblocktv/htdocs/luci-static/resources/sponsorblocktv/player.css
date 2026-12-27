@@ -469,5 +469,7 @@
 .sbtv-live-card .sbtv-ad-box { min-width:0; overflow-wrap:anywhere; border-inline-start-width:4px!important; }
 .sbtv-live-card .sbtv-ad-box progress { height:10px; max-width:100%; }
 .sbtv-ad-details { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; justify-content:space-between; margin-top:6px; }
-.sbtv-ad-sound { font-size:.87em; font-weight:600; padding:2px 8px; border:1px solid currentColor; min-width:0; max-width:100%; height:auto; white-space:normal; overflow-wrap:anywhere; }
+.sbtv-ad-sound { display:inline-flex; align-items:center; gap:4px; font-size:.87em; font-weight:600; padding:2px 8px; border:1px solid currentColor; min-width:0; max-width:100%; height:auto; white-space:normal; overflow-wrap:anywhere; }
 .sbtv-ad-sound[data-muted=true] { background:rgba(22,163,74,.14); }
+
+.sbtv-live-card .sbtv-ad-sound .sbtv-live-icon { width:1.1em!important; height:1.1em!important; }
