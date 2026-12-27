@@ -198,6 +198,7 @@ class CiBudgetTests(unittest.TestCase):
             160655389426:("aarch64_cortex-a72","apk",143),
             160655389600:("aarch64_cortex-a72","ipk",139),
             160655389816:("arm_arm926ej-s","apk",108),
+            160655389894:("arm_cortex-a7_neon-vfpv4","apk",115),
         }
         r={**recipe("sponsorblocktv","native"),"release":"4"}
         by_name={r["name"]:r}
