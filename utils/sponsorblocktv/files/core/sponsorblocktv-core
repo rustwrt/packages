@@ -50,6 +50,18 @@ installed() {
             [ "$(stat -c '%u:%a' "$d/$b")" = 0:755 ] || return 1
     done
 }
+manifest_compatible() {
+    local manifest="$1"
+    [ -f "$manifest" ] && [ ! -L "$manifest" ] || return 1
+    [ "$(field "$manifest" '@.protocol_api')" = 1 ] &&
+        [ -n "$(field "$manifest" "@.targets[\"$ARCH\"].archive.name" || :)" ]
+}
+installed_compatible() {
+    local id
+    installed || return 1
+    id=$(current_id) || return 1
+    manifest_compatible "$ROOT/releases/$id/manifest.json"
+}
 verify_elf() {
     file=$1
     t="@.targets[\"$ARCH\"]"
@@ -75,6 +87,18 @@ verify_elf() {
     [ "$(( flags & mask ))" = "$(( value & mask ))" ]
 }
 status() {
+    local result=not_installed operation="" kind="" manifest api=0
+    if [ -f "$RUNTIME/state" ] && [ ! -L "$RUNTIME/state" ]; then
+        result=$(cat "$RUNTIME/state")
+        case "$result" in downloading|verifying|installing|unsupported_arch|incompatible_core|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
+        case "$result" in downloading|verifying|installing)
+            if (flock -n 8) 8>"$RUNTIME/lock"; then result=failed; else operation=$result; fi;;
+        esac
+    fi
+    if [ -n "$operation" ] && [ -f "$RUNTIME/operation" ] && [ ! -L "$RUNTIME/operation" ]; then
+        kind=$(cat "$RUNTIME/operation")
+        case "$kind" in ensure|update|check) ;; *) kind="";; esac
+    fi
     if installed; then
         version=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.core_version' || :)
         case "$version" in ''|*[!0-9.]*) version=unknown;; esac
@@ -86,17 +110,16 @@ status() {
             printf '%s\n' "$available_version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' || available_version=''
             is_uint "$available_revision" || available_revision=0
         fi
-        printf '{"schema":1,"state":"ready","version":"%s","revision":%s,"arch":"%s","available_version":"%s","available_revision":%s}\n' "$version" "$revision" "$ARCH" "$available_version" "$available_revision"
+        manifest="$ROOT/releases/$(current_id)/manifest.json"
+        api=$(field "$manifest" '@.protocol_api' || :)
+        is_uint "$api" || api=0
+        local ready_state=ready
+        manifest_compatible "$manifest" || ready_state=incompatible_core
+        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s"}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result"
     elif [ -f "$RUNTIME/state" ]; then
-        result=$(cat "$RUNTIME/state")
-        case "$result" in downloading|verifying|unsupported_arch|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
         [ "$result" != ready ] || result=failed
         if [ "$result" = trust_key_missing ] && trusted_key; then result=not_installed; fi
-        case "$result" in downloading|verifying)
-            # A stale status must never leave LuCI polling forever.
-            if (flock -n 8) 8>"$RUNTIME/lock"; then result=failed; fi;;
-        esac
-        printf '{"schema":1,"state":"%s","arch":"%s"}\n' "$result" "$ARCH"
+        printf '{"schema":1,"state":"%s","arch":"%s","operation_state":"%s","operation_kind":"%s"}\n' "$result" "$ARCH" "$operation" "$kind"
     elif ! trusted_key; then
         printf '{"schema":1,"state":"trust_key_missing","arch":"%s"}\n' "$ARCH"
     else
@@ -120,7 +143,8 @@ install_core() {
     init_dirs || return 1
     exec 9>"$RUNTIME/lock"
     flock -n 9 || return 75
-    if [ "${1:-}" = ensure ] && installed; then return 0; fi
+    if [ "${1:-}" = ensure ] && installed_compatible; then return 0; fi
+    printf '%s\n' "$1" > "$RUNTIME/operation"
     if [ "${1:-}" != check ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
         state update_required; return 1
     fi
@@ -159,7 +183,8 @@ install_core() {
     fi
     m="$TMP/manifest.json"
     [ "$(field "$m" '@.schema')" = 2 ] && [ "$(field "$m" '@.repository')" = rustwrt/sponsorblocktv-core ] &&
-        [ "$(field "$m" '@.protocol_api')" = 1 ] && [ "$(field "$m" '@.channel')" = stable ] || { state update_required; return 1; }
+        [ "$(field "$m" '@.channel')" = stable ] || { state update_required; return 1; }
+    [ "$(field "$m" '@.protocol_api')" = 1 ] || { state incompatible_core; return 1; }
     tag=$(field "$m" '@.release_tag')
     version=$(field "$m" '@.core_version')
     revision=$(field "$m" '@.build_revision')
@@ -224,6 +249,7 @@ install_core() {
         cmp=$(awk -v a="$version.$revision" -v b="$iv.$ir" 'BEGIN {split(a,x,".");split(b,y,".");for(i=1;i<=4;i++){if(x[i]+0>y[i]+0){print 1;exit};if(x[i]+0<y[i]+0){print -1;exit}};print 0}')
         if [ "$cmp" = -1 ]; then state update_required; return 1; fi
         if [ "$cmp" = 0 ]; then
+            installed_compatible || { state incompatible_core; return 1; }
             # Same version/revision must never identify different content.
             for b in $BINS; do
                 [ "$(field "$installed_manifest" "$t.binaries[\"$b\"].sha256")" = "$(field "$m" "$t.binaries[\"$b\"].sha256")" ] || { state update_required; return 1; }
@@ -244,6 +270,7 @@ install_core() {
         printf '%s %s\n' "$version" "$revision" > "$RUNTIME/available.new"
         mv -f "$RUNTIME/available.new" "$RUNTIME/available"
         printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
+        if installed_compatible; then state ready; else state not_installed; fi
         return 0
     fi
     state downloading
@@ -292,6 +319,7 @@ install_core() {
     OPENSSL_CONF=/dev/null timeout 15 "$TMP/payload/sponsorblocktv-cast-bridge" self-test >/dev/null 2>&1 || { state failed; return 1; }
     # A service start that raced the download must not be disrupted.
     if /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then state update_required; return 1; fi
+    state installing
     if [ -e "$ROOT/releases/$id" ]; then
         private_dir "$ROOT/releases/$id" || { state failed; return 1; }
         # Reinstall after a local rollback is allowed only for exactly the
@@ -308,7 +336,7 @@ install_core() {
     printf '%s %s %s %s\n' "$sequence" "$id" "$version" "$revision" > "$ROOT/highwater.new"
     mv -f "$ROOT/highwater.new" "$high"
     old=$(current_id 2>/dev/null || :)
-    if ! activate "$id" || ! installed; then
+    if ! activate "$id" || ! installed_compatible; then
         if [ -n "$old" ]; then activate "$old" || :; else rm -f "$ROOT/current"; fi
         state failed; return 1
     fi
@@ -324,17 +352,18 @@ rollback_core() {
     /etc/init.d/sponsorblocktv running >/dev/null 2>&1 && return 1
     [ -f "$ROOT/previous" ] && [ ! -L "$ROOT/previous" ] || return 1
     previous=$(cat "$ROOT/previous")
-    is_digest "$previous" && private_dir "$ROOT/releases/$previous" || return 1
+    is_digest "$previous" && private_dir "$ROOT/releases/$previous" &&
+        manifest_compatible "$ROOT/releases/$previous/manifest.json" || return 1
     old=$(current_id) || return 1
     [ "$old" != "$previous" ] || return 0
-    activate "$previous" && installed || { activate "$old" || :; return 1; }
+    activate "$previous" && installed_compatible || { activate "$old" || :; return 1; }
     # Do not lower the authenticated high-water sequence.
     printf '%s\n' "$old" > "$ROOT/previous"
     state ready
 }
 case "${1:-}" in
     status) [ "$#" = 1 ] && status;;
-    ready) [ "$#" = 1 ] && installed;;
+    ready) [ "$#" = 1 ] && installed_compatible;;
     ensure|update|check) [ "$#" = 1 ] && install_core "$1";;
     rollback) [ "$#" = 1 ] && rollback_core;;
     *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|rollback" >&2; exit 2;;

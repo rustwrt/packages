@@ -1,6 +1,42 @@
 #!/bin/sh
 set -eu
 
+# Read only the two fixed installed package versions, never run a package
+# operation or expose package records, credentials, or arbitrary arguments.
+if [ "$#" -eq 1 ] && [ "$1" = --versions ]; then
+    if command -v opkg >/dev/null; then
+        awk '
+        function save() {
+            if ((p=="luci-app-sponsorblocktv" || p=="sponsorblocktv") && ok)
+                versions[p]=(length(v)>0 && length(v)<=80 && v ~ /^[0-9][A-Za-z0-9_.+~-]*$/ ? v : "unknown")
+        }
+        /^Package: / { save(); p=$2; v=""; ok=0 }
+        /^Version: / { v=$2 }
+        /^Status: / { ok=($NF=="installed") }
+        END {
+            save()
+            print "luci-app-sponsorblocktv=" (("luci-app-sponsorblocktv" in versions) ? versions["luci-app-sponsorblocktv"] : "missing")
+            print "sponsorblocktv=" (("sponsorblocktv" in versions) ? versions["sponsorblocktv"] : "missing")
+        }' /usr/lib/opkg/status
+    elif command -v apk >/dev/null; then
+        for pkg in luci-app-sponsorblocktv sponsorblocktv; do
+            version=missing
+            if apk info -e "$pkg" >/dev/null 2>&1; then
+                version=$(apk info -v "$pkg" | awk -v prefix="$pkg-" 'index($0,prefix)==1 && length($0)>length(prefix) { v=substr($0,length(prefix)+1); if(length(v)>0 && length(v)<=80 && v ~ /^[0-9][A-Za-z0-9_.+~-]*$/) {print v; exit} }')
+                [ -n "$version" ] || version=unknown
+            else
+                [ "$?" = 1 ] || version=unknown
+            fi
+            printf '%s=%s\n' "$pkg" "$version"
+        done
+    else
+        echo 'No supported package manager' >&2
+        exit 1
+    fi
+    exit 0
+fi
+[ "$#" -eq 0 ] || exit 2
+
 # Package dependencies are resolved by OpenWrt for the local CPU.
 # Core ABI/signature checks are handled by its separate signed manager.
 packages='sponsorblocktv flock ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle curl usign jsonfilter coreutils-od coreutils-timeout'

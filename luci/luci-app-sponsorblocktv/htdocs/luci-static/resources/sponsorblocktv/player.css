@@ -509,7 +509,8 @@
 .sbtv-core-ready-label { color:inherit!important; background:rgba(46,125,50,.12)!important; padding:4px 8px; font-weight:700; }
 .sbtv-core-dot { display:inline-block; width:10px; height:10px; flex:none; border-radius:50%; background:currentColor; }
 .sbtv-core-meta { display:flex; flex-direction:column; gap:5px; min-width:0; overflow-wrap:anywhere; }
-.sbtv-core-meta + .sbtv-core-meta { border-inline-start:1px solid var(--sbtv-border); padding-inline-start:14px; }
+.sbtv-core-meta:nth-child(even) { border-inline-start:1px solid var(--sbtv-border); padding-inline-start:14px; }
+.sbtv-core-meta:nth-child(n+3) { border-top:1px solid var(--sbtv-border); padding-top:10px; }
 .sbtv-core-meta-label { color:inherit; opacity:.78; font-size:.88rem; }
 .sbtv-core-meta strong { font-size:1.04rem; line-height:1.35; overflow-wrap:anywhere; }
 .sbtv-core-check { grid-column:1/-1; display:inline-flex!important; align-items:center; justify-content:center; gap:8px; margin:0!important; white-space:normal!important; min-height:38px; width:100%; }
@@ -517,7 +518,13 @@
 .sbtv-core-available { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--sbtv-border); }
 .sbtv-core-feedback { margin-top:8px; overflow-wrap:anywhere; }
 .sbtv-core-feedback:empty { display:none; }
+.sbtv-core-ready[data-kind=busy] { color:#9a6700; }
+.sbtv-core-ready[data-kind=busy] .sbtv-core-ready-label { background:rgba(225,161,0,.15)!important; }
+.sbtv-core-ready[data-kind=error] { color:#b42318; }
+.sbtv-core-ready[data-kind=error] .sbtv-core-ready-label { background:rgba(180,35,24,.12)!important; }
+.sbtv-core-progress { display:block; width:100%; margin-top:8px; height:6px; }
 @media(min-width:768px){
-    .sbtv-core-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
-    .sbtv-core-check { grid-column:auto; width:auto; }
+    .sbtv-core-row { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .sbtv-core-meta:nth-child(n+3) { border-top:0; padding-top:0; }
+    .sbtv-core-meta:nth-child(n+2) { border-inline-start:1px solid var(--sbtv-border); padding-inline-start:14px; }
 }

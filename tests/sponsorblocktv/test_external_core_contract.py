@@ -96,6 +96,33 @@ int main(int n,char **a){
         r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(self.status(),"ready")
         old=(self.core/"current").readlink()
         self.assertEqual(self.invoke("ensure").returncode,0);self.assertEqual((self.core/"current").readlink(),old)
+    def test_status_reports_installed_api_and_preserves_old_core_on_incompatible_update(self):
+        first=self.invoke("ensure");self.assertEqual(first.returncode,0,first.stderr)
+        old=(self.core/"current").readlink()
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["protocol_api"],1)
+        self.assertEqual(report["state"],"ready")
+        self.make_release(2,2)
+        self.manifest["protocol_api"]=2;self.sign()
+        failed=self.invoke("update");self.assertNotEqual(failed.returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["state"],"ready")
+        self.assertEqual(report["last_result"],"incompatible_core")
+        self.assertEqual(report["version"],"0.2.0")
+        self.assertEqual(report["revision"],1)
+        self.assertEqual(self.invoke("ready").returncode,0)
+
+    def test_status_rejects_incompatible_local_manifest(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        manifest=self.core/"current"/"manifest.json"
+        data=json.loads(manifest.read_text());data["protocol_api"]=99
+        manifest.write_text(json.dumps(data))
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["state"],"incompatible_core")
+        self.assertEqual(report["protocol_api"],99)
+        self.assertNotEqual(self.invoke("ready").returncode,0)
+
     def test_invalid_signature(self):
         self.assets.joinpath("manifest.json").write_text("{}")
         self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"signature_invalid")
@@ -108,7 +135,7 @@ int main(int n,char **a){
         self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertFalse((self.core/"current").exists())
     def test_incompatible_api_and_arch(self):
         self.manifest["protocol_api"]=99;self.sign()
-        self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"update_required")
+        self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"incompatible_core")
         self.manifest["protocol_api"]=1;self.release.write_text("DISTRIB_ARCH='unsupported'\n");self.sign()
         self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"unsupported_arch")
     def test_published_public_key(self):

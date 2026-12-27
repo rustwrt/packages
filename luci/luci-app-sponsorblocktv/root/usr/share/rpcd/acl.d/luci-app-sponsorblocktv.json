@@ -15,6 +15,9 @@
         "/usr/sbin/sponsorblocktv-deps": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-deps --versions": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-discover": [
           "exec"
         ],

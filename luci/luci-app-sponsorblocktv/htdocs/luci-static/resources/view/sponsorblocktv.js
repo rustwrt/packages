@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=134',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=135',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -852,10 +852,46 @@ function execOutput(path, args) {
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
 var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false;
+var componentVersions={luci:'unknown',backend:'unknown'}, versionReadAt=0, lastCoreResult='';
+function versionParts(version){
+    var m=/^([0-9]{1,6})[.]([0-9]{1,6})[.]([0-9]{1,6})-r([0-9]{1,9})$/.exec(version||'');
+    return m?m.slice(1).map(Number):null;
+}
+function versionAtLeast(version,minimum){
+    var actual=versionParts(version), required=versionParts(minimum);
+    if(!actual||!required)return false;
+    for(var i=0;i<4;i++)if(actual[i]!==required[i])return actual[i]>required[i];
+    return true;
+}
+function parseComponentVersions(text){
+    var result={}, names={'luci-app-sponsorblocktv':'luci','sponsorblocktv':'backend'};
+    for(var line of String(text||'').trim().split(/\r?\n/)){
+        var m=/^([a-z-]+)=([A-Za-z0-9_.+~-]{1,80})$/.exec(line);
+        if(!m||!Object.prototype.hasOwnProperty.call(names,m[1])||Object.prototype.hasOwnProperty.call(result,names[m[1]]))throw new Error('Invalid component version response');
+        result[names[m[1]]]=m[2];
+    }
+    if(!result.luci||!result.backend)throw new Error('Incomplete component version response');
+    return result;
+}
+async function readComponentVersions(){
+    if(Date.now()-versionReadAt<5000)return componentVersions;
+    try{componentVersions=parseComponentVersions(await execOutput('/usr/sbin/sponsorblocktv-deps',['--versions']));versionReadAt=Date.now();}
+    catch(e){componentVersions={luci:'unknown',backend:'unknown'};}
+    return componentVersions;
+}
+function componentCompatibility(versions){
+    if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
+    if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
+    if(!versionAtLeast(versions.luci,'0.2.0-r14'))return 'luci';
+    if(!versionAtLeast(versions.backend,'0.2.0-r8'))return 'backend';
+    return 'compatible';
+}
 var coreStates={
     ready: 'SponsorBlockTV Core is ready',
     downloading: 'Downloading SponsorBlockTV Core',
-    verifying: 'Verifying SponsorBlockTV Core',
+    verifying: 'Verifying signature and files',
+    installing: 'Installing SponsorBlockTV Core',
+    incompatible_core: 'Core API not compatible with Backend',
     unsupported_arch: 'Device architecture is not supported by this Core release',
     trust_key_missing: 'Waiting for a signed SponsorBlockTV Core release',
     update_required: 'Compatible SponsorBlockTV Core release required',
@@ -865,16 +901,17 @@ var coreStates={
 };
 function createCorePanel(){
     return E('section',{class:'cbi-section sbtv-panel sbtv-core-panel'},[
-        E('div',{class:'sbtv-core-title'},[E('h3',{},[tr('SponsorBlockTV Core')]), E('span',{id:'sbtv-core-badge',class:'sbtv-core-ready'})]),
+        E('div',{class:'sbtv-core-title'},[E('h3',{},[tr('SponsorBlockTV components')]), E('span',{id:'sbtv-core-badge',class:'sbtv-core-ready'})]),
         E('div',{id:'sbtv-core-summary',class:'sbtv-core-summary','role':'status','aria-live':'polite'}),
         E('div',{id:'sbtv-core-feedback',class:'sbtv-core-feedback','role':'status','aria-live':'polite'},[tr('Preparing SponsorBlockTV Core')])
     ]);
 }
-async function waitCoreInstaller(){
+async function waitCoreInstaller(showProgress){
     for(var i=0;i<240;i++){
         var result=await execOutput(installer,['status']);
         if(result==='DONE')return;
         if(!result.startsWith('RUN '))throw new Error(result);
+        if(showProgress)await coreReadiness(true,true);
         await new Promise(resolve=>window.setTimeout(resolve,1000));
     }
     throw new Error(tr('Core operation timed out'));
@@ -897,24 +934,39 @@ async function checkCoreUpdate(manual){
     finally{
         coreCheckBusy=false;
         var ready=await coreReadiness(true);
-        if(manual&&ready)actionFeedback(feedback,tr(failed?'Core update check failed':'Core update check completed'),failed?'error':'success',failed);
+        if(manual&&ready&&!['incompatible_core','update_required','signature_invalid','failed'].includes(lastCoreResult))actionFeedback(feedback,tr(failed?'Core update check failed':'Core update check completed'),failed?'error':'success',failed);
     }
 }
-function renderReadyCore(summary,value){
-    if(!summary)return;
-    var version=/^[0-9]+[.][0-9]+[.][0-9]+$/.test(String(value.version||'')) && Number.isInteger(value.revision) && value.revision>0
+function versionDisplay(v){return v==='missing'?tr('Not installed'):v==='unknown'||!v?'\u2014':v;}
+function coreVersion(value){
+    return /^[0-9]+[.][0-9]+[.][0-9]+$/.test(String(value.version||'')) && Number.isInteger(value.revision) && value.revision>0
         ? String(value.version)+'-r'+String(value.revision) : '\u2014';
-    var arch=/^[A-Za-z0-9_]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
-    var check=E('button',{type:'button',id:'sbtv-core-check',class:'btn cbi-button cbi-button-action sbtv-core-check',click:function(){return checkCoreUpdate(true);}},[liveIcon('rotate-cw'),E('span',{},[tr('Check for updates')])]);
-    check.disabled=coreCheckBusy||coreUpdateBusy;
+}
+function setCoreBadge(kind,label){
     var badge=document.getElementById('sbtv-core-badge');
-    if(badge)badge.replaceChildren(E('span',{class:'sbtv-core-dot','aria-hidden':'true'}),E('span',{class:'label sbtv-core-ready-label'},[tr('Ready')]));
-    var row=E('div',{class:'sbtv-core-row'},[
-        E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr('Version')]),E('strong',{},[version])]),
-        E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr('Architecture')]),E('strong',{},[arch])]),
-        check
-    ]);
-    summary.replaceChildren(row);
+    if(!badge)return;
+    badge.setAttribute('data-kind',kind);
+    badge.replaceChildren(E('span',{class:'sbtv-core-dot','aria-hidden':'true'}),E('span',{class:'label sbtv-core-ready-label'},[tr(label)]));
+}
+function renderComponentSummary(summary,value,buttonMode){
+    if(!summary)return null;
+    var arch=/^[A-Za-z0-9_.-]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
+    var rows=[['LuCI App',versionDisplay(componentVersions.luci)],['Backend',versionDisplay(componentVersions.backend)],['Core',coreVersion(value)],['Architecture',arch]];
+    var cells=rows.map(function(item){return E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr(item[0])]),E('strong',{},[item[1]])]);});
+    var check=E('button',{type:'button',id:'sbtv-core-check',class:'btn cbi-button cbi-button-action sbtv-core-check',click:function(){return checkCoreUpdate(true);}},[liveIcon('rotate-cw'),E('span',{},[tr('Check for Core updates')])]);
+    check.disabled=buttonMode!=='enabled'||coreCheckBusy||coreUpdateBusy;
+    if(buttonMode!=='hidden')cells.push(check);
+    summary.replaceChildren(E('div',{class:'sbtv-core-row'},cells));
+    return check;
+}
+function progressCore(node,label){
+    actionFeedback(node,tr(label),'busy',true);
+    if(node)node.appendChild(E('progress',{class:'sbtv-core-progress','aria-label':tr(label)}));
+}
+function renderReadyCore(summary,value){
+    var check=renderComponentSummary(summary,value,'enabled');
+    if(!check)return;
+    setCoreBadge('ready','Ready');
     if(value.available_version){
         var update=E('button',{type:'button',id:'sbtv-core-update',class:'btn cbi-button cbi-button-action',click:async function(){
             if(coreUpdateBusy||coreCheckBusy)return;
@@ -924,7 +976,7 @@ function renderReadyCore(summary,value){
             coreUpdateBusy=true;check.disabled=true;update.disabled=true;
             actionFeedback(feedback,tr('Downloading SponsorBlockTV Core'),'busy',true);
             var failed=false;
-            try{await execOutput(installer,['update']);await waitCoreInstaller();}
+            try{await execOutput(installer,['update']);await waitCoreInstaller(true);}
             catch(e){failed=true;}
             finally{
                 coreUpdateBusy=false;lastHealthyCheck=0;lastCoreCheckAt=Date.now();
@@ -936,28 +988,55 @@ function renderReadyCore(summary,value){
         summary.appendChild(E('div',{class:'sbtv-core-available'},[E('span',{},[tr('Core update available')+' \u00b7 '+String(value.available_version)+'-r'+String(value.available_revision||0)]),update]));
     }
 }
-async function coreReadiness(skipAuto){
+async function coreReadiness(skipAuto,allowOperations=true){
     var node=document.getElementById('sbtv-core-feedback');
     var summary=document.getElementById('sbtv-core-summary');
-    var value;
-    try { value=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status'])); }
-    catch(e) { if(summary)summary.replaceChildren();document.getElementById('sbtv-core-badge')?.replaceChildren();actionFeedback(node,tr('SponsorBlockTV Core status unavailable'),'error',true);return false; }
+    await readComponentVersions();
+    var compatibility=componentCompatibility(componentVersions);
+    var value={};
+    if(componentVersions.backend!=='missing'){
+        try{value=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status']));}
+        catch(e){value={state:'unavailable'};}
+    }
+    if(compatibility!=='compatible'||!allowOperations){
+        var messages={backend:'Backend 0.2.0-r8 or newer required',luci:'LuCI App 0.2.0-r14 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var mismatch=compatibility==='backend'||compatibility==='luci';
+        setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
+        renderComponentSummary(summary,value,'disabled');
+        actionFeedback(node,tr(messages[compatibility]||'Required packages are missing'),'error',true);
+        return false;
+    }
     var state=value?.state||'failed';
-    var label=tr(Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:coreStates.failed);
+    if(value.schema!==1&&state!=='unavailable')state='incompatible_core';
+    var operation=value.operation_kind==='check'?'':value.operation_state;
+    var activeStage=['downloading','verifying','installing'].includes(operation)?operation:'';
+    if(state==='ready'&&value.protocol_api!==1)state='incompatible_core';
     if(state==='ready'){
+        lastCoreResult=value.last_result||'';
+        if(activeStage){
+            setCoreBadge('busy',{downloading:'Downloading',verifying:'Verifying',installing:'Installing'}[activeStage]);
+            renderComponentSummary(summary,value,'disabled');
+            progressCore(node,coreStates[activeStage]);
+            return true;
+        }
         if(summary&&!coreUpdateBusy&&!coreCheckBusy){
             clearFeedback(node);
             renderReadyCore(summary,value);
+            if(['incompatible_core','update_required','signature_invalid','failed'].includes(lastCoreResult)){
+                actionFeedback(node,tr({incompatible_core:'Latest Core release is incompatible; keeping installed Core',update_required:'Compatible Core release required; keeping installed Core',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core'}[lastCoreResult]),'error',true);
+            }
         }
         if(!skipAuto && Date.now()-lastCoreCheckAt>=300000 && !coreCheckBusy && !coreUpdateBusy){
             checkCoreUpdate(false).catch(function(){});
         }
         return true;
     }
-    if(summary)summary.replaceChildren();
-    document.getElementById('sbtv-core-badge')?.replaceChildren();
-    var busy=state==='downloading'||state==='verifying'||state==='not_installed';
-    if(node){actionFeedback(node,label,busy?'busy':'error',true);}
+    var busy=['downloading','verifying','installing','not_installed'].includes(state);
+    var label=Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:state==='unavailable'?'SponsorBlockTV Core status unavailable':coreStates.failed;
+    var badgeLabel=busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='update_required'?'Incompatible':'Unavailable';
+    setCoreBadge(busy?'busy':'error',badgeLabel);
+    renderComponentSummary(summary,value,state==='unsupported_arch'?'hidden':'disabled');
+    if(busy)progressCore(node,label);else actionFeedback(node,tr(label),'error',true);
     if(state==='not_installed'&&!coreInstallStarted){
         coreInstallStarted=true;
         try{await execOutput(installer,['core']);}catch(e){actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
@@ -975,7 +1054,7 @@ async function coreReadiness(skipAuto){
     }
     if(!busy&&state!=='ready'){
         coreInstallStarted=false;
-        if(node&&state!=='trust_key_missing'&&state!=='unsupported_arch'){
+        if(node&&state!=='trust_key_missing'&&state!=='unsupported_arch'&&state!=='incompatible_core'&&state!=='update_required'){
             node.appendChild(E('button',{type:'button',class:'btn cbi-button',style:'margin-left:8px',click:async function(){
                 if(coreInstallStarted)return;
                 coreInstallStarted=true;
@@ -997,24 +1076,24 @@ function checkCoreDeps() {
             if (result.code !== 0) {
                 sbtvCoreReady = false;
                 if (mapNode) mapNode.inert = true;
+                await coreReadiness(true,false);
                 showDependencyCheckError([result.stderr, output].filter(Boolean).join('\n') || tr('Dependency check failed'));
                 return false;
             }
             if (missing.length !== lines.length) {
                 sbtvCoreReady = false;
                 if (mapNode) mapNode.inert = true;
+                await coreReadiness(true,false);
                 showDependencyCheckError(output || tr('Unexpected dependency check response'));
                 return false;
             }
-            sbtvCoreReady = missing.length === 0 && await coreReadiness();
+            var coreReady=await coreReadiness(false,missing.length===0);
+            sbtvCoreReady = missing.length === 0 && coreReady;
             if(sbtvCoreReady)lastHealthyCheck=Date.now();
             var depFeedback = document.getElementById('sbtv-dependency-feedback');
             if (depFeedback) { depFeedback.replaceChildren(); depFeedback.style.display = 'none'; }
             if (mapNode) mapNode.inert = !sbtvCoreReady;
             if (missing.length) {
-                document.getElementById('sbtv-core-summary')?.replaceChildren();
-                document.getElementById('sbtv-core-badge')?.replaceChildren();
-                actionFeedback(document.getElementById('sbtv-core-feedback'),tr('Required packages are missing'),'error',true);
                 showDependencies(missing.join('\n'));
             }
             return sbtvCoreReady;
@@ -2229,7 +2308,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=185'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=186'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
