@@ -38,6 +38,14 @@ class CatchupTests(unittest.TestCase):
             send=lambda *v,**kw:self.calls.append(("dispatch",v,kw)),
             clock=lambda:self.now,pause=pause,**kwargs)
 
+    def test_rotation_dispatches_even_when_all_candidates_stable(self):
+        self.assertEqual(self.run_action(expect_artifacts=True,rotate_stable=True),"dispatched")
+        self.assertEqual(self.calls[-1][2],{"catch_up":True,"rotate_stable":True})
+
+    def test_failed_build_does_not_rotate(self):
+        self.assertEqual(self.run_action(expect_artifacts=False,rotate_stable=True),"covered")
+        self.assertEqual(self.calls,[])
+
     def test_empty_inventory_and_verified_all_unsupported_skip(self):
         self.assertEqual(self.run_action(inventory=lambda *_:{}),"empty")
         self.assertEqual(self.run_action(evidence=lambda *_:(self.plan,{},["a"],self.inventory)),"empty")

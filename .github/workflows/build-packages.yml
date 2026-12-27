@@ -440,4 +440,4 @@ jobs:
           # Standard failed shards do not block eligible successful outputs;
           # explicitly scoped release admission remains atomic in publisher.
           python ci/final_catchup.py --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID" \
-            --source-sha "$GITHUB_SHA" --ref="$GITHUB_REF_NAME" --release-packages="$RELEASE_PACKAGES" --build-result "$BUILD_RESULT"
+            --source-sha "$GITHUB_SHA" --ref="$GITHUB_REF_NAME" --release-packages="$RELEASE_PACKAGES" --build-result "$BUILD_RESULT" --rotate-stable

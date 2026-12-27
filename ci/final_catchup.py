@@ -133,7 +133,8 @@ def coverage(plan, records, manifest, assets):
 
 def final_action(repo, run_id, source_sha, ref, scope, inventory=list_packages,
                  evidence=candidate_evidence, stable=stable_snapshot,
-                 visible=wait_visible, send=dispatch, *, expect_artifacts=False, pause=time.sleep, clock=time.monotonic):
+                 visible=wait_visible, send=dispatch, *, expect_artifacts=False, rotate_stable=False, pause=time.sleep, clock=time.monotonic):
+    rotate_stable = rotate_stable and expect_artifacts and ref == "main"
     proof_deadline = clock() + PROOF_BUDGET
     artifacts = inventory(repo, run_id, source_sha)
     delayed = False
@@ -196,7 +197,10 @@ def final_action(repo, run_id, source_sha, ref, scope, inventory=list_packages,
                                 print("::notice::Completed artifact inventory changed; dispatching final catch-up")
                                 break
                             print(f"::notice::Final catch-up unnecessary: {count} verified candidate packages already stable")
-                            return "covered"
+                            if not rotate_stable:
+                                return "covered"
+                            print("::notice::All candidates stable; dispatching final collection rotation")
+                            break
                         remaining = deadline - clock()
                         if remaining <= COVERAGE_INTERVAL:
                             break
@@ -209,7 +213,10 @@ def final_action(repo, run_id, source_sha, ref, scope, inventory=list_packages,
     meta = max(artifacts.values(), key=lambda item: int(item["id"]))
     aid, digest, name = str(meta["id"]), meta["digest"], meta["name"]
     visible(repo, run_id, source_sha, aid, digest, name)
-    send(repo, ref, run_id, source_sha, aid, digest, str(count), "0", "0", scope, catch_up=True)
+    options = {"catch_up": True}
+    if rotate_stable and expect_artifacts and ref == "main":
+        options["rotate_stable"] = True
+    send(repo, ref, run_id, source_sha, aid, digest, str(count), "0", "0", scope, **options)
     return "dispatched"
 
 
@@ -219,9 +226,11 @@ def main():
         parser.add_argument("--" + label, required=True)
     parser.add_argument("--release-packages", default="")
     parser.add_argument("--build-result", choices=("success", "failure", "cancelled", "skipped"), required=True)
+    parser.add_argument("--rotate-stable", action="store_true")
     args = parser.parse_args()
     final_action(args.repo, args.run_id, args.source_sha, args.ref, args.release_packages,
-                 expect_artifacts=args.build_result == "success")
+                 expect_artifacts=args.build_result == "success",
+                 rotate_stable=args.rotate_stable and args.build_result == "success")
 
 
 if __name__ == "__main__":

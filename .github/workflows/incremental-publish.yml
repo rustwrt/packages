@@ -1,5 +1,5 @@
 name: Publish completed RustWRT shards
-run-name: ${{ inputs.catch_up && (inputs.candidate_count > 0 && format('Publish stable · {0} candidate {1} (catch-up)', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages') || 'Publish stable (catch-up)') || inputs.candidate_count > 0 && (inputs.shard_total > 1 && inputs.shard_index > 0 && inputs.shard_index <= inputs.shard_total && format('Publish stable · {0} candidate {1} [{2}/{3}]', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages', inputs.shard_index, inputs.shard_total) || format('Publish stable · {0} candidate {1}', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages')) || 'Publish stable' }}
+run-name: ${{ inputs.rotate_stable && 'Finalize stable - recreate collection' || inputs.catch_up && (inputs.candidate_count > 0 && format('Publish stable · {0} candidate {1} (catch-up)', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages') || 'Publish stable (catch-up)') || inputs.candidate_count > 0 && (inputs.shard_total > 1 && inputs.shard_index > 0 && inputs.shard_index <= inputs.shard_total && format('Publish stable · {0} candidate {1} [{2}/{3}]', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages', inputs.shard_index, inputs.shard_total) || format('Publish stable · {0} candidate {1}', inputs.candidate_count, inputs.candidate_count == 1 && 'package' || 'packages')) || 'Publish stable' }}
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +25,11 @@ on:
         default: ''
       catch_up:
         description: Final source-run catch-up (display only)
+        type: boolean
+        required: false
+        default: false
+      rotate_stable:
+        description: Final successful source collector requests a complete stable replacement
         type: boolean
         required: false
         default: false
@@ -230,6 +235,7 @@ jobs:
         if: steps.prepare.outputs.has_update == 'true'
         run: python -m unittest discover -s tests/ci -p test_publish_rollback.py
       - name: ${{ steps.publish_count.outputs.title || 'Publish stable' }}
+        id: publish_staged
         if: steps.prepare.outputs.has_update == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -249,8 +255,18 @@ jobs:
           PUBLISH_TITLE: ${{ steps.publish_count.outputs.title }}
         continue-on-error: true
         run: printf '## %s\n' "$PUBLISH_TITLE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Recreate complete stable collection after final coverage
+        id: rotate
+        if: inputs.rotate_stable && inputs.catch_up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python -m unittest discover -s tests/ci -p test_rotate_stable.py
+          python ci/rotate_stable.py --repo "$GITHUB_REPOSITORY" --source-run "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA" --work "$RUNNER_TEMP/rotation" --github-output "$GITHUB_OUTPUT"
       - name: Notify rustwrt-site to rebuild and sign feeds
-        if: steps.prepare.outputs.has_update == 'true'
+        if: always() && (steps.publish_staged.outcome == 'success' || steps.rotate.outputs.rotated == 'true')
         env:
           GH_TOKEN: ${{ secrets.BOOTSTRAP_TOKEN }}
         run: |

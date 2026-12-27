@@ -80,7 +80,7 @@ def verify_plan_shard(plan, name):
 
 
 def dispatch(repo, ref, run_id, source_sha, artifact_id, digest, count, index, total,
-             scope, invoke=read_bounded, sleep=time.sleep, *, catch_up=False):
+             scope, invoke=read_bounded, sleep=time.sleep, *, catch_up=False, rotate_stable=False):
     digest = normalize(repo, run_id, source_sha, artifact_id, digest)
     if not ref or any(ord(c) < 32 for c in ref):
         raise ValueError("invalid publisher ref")
@@ -94,6 +94,10 @@ def dispatch(repo, ref, run_id, source_sha, artifact_id, digest, count, index, t
                "-f", "trigger_artifact_id=" + artifact_id, "-f", "trigger_artifact_digest=" + digest]
     if catch_up:
         command.extend(["-f", "catch_up=true"])
+    if rotate_stable:
+        if not catch_up or ref != "main":
+            raise ValueError("stable rotation requires final main publisher")
+        command.extend(["-f", "rotate_stable=true"])
     deadline = time.monotonic() + DEADLINE_SECONDS
     for attempt in range(3):
         if time.monotonic() >= deadline:
