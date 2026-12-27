@@ -113,6 +113,22 @@ int main(int n,char **a){
         self.assertEqual(report["revision"],1)
         self.assertEqual(self.invoke("ready").returncode,0)
 
+    def test_installing_state_requires_actual_held_lock(self):
+        import fcntl
+        self.run.mkdir(mode=0o700)
+        (self.run/"state").write_text("installing\n")
+        (self.run/"operation").write_text("ensure\n")
+        with (self.run/"lock").open("w") as handle:
+            fcntl.flock(handle.fileno(),fcntl.LOCK_EX)
+            report=json.loads(self.invoke("status").stdout)
+            self.assertEqual(report["state"],"installing")
+            self.assertEqual(report["operation_state"],"installing")
+            self.assertEqual(report["operation_kind"],"ensure")
+            fcntl.flock(handle.fileno(),fcntl.LOCK_UN)
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["state"],"failed")
+        self.assertEqual(report["operation_state"],"")
+
     def test_status_rejects_incompatible_local_manifest(self):
         self.assertEqual(self.invoke("ensure").returncode,0)
         manifest=self.core/"current"/"manifest.json"
