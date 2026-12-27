@@ -35,6 +35,17 @@ async function loadAppLanguage(){
     }catch(e){}
     CATEGORIES=categoryLabels.map(function(c){return [c[0],tr(c[1])];});
 }
+// Presentation only: keep transport/retry states unchanged in the backend.
+function connectionPresentation(value){
+    var connected = value === 'connected';
+    var pending = ['connecting','reconnecting','checking','pending','retrying','retry'].indexOf(value)!==-1;
+    var status = connected?'connected':'disconnected';
+    var label = connected?tr('Connected'):tr('Disconnected');
+    var reasons = { network_error: tr('Network error'), offline: tr('Offline / YouTube unavailable'), auth_error: tr('Authentication error'), unavailable: tr('Live status unavailable'), inactive: tr('Not loaded by runtime') };
+    var reason = Object.prototype.hasOwnProperty.call(reasons,value)?reasons[value]:
+        (!connected && !pending && value!=='disconnected'?tr('Live status unavailable'):'');
+    return {connected:connected,status:status,label:label,reason:reason,aria:label+(reason?': '+reason:'')};
+}
 var getLiveStatus = rpc.declare({ object: 'sponsorblocktv.live', method: 'status', reject: true, expect: { '': {} } });
 var sendLiveCommand = rpc.declare({ object: 'sponsorblocktv.live', method: 'control', reject: true, params: ['id', 'action', 'value', 'text'], expect: { '': {} } });
 var saveLivePolicy = rpc.declare({object:'sponsorblocktv.live',method:'policy',reject:true,params:['id','key','value'],expect:{'':{}}});
@@ -586,20 +597,13 @@ function createLivePlayer(openAdd) {
             updateControllers(d);
             if(!policyBusy && d.policy_overrides)policyCache=Object.assign({},d.policy_overrides);
 			stableText(title,d.name || tr('YouTube TV'));
-			var connected = d.connection === 'connected';
-            // Only explicit runtime connection phases indicate a live attempt.
-            // Unavailable/missing status is not proof of a connected TV.
-            var connecting = ['connecting','reconnecting','checking'].indexOf(d.connection)!==-1;
-            var connection = connected?'connected':connecting?'connecting':'disconnected';
-            var phases = { connected: tr('Connected'), connecting: tr('Connecting'), disconnected: tr('Disconnected') };
-            var reasons = { reconnecting: tr('Reconnecting...'), checking: tr('Checking connection...'), network_error: tr('Network error'), offline: tr('Offline / YouTube unavailable'), auth_error: tr('Authentication error'), unavailable: tr('Live status unavailable'), inactive: tr('Not loaded by runtime') };
+            var presentation = connectionPresentation(d.connection);
+            var connected = presentation.connected;
 			var playback = { '-2': tr('Unknown'), '-1': tr('Idle'), '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
-            stableText(state,phases[connection]);
-            state.setAttribute('data-connection',connection);
-            var reason=Object.prototype.hasOwnProperty.call(reasons,d.connection)?reasons[d.connection]:
-                (!connected && !connecting && d.connection!=='disconnected'?tr('Live status unavailable'):'');
-            state.title=reason;
-            state.setAttribute('aria-label',phases[connection]+(reason?': '+reason:''));
+            stableText(state,presentation.label);
+            state.setAttribute('data-connection',presentation.status);
+            state.title=presentation.reason;
+            state.setAttribute('aria-label',presentation.aria);
             var playing=connected && Number(d.playback)!==-2 && Object.prototype.hasOwnProperty.call(playback,d.playback)?playback[d.playback]:'';
             stableText(playbackState,playing?'\u00b7 '+playing:'');
             playbackState.style.display=playing?'':'none';

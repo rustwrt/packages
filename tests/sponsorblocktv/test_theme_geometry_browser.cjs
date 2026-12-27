@@ -57,18 +57,20 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
      state.devices=[tv];await player.refresh();q('.sbtv-tv-header > button').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');document.querySelector('#modal_overlay .sbtv-modal-footer button')?.click();
      // Exact device connection states, not playback, service, or API errors.
-     const phases={connected:'Connected',connecting:'Connecting',checking:'Connecting',reconnecting:'Connecting',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
+     const phases={connected:'Connected',connecting:'Disconnected',checking:'Disconnected',reconnecting:'Disconnected',pending:'Disconnected',retrying:'Disconnected',retry:'Disconnected',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
      const phaseChecks=[];
      for(const [phase,label] of Object.entries(phases)) {
       const connection=phase==='undefined'?undefined:phase==='null'?null:phase;
       state.devices=[{...tv,connection}];await player.refresh();
       const status=q('.sbtv-tv-status'), playback=q('.sbtv-tv-playback'), body=q('.sbtv-live-body');
       phaseChecks.push(status.textContent===label && status.dataset.connection===label.toLowerCase() && card===q('.sbtv-live-card') && body.hidden===(phase!=='connected') && body.inert===(phase!=='connected') && (phase==='connected'?playback.textContent.includes('Playing'):playback.style.display==='none'));
+      if(['connecting','checking','reconnecting','pending','retrying','retry'].includes(phase))phaseChecks.push(status.title===''&&status.getAttribute('aria-label')==='Disconnected');
+      if(['network_error','auth_error','offline','unavailable','inactive'].includes(phase))phaseChecks.push(status.title.length>0&&status.getAttribute('aria-label').startsWith('Disconnected: '));
       if(phase!=='connected') {const control=q('.sbtv-transport > button'); phaseChecks.push(control.disabled);control.dispatchEvent(new MouseEvent('click'));}
      }
      state.devices=[tv];await player.refresh();
      window.fetch=()=>Promise.resolve({ok:true,json:()=>Promise.resolve(vi)});document.documentElement.lang='vi';await runtime.loadAppLanguage();
-     for(const [connection,label] of [['connected','Đã kết nối'],['checking','Đang kết nối'],['offline','Đã ngắt kết nối']]) {
+     for(const [connection,label] of [['connected','Đã kết nối'],['checking','Đã ngắt kết nối'],['connecting','Đã ngắt kết nối'],['reconnecting','Đã ngắt kết nối'],['retrying','Đã ngắt kết nối'],['offline','Đã ngắt kết nối']]) {
       state.devices=[{...tv,connection}];await player.refresh();phaseChecks.push(q('.sbtv-tv-status').textContent===label);
      }
      document.documentElement.lang='en';await runtime.loadAppLanguage();
