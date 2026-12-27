@@ -68,10 +68,22 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
       if(['network_error','auth_error','offline','unavailable','inactive'].includes(phase))phaseChecks.push(status.title.length>0&&status.getAttribute('aria-label').startsWith('Disconnected: '));
       if(phase!=='connected') {const control=q('.sbtv-transport > button'); phaseChecks.push(control.disabled);control.dispatchEvent(new MouseEvent('click'));}
      }
+     // Idle is not a visible playback label. Preserve confirmed connection,
+     // hide the separator as well, and restore active labels on later polls.
+     for(const [playback,label] of [[-1,''],['-1',''],[-2,''],[undefined,''],[0,'Buffering'],[1,'Playing'],[2,'Paused'],[3,'Starting'],[5,'Ready'],[1081,'Advertisement'],[-1,'']]){
+      state.devices=[{...tv,playback}];await player.refresh();
+      const status=q('.sbtv-tv-status'), badge=q('.sbtv-tv-playback');
+      phaseChecks.push(status.textContent==='Connected'&&badge.textContent===(label?'\u00b7 '+label:'')&&badge.style.display===(label?'':'none')&&card===q('.sbtv-live-card'));
+     }
      state.devices=[tv];await player.refresh();
      window.fetch=()=>Promise.resolve({ok:true,json:()=>Promise.resolve(vi)});document.documentElement.lang='vi';await runtime.loadAppLanguage();
      for(const [connection,label] of [['connected','Đã kết nối'],['checking','Đã ngắt kết nối'],['connecting','Đã ngắt kết nối'],['reconnecting','Đã ngắt kết nối'],['retrying','Đã ngắt kết nối'],['offline','Đã ngắt kết nối']]) {
       state.devices=[{...tv,connection}];await player.refresh();phaseChecks.push(q('.sbtv-tv-status').textContent===label);
+     }
+     for(const [playback,label] of [[-1,''],[1,vi.Playing],[2,vi.Paused],[0,vi.Buffering],[-1,'']]){
+      state.devices=[{...tv,playback}];await player.refresh();
+      const status=q('.sbtv-tv-status'), badge=q('.sbtv-tv-playback');
+      phaseChecks.push(status.textContent==='Đã kết nối'&&badge.textContent===(label?'\u00b7 '+label:'')&&badge.style.display===(label?'':'none'));
      }
      document.documentElement.lang='en';await runtime.loadAppLanguage();
      for(const issue of ['Object not found','RPC failed']) {failure=issue;await player.refresh();const status=q('.sbtv-tv-status');phaseChecks.push(status.textContent==='Disconnected'&&status.title.length>0&&q('.sbtv-live-body').hidden);}

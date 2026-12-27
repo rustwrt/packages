@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,loadAppLanguage};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage};';
 const document={documentElement:{lang:'en'}},window={fetch:async()=>({ok:true,json:async()=>vi})};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},document,window);
 const pending=['connecting','reconnecting','checking','pending','retrying','retry'];
@@ -20,11 +20,31 @@ function check(connected,disconnected,localized){
         assert.deepEqual(app.connectionPresentation(value),{connected:false,status:'disconnected',label:disconnected,reason,aria:disconnected+': '+reason});
     }
 }
+function checkPlayback(localized){
+    const node={textContent:'',style:{}};
+    const labels={0:'Buffering',1:'Playing',2:'Paused',3:'Starting',5:'Ready',1081:'Advertisement'};
+    const cases=[[-1,''],['-1',''],[-2,''],['-2',''],[undefined,''],[null,''],[999,''],...Object.entries(labels).map(([code,label])=>[Number(code),label]),[-1,'']];
+    for(const [value,label] of cases){
+        app.renderPlaybackState(node,true,value);
+        const message=localized&&label?(label==='Advertisement'?'Quảng cáo':vi[label]):label;
+        assert.equal(node.textContent,message?'\u00b7 '+message:'');
+        assert.equal(node.style.display,message?'':'none');
+        app.renderPlaybackState(node,false,value);
+        assert.equal(node.textContent,'');assert.equal(node.style.display,'none');
+    }
+    // Poll transition without recreating node: Playing → Idle → Paused.
+    for(const [value,label] of [[1,'Playing'],[-1,''],[2,'Paused']]){
+        app.renderPlaybackState(node,true,value);
+        assert.equal(node.textContent,label?'\u00b7 '+(localized?vi[label]:label):'');
+        assert.equal(node.style.display,label?'':'none');
+    }
+}
 (async()=>{
-    check('Connected','Disconnected',false);
-    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);
+    check('Connected','Disconnected',false);checkPlayback(false);
+    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkPlayback(true);
     assert(!source.includes("tr('Connecting')")&&!css.includes('data-connection=connecting'));
     for(const old of ['Connecting','Connecting...','Reconnecting...','Checking connection...'])assert(!Object.hasOwn(vi,old));
     assert(source.includes('connectionPresentation(d.connection)'));
-    console.log('36 EN/VI connection presentation cases PASS (actual LuCI helper, no browser)');
+    assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
+    console.log('36 EN/VI connection cases + 62 playback presentation cases PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

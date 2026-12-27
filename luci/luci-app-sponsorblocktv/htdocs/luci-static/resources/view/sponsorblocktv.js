@@ -46,6 +46,13 @@ function connectionPresentation(value){
         (!connected && !pending && value!=='disconnected'?tr('Live status unavailable'):'');
     return {connected:connected,status:status,label:label,reason:reason,aria:label+(reason?': '+reason:'')};
 }
+// Idle/unknown are internal playback states, not visible playback labels.
+function renderPlaybackState(node,connected,value){
+    var playback = { '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
+    var label=connected && Object.prototype.hasOwnProperty.call(playback,value)?playback[value]:'';
+    stableText(node,label?'\u00b7 '+label:'');
+    node.style.display=label?'':'none';
+}
 var getLiveStatus = rpc.declare({ object: 'sponsorblocktv.live', method: 'status', reject: true, expect: { '': {} } });
 var sendLiveCommand = rpc.declare({ object: 'sponsorblocktv.live', method: 'control', reject: true, params: ['id', 'action', 'value', 'text'], expect: { '': {} } });
 var saveLivePolicy = rpc.declare({object:'sponsorblocktv.live',method:'policy',reject:true,params:['id','key','value'],expect:{'':{}}});
@@ -599,14 +606,11 @@ function createLivePlayer(openAdd) {
 			stableText(title,d.name || tr('YouTube TV'));
             var presentation = connectionPresentation(d.connection);
             var connected = presentation.connected;
-			var playback = { '-2': tr('Unknown'), '-1': tr('Idle'), '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
             stableText(state,presentation.label);
             state.setAttribute('data-connection',presentation.status);
             state.title=presentation.reason;
             state.setAttribute('aria-label',presentation.aria);
-            var playing=connected && Number(d.playback)!==-2 && Object.prototype.hasOwnProperty.call(playback,d.playback)?playback[d.playback]:'';
-            stableText(playbackState,playing?'\u00b7 '+playing:'');
-            playbackState.style.display=playing?'':'none';
+            renderPlaybackState(playbackState,connected,d.playback);
             state.setAttribute('data-connected',connected?'true':'false');
             node.setAttribute('data-connected',connected?'true':'false');
             connectedBody.hidden=!connected;
