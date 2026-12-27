@@ -123,7 +123,10 @@ function showDebugEvents(id,name){
 function renderPlaybackState(node,connected,value){
     var playback = { '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
     var label=connected && Object.prototype.hasOwnProperty.call(playback,value)?playback[value]:'';
-    stableText(node,label?'\u00b7 '+label:'');
+    var emphasis=label && String(value)==='3'?'starting':label && String(value)==='1'?'playing':'';
+    node.dataset.playback=emphasis;
+    node.classList.toggle('label',!!emphasis);
+    stableText(node,label?(emphasis?label:'\u00b7 '+label):'');
     node.style.display=label?'':'none';
 }
 var getLiveStatus = rpc.declare({ object: 'sponsorblocktv.live', method: 'status', reject: true, expect: { '': {} } });
@@ -2157,7 +2160,7 @@ return view.extend({
 			var loadingStyle = E('style', {}, [ 'body:has(#sbtv-page-loading) .cbi-page-actions, body:has(#sbtv-page-loading) .cbi-page-actions-wrapper { display:none !important; }' ]);
 			loading.id = 'sbtv-page-loading';
 			var feedbackStyle = E('style', {}, ['@keyframes sbtv-action-spin{to{transform:rotate(360deg)}} .sbtv-action-spinner{display:inline-block;width:14px;height:14px;border:2px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-action-spin .8s linear infinite;vertical-align:middle;margin-right:8px} button[aria-busy=true]{cursor:wait} @media(prefers-reduced-motion:reduce){.sbtv-action-spinner{animation:none!important}}']);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=182'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), E('div', {'id':'sbtv-core-feedback','role':'status','aria-live':'polite','style':'display:none;margin:10px 0;overflow-wrap:anywhere'}), node ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=183'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), E('div', {'id':'sbtv-core-feedback','role':'status','aria-live':'polite','style':'display:none;margin:10px 0;overflow-wrap:anywhere'}), node ]);
 			window.requestAnimationFrame(function() {
 				Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
 					actionFeedback(document.getElementById('sbtv-dependency-feedback'), err.message || tr('Unable to check service status'), 'error');

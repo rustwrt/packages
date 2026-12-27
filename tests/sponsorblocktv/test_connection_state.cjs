@@ -24,21 +24,23 @@ function check(connected,disconnected,localized){
         assert.deepEqual(app.connectionPresentation('disconnected',value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
 }
 function checkPlayback(localized){
-    const node={textContent:'',style:{}};
+    const node={textContent:'',style:{},dataset:{},classList:{toggle(name,value){this[name]=value;}}};
     const labels={0:'Buffering',1:'Playing',2:'Paused',3:'Starting',5:'Ready',1081:'Advertisement'};
     const cases=[[-1,''],['-1',''],[-2,''],['-2',''],[undefined,''],[null,''],[999,''],...Object.entries(labels).map(([code,label])=>[Number(code),label]),[-1,'']];
     for(const [value,label] of cases){
         app.renderPlaybackState(node,true,value);
         const message=localized&&label?(label==='Advertisement'?'Quảng cáo':vi[label]):label;
-        assert.equal(node.textContent,message?'\u00b7 '+message:'');
+        const emphasis=label==='Starting'?'starting':label==='Playing'?'playing':'';
+        assert.equal(node.textContent,message?(emphasis?message:'\u00b7 '+message):'');
+        assert.equal(node.dataset.playback,emphasis);assert.equal(node.classList.label,!!emphasis);
         assert.equal(node.style.display,message?'':'none');
         app.renderPlaybackState(node,false,value);
-        assert.equal(node.textContent,'');assert.equal(node.style.display,'none');
+        assert.equal(node.textContent,'');assert.equal(node.style.display,'none');assert.equal(node.dataset.playback,'');assert.equal(node.classList.label,false);
     }
     // Poll transition without recreating node: Playing → Idle → Paused.
     for(const [value,label] of [[1,'Playing'],[-1,''],[2,'Paused']]){
         app.renderPlaybackState(node,true,value);
-        assert.equal(node.textContent,label?'\u00b7 '+(localized?vi[label]:label):'');
+        assert.equal(node.textContent,label?(label==='Playing'?'':'\u00b7 ')+(localized?vi[label]:label):'');
         assert.equal(node.style.display,label?'':'none');
     }
 }

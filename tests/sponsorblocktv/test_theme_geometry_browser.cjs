@@ -108,17 +108,21 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
       state.devices=[{...tv,playback}];await player.refresh();
       const status=q('.sbtv-tv-status'), badge=q('.sbtv-tv-playback');
       phaseChecks.push(noUpNext(root));
-      phaseChecks.push(status.textContent==='Connected'&&badge.textContent===(label?'\u00b7 '+label:'')&&badge.style.display===(label?'':'none')&&card===q('.sbtv-live-card'));
+      phaseChecks.push(status.textContent==='Connected'&&badge.textContent===(label?([1,3].includes(Number(playback))?'':'\u00b7 ')+label:'')&&badge.style.display===(label?'':'none')&&card===q('.sbtv-live-card'));
      }
      state.devices=[tv];await player.refresh();
      window.fetch=()=>Promise.resolve({ok:true,json:()=>Promise.resolve(vi)});document.documentElement.lang='vi';await runtime.loadAppLanguage();
      for(const [connection,label] of [['connected','Đã kết nối'],['checking','Đã ngắt kết nối'],['connecting','Đã ngắt kết nối'],['reconnecting','Đã ngắt kết nối'],['retrying','Đã ngắt kết nối'],['offline','Đã ngắt kết nối']]) {
       state.devices=[{...tv,connection}];await player.refresh();phaseChecks.push(q('.sbtv-tv-status').textContent===label);
      }
-     for(const [playback,label] of [[-1,''],[1,vi.Playing],[2,vi.Paused],[0,vi.Buffering],[-1,'']]){
+     for(const [playback,label] of [[-1,''],[3,vi.Starting],[1,vi.Playing],[2,vi.Paused],[0,vi.Buffering],[-1,'']]){
       state.devices=[{...tv,playback}];await player.refresh();
       const status=q('.sbtv-tv-status'), badge=q('.sbtv-tv-playback');
-      phaseChecks.push(status.textContent==='Đã kết nối'&&badge.textContent===(label?'\u00b7 '+label:'')&&badge.style.display===(label?'':'none'));
+      phaseChecks.push(status.textContent==='Đã kết nối'&&badge.textContent===(label?([1,3].includes(Number(playback))?'':'\u00b7 ')+label:'')&&badge.style.display===(label?'':'none'));
+     }
+     for(const [playback,kind,asset] of [[3,'starting','rotate-cw.svg'],[1,'playing','play.svg']]){
+      state.devices=[{...tv,playback}];await player.refresh();const badge=q('.sbtv-tv-playback'), style=getComputedStyle(badge,'::before');
+      phaseChecks.push(badge.dataset.playback===kind,badge.classList.contains('label'),style.maskImage.includes(asset),style.animationName==='none',card.scrollWidth-card.clientWidth<=1);
      }
      // A real page loads language before constructing the cards.
      const localized=runtime.createLivePlayer(()=>{});root.append(localized.panel);state.devices=[tv];await localized.refresh();
