@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage,autoMuteMode};';
 const document={documentElement:{lang:'en'}},window={fetch:async()=>({ok:true,json:async()=>vi})};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},document,window);
 const pending=['connecting','reconnecting','checking','pending','retrying','retry'];
@@ -49,5 +49,15 @@ function checkPlayback(localized){
     for(const old of ['Connecting','Connecting...','Reconnecting...','Checking connection...'])assert(!Object.hasOwn(vi,old));
     assert(source.includes('connectionPresentation(d.connection,d.connection_reason)'));
     assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
+    for(const [policy,mode] of [
+      [{mute_ads:'1'},'normal'],[{mute_ads:true},'normal'],
+      [{mute_ads:'0'},'off'],[{},'off'],[null,'off'],
+      [{auto_mute_mode:'aggressive',mute_ads:'1'},'aggressive'],
+      [{auto_mute_mode:'off',mute_ads:'1'},'off'],
+      [{auto_mute_mode:'normal',mute_ads:'0'},'normal'],
+      [{auto_mute_mode:'invalid',mute_ads:'0'},'off']
+    ]) assert.equal(app.autoMuteMode(policy),mode);
+    assert(source.includes("['auto_mute_mode',tr('Auto mute')"));
+    for(const label of ['Auto mute','Normal','Aggressive','Keep the TV muted unless a video is playing.']) assert(vi[label]);
     console.log('56 EN/VI connection cases + 62 playback presentation cases PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

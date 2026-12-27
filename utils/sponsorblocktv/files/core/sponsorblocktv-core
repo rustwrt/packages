@@ -7,7 +7,8 @@ umask 077
 ROOT=/usr/lib/sponsorblocktv-core
 KEY=/usr/share/sponsorblocktv/core-release.pub
 ARCHES=/usr/share/sponsorblocktv/core-architectures.json
-REPO=https://github.com/rustwrt/sponsorblocktv-core/releases
+COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc
+REPO=https://github.com/rustwrt/sponsorblocktv-core/releases/download/stable
 RUNTIME=/var/run/sponsorblocktv-core
 BINS='sponsorblocktv-engine sponsorblocktv-cast-bridge sponsorblocktvctl'
 # Never read arbitrary config as shell commands.
@@ -106,7 +107,7 @@ download() {
     # Caller constructs path using fixed repository plus tightly validated tag
     # and arch. TLS mandatory even on redirects; no insecure options.
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-        --max-redirs 5 --connect-timeout 10 --max-time 180 --max-filesize "$3" \
+        --max-redirs 5 --connect-timeout 10 --max-time "${4:-180}" --max-filesize "$3" \
         --output "$2" "$1" &&
         [ "$(bytes "$2")" -le "$3" ]
 }
@@ -127,7 +128,7 @@ install_core() {
         last=$(cat "$RUNTIME/last-check")
         now=$(date +%s)
         case "$last" in ''|*[!0-9]*) last=0;; esac
-        if [ "$now" -ge "$last" ] && [ "$((now-last))" -lt 21600 ]; then return 0; fi
+        if [ "$now" -ge "$last" ] && [ "$((now-last))" -lt 1800 ]; then return 0; fi
     fi
     if ! trusted_key; then state trust_key_missing; return 1; fi
     state downloading
@@ -135,14 +136,26 @@ install_core() {
     cleanup() { rm -rf -- "$TMP"; rm -f "$ROOT/current.new"; }
     trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
-    # Only a signed manifest can describe an archive or select an architecture.
-    if ! download "$REPO/latest/download/manifest.json" "$TMP/manifest.json" 524288 ||
-       ! download "$REPO/latest/download/manifest.sig" "$TMP/manifest.sig" 1024; then
-        state failed; return 1
-    fi
-    state verifying
-    if ! usign -V -m "$TMP/manifest.json" -x "$TMP/manifest.sig" -p "$KEY" >/dev/null 2>&1; then
-        state signature_invalid; return 1
+    # Stable is the single mutable release tag. A replacement may briefly
+    # be absent or expose a mismatched manifest/signature. Retry the *pair*
+    # without accepting unsigned data or disturbing an installed Core.
+    signed=0 signature_bad=0
+    for delay in 0 2 4; do
+        [ "$delay" = 0 ] || sleep "$delay"
+        state downloading
+        rm -f -- "$TMP/manifest.json" "$TMP/manifest.sig"
+        if download "$REPO/manifest.json" "$TMP/manifest.json" 524288 20 &&
+           download "$REPO/manifest.sig" "$TMP/manifest.sig" 1024 20; then
+            state verifying
+            if usign -V -m "$TMP/manifest.json" -x "$TMP/manifest.sig" -p "$KEY" >/dev/null 2>&1; then
+                signed=1; break
+            fi
+            signature_bad=1
+        fi
+    done
+    if [ "$signed" != 1 ]; then
+        if [ "$signature_bad" = 1 ]; then state signature_invalid; else state failed; fi
+        return 1
     fi
     m="$TMP/manifest.json"
     [ "$(field "$m" '@.schema')" = 2 ] && [ "$(field "$m" '@.repository')" = rustwrt/sponsorblocktv-core ] &&
@@ -161,24 +174,34 @@ install_core() {
         [ "$now" -ge 1577836800 ] && [ "$issued" -le "$((now+300))" ] &&
         [ "$expires" -gt "$now" ] && [ "$expires" -gt "$issued" ] &&
         [ "$((expires-issued))" -le 604800 ] || { state update_required; return 1; }
-    [ "$(field "$m" '@.arch_count')" = 35 ] && [ "$(field "$m" '@.binary_count')" = 105 ] || { state update_required; return 1; }
+    # The signed target partition must be complete: 35, or exactly the
+    # accepted 33 plus the explicit two temporarily unsupported CPUs.
+    ucode "$COVERAGE" "$m" "$ARCHES" || { state update_required; return 1; }
     case "$version" in ''|*[!0-9.]*) state failed; return 1;; esac
     printf '%s\n' "$version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' || { state failed; return 1; }
     is_uint "$revision" && is_uint "$sequence" || { state failed; return 1; }
     [ "$sequence" -gt 0 ] || { state failed; return 1; }
-    [ "$tag" = "core-v$version-r$revision" ] || { state failed; return 1; }
+    [ "$tag" = stable ] || { state failed; return 1; }
     [ "${#source}" = 40 ] && case "$source" in *[!0-9a-f]*) false;; *) true;; esac || { state failed; return 1; }
     id=$(hash "$m")
     high="$ROOT/highwater"
     if [ -f "$high" ]; then
-        read -r previous previous_id < "$high" || return 1
+        read -r previous previous_id ov or < "$high" || return 1
         is_uint "$previous" && is_digest "$previous_id" || return 1
         [ "$sequence" -ge "$previous" ] || { state update_required; return 1; }
         [ "$sequence" -ne "$previous" ] || [ "$id" = "$previous_id" ] || { state update_required; return 1; }
-        old_manifest="$ROOT/releases/$previous_id/manifest.json"
-        if [ -f "$old_manifest" ]; then
-            ov=$(field "$old_manifest" '@.core_version')
-            or=$(field "$old_manifest" '@.build_revision')
+        # Legacy high-water records have two columns; recover their signed
+        # installed metadata. New records retain version/revision explicitly
+        # so a same-binary freshness renewal need not create a release dir.
+        if [ -z "${ov:-}" ] && [ -z "${or:-}" ]; then
+            old_manifest="$ROOT/releases/$previous_id/manifest.json"
+            if [ -f "$old_manifest" ]; then
+                ov=$(field "$old_manifest" '@.core_version')
+                or=$(field "$old_manifest" '@.build_revision')
+            fi
+        fi
+        if [ -n "${ov:-}" ] || [ -n "${or:-}" ]; then
+            printf '%s\n' "$ov" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' && is_uint "$or" || { state failed; return 1; }
             # Compare numeric semantic-version components plus revision.
             awk -v a="$version.$revision" -v b="$ov.$or" 'BEGIN {split(a,x,".");split(b,y,"."); for(i=1;i<=4;i++){if(x[i]+0>y[i]+0)exit 0; if(x[i]+0<y[i]+0)exit 1}; exit 0}' ||
                 { state update_required; return 1; }
@@ -189,7 +212,8 @@ install_core() {
     t="@.targets[\"$ARCH\"]"
     archive=$(field "$m" "$t.archive.name" || :)
     [ -n "$archive" ] || { state unsupported_arch; return 1; }
-    [ "$archive" = "sponsorblocktv-core-$ARCH.tar.gz" ] || { state failed; return 1; }
+    # Generation-bound name only, never use an arbitrary URL/path.
+    [ "$archive" = "sponsorblocktv-core_${version}-r${revision}_${ARCH}.tar.gz" ] || { state failed; return 1; }
     sum=$(field "$m" "$t.archive.sha256")
     size=$(field "$m" "$t.archive.size")
     is_digest "$sum" && is_uint "$size" && [ "$size" -gt 0 ] && [ "$size" -le 67108864 ] || { state failed; return 1; }
@@ -204,6 +228,10 @@ install_core() {
             for b in $BINS; do
                 [ "$(field "$installed_manifest" "$t.binaries[\"$b\"].sha256")" = "$(field "$m" "$t.binaries[\"$b\"].sha256")" ] || { state update_required; return 1; }
             done
+            # Fresh signed metadata for identical binaries may advance
+            # sequence without redownloading them or modifying the current dir.
+            printf '%s %s %s %s\n' "$sequence" "$id" "$version" "$revision" > "$ROOT/highwater.new"
+            mv -f "$ROOT/highwater.new" "$high"
             rm -f "$RUNTIME/available"
             printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
             state ready
@@ -219,7 +247,7 @@ install_core() {
         return 0
     fi
     state downloading
-    if ! download "$REPO/download/$tag/$archive" "$TMP/core.tar.gz" "$size" ||
+    if ! download "$REPO/$archive" "$TMP/core.tar.gz" "$size" ||
        [ "$(bytes "$TMP/core.tar.gz")" != "$size" ] || [ "$(hash "$TMP/core.tar.gz")" != "$sum" ]; then
         state failed; return 1
     fi
@@ -277,7 +305,7 @@ install_core() {
     fi
     # Persist authenticated high-water before activation. Failed activation can
     # retry the identical release but cannot silently downgrade.
-    printf '%s %s\n' "$sequence" "$id" > "$ROOT/highwater.new"
+    printf '%s %s %s %s\n' "$sequence" "$id" "$version" "$revision" > "$ROOT/highwater.new"
     mv -f "$ROOT/highwater.new" "$high"
     old=$(current_id 2>/dev/null || :)
     if ! activate "$id" || ! installed; then

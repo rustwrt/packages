@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=131',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=132',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -44,6 +44,12 @@ function connectionPresentation(value,connectionReason){
     // A separately validated failure reason is not a connection state.
     var reason = !connected && Object.prototype.hasOwnProperty.call(reasons,connectionReason)?reasons[connectionReason]:'';
     return {connected:connected,status:status,label:label,reason:reason,aria:label+(reason?': '+reason:'')};
+}
+// Older saved policies expose only mute_ads. Explicit Core mode wins.
+function autoMuteMode(policies) {
+    var mode=policies?.auto_mute_mode;
+    if(mode==='normal'||mode==='aggressive'||mode==='off')return mode;
+    return policies?.mute_ads===true || policies?.mute_ads==='1'?'normal':'off';
 }
 // Idle/unknown are internal playback states, not visible playback labels.
 function renderPlaybackState(node,connected,value){
@@ -354,12 +360,12 @@ function createLivePlayer(openAdd) {
         function showPolicy(policies){
             var fields=[
                 ['skip_ads',tr('Skip native ads'),tr('Skip ads when allowed by YouTube.')],
-                ['mute_ads',tr('Mute native ads'),tr('Mute during ads.')],
+                ['auto_mute_mode',tr('Auto mute'),tr('Choose when to mute the TV.'),[['off',tr('Off')],['normal',tr('Normal')],['aggressive',tr('Aggressive')]]],
                 ['auto_play',tr('Autoplay'),tr('Play the next video automatically.')],
                 ['skip_sponsorblock',tr('Video segments'),tr('Automatically skip enabled categories.')],
                 ['statistics',tr('Statistics'),tr('Collect and display playback statistics for this TV.')]
             ];
-            var saved=Object.assign({},policies);
+            var saved=Object.assign({},policies);saved.auto_mute_mode=autoMuteMode(saved);
             var status=E('div',{'role':'status','aria-live':'polite','style':'display:none'});
             var controls=[];
             var done=E('button',{type:'button','class':'btn cbi-button','click':function(){if(!policyBusy)ui.hideModal();}},[tr('Done')]);
@@ -381,7 +387,7 @@ function createLivePlayer(openAdd) {
                         }
                     }else result=await storedPolicy('set',key,value);
                     if(!result || !result.saved || !result.policies)throw new Error(result&&result.error||tr('Unable to save TV settings'));
-                    saved=Object.assign({},result.policies);policyCache=saved;
+                    saved=Object.assign({},result.policies);saved.auto_mute_mode=autoMuteMode(saved);policyCache=saved;
                     controls.forEach(function(c){c.input.value=saved[c.key];if(c.sync)c.sync();});
                     syncSegmentOptions();
                     updateSegmentMarkers(current);
@@ -396,11 +402,13 @@ function createLivePlayer(openAdd) {
                 }
             }
             controls=fields.map(function(f){
-                var input=E('select',{'class':'cbi-input-select','aria-label':f[1],'style':'width:100%;margin:4px 0 0','change':function(){return change(f[0],input);}},[
-                    E('option',{value:'1'},[tr('On')]),E('option',{value:'0'},[tr('Off')])
-                ]);
-                input.value=saved[f[0]]||'0';
-                return {key:f[0],input:input,row:E('div',{'class':'sbtv-policy-row'},[E('div',{},[E('strong',{},[f[1]]),E('div',{'class':'cbi-section-descr'},[f[2]])]),input])};
+                var input=E('select',{'class':'cbi-input-select','aria-label':f[1],'style':'width:100%;margin:4px 0 0','change':function(){return change(f[0],input);}},(f[3]||[['1',tr('On')],['0',tr('Off')]]).map(function(opt){return E('option',{value:opt[0]},[opt[1]]);}));
+                input.value=saved[f[0]]||(f[0]==='auto_mute_mode'?'off':'0');
+                var detail=E('div',{'class':'cbi-section-descr'},[f[2]]);
+                var descriptions={off:tr('Do not mute automatically.'),normal:tr('Mute during ads.'),aggressive:tr('Keep the TV muted unless a video is playing.')};
+                function sync(){if(f[0]==='auto_mute_mode')stableText(detail,descriptions[input.value]||f[2]);}
+                sync();
+                return {key:f[0],input:input,sync:sync,row:E('div',{'class':'sbtv-policy-row'},[E('div',{},[E('strong',{},[f[1]]),detail]),input])};
             });
             var mode=E('select',{'class':'cbi-input-select','aria-label':tr('Controller mode'),'style':'width:100%;margin:4px 0 0','change':function(){return change('controller_mode',mode);}},[
                 E('option',{value:'cooperative'},[tr('Cooperative')]),E('option',{value:'standard'},[tr('Standard')]),E('option',{value:'passive'},[tr('Passive')])
@@ -761,7 +769,7 @@ function execOutput(path, args) {
 
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
-var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, coreChecked=false, coreUpdateBusy=false;
+var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false;
 var coreStates={
     ready: 'SponsorBlockTV Core is ready',
     downloading: 'Downloading SponsorBlockTV Core',
@@ -783,7 +791,7 @@ async function coreReadiness(){
     if(state==='ready'){
         if(node && !coreUpdateBusy){
             node.style.display='block';
-            node.replaceChildren(E('span',{},[label+(value.version?' · '+String(value.version):'')]));
+            node.replaceChildren(E('span',{},[label+(value.version?' · '+String(value.version)+'-r'+String(value.revision||0):'')]));
             if(value.available_version){
                 node.appendChild(E('span',{style:'margin-left:8px'},[tr('Core update available')+' · '+String(value.available_version)+'-r'+String(value.available_revision||0)]));
                 node.appendChild(E('button',{type:'button',class:'btn cbi-button-action',style:'margin-left:8px',click:async function(){
@@ -805,8 +813,8 @@ async function coreReadiness(){
                 }},[tr('Update Core')]));
             }
         }
-        if(!coreChecked){
-            coreChecked=true;
+        if(Date.now()-lastCoreCheckAt>=300000){
+            lastCoreCheckAt=Date.now();
             execOutput(installer,['check']).catch(function(){});
         }
         return true;
@@ -1360,7 +1368,7 @@ async function saveTV(id,name,offset){
     uci.set('sponsorblocktv',sid,'screen_id',id);
     uci.set('sponsorblocktv',sid,'name',uniqueDeviceName(name,id));
     uci.set('sponsorblocktv',sid,'offset',offset||'0');
-    var initialPolicy={skip_ads:'1',mute_ads:'1',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:CATEGORIES.map(function(c){return c[0];}).join(','),minimum_skip_length:'1',controller_mode:'cooperative'};
+    var initialPolicy={skip_ads:'1',mute_ads:'1',auto_mute_mode:'normal',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:CATEGORIES.map(function(c){return c[0];}).join(','),minimum_skip_length:'1',controller_mode:'cooperative'};
     Object.keys(initialPolicy).forEach(function(k){uci.set('sponsorblocktv',sid,k,initialPolicy[k]);});
     await uci.save();
     await uci.apply();

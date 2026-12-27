@@ -22,11 +22,12 @@ const VALID_CATEGORIES = [
 ];
 
 // Policy declarations must precede build_config and runtime validation in ucode.
-const POLICY_KEYS=['skip_ads','mute_ads','auto_play','skip_sponsorblock','statistics','skip_categories','minimum_skip_length','controller_mode'];
-const NEW_TV_POLICY={skip_ads:'1',mute_ads:'1',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:join(',',VALID_CATEGORIES),minimum_skip_length:'1',controller_mode:'cooperative'};
+const POLICY_KEYS=['skip_ads','mute_ads','auto_mute_mode','auto_play','skip_sponsorblock','statistics','skip_categories','minimum_skip_length','controller_mode'];
+const NEW_TV_POLICY={skip_ads:'1',mute_ads:'1',auto_mute_mode:'normal',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:join(',',VALID_CATEGORIES),minimum_skip_length:'1',controller_mode:'cooperative'};
 function valid_policy_value(key,value,legacy){
     if(index(POLICY_KEYS,key)<0 || type(value)!='string')return false;
     if(legacy && value=='inherit')return true;
+    if(key=='auto_mute_mode')return index(['off','normal','aggressive'],value)>=0;
     if(key=='controller_mode')return index(['cooperative','standard','passive'],value)>=0;
     if(key=='minimum_skip_length')return !!match(value,/^(0|[1-9][0-9]{0,5})$/) && int(value)<=604800;
     if(key=='skip_categories'){
@@ -199,14 +200,15 @@ function build_config(sections) {
             if(value!='0' && value!='1')die('Invalid device policy: '+key);
             device[key]=value=='1';
         }
-        for(let key in ['skip_categories','minimum_skip_length','controller_mode']){
+        for(let key in ['skip_categories','minimum_skip_length','controller_mode','auto_mute_mode']){
             let value=section.options[key];
             if(section.lists[key]!=null)die('Invalid device policy list: '+key);
             if(value!=null && value!='inherit'){
                 if(!valid_policy_value(key,value,false))die('Invalid device policy: '+key);
-                device[key]=key=='skip_categories'?(value=='none'?[]:split(value,',')):index(['controller_mode'],key)>=0?value:int(value);
+                device[key]=key=='skip_categories'?(value=='none'?[]:split(value,',')):index(['controller_mode','auto_mute_mode'],key)>=0?value:int(value);
             }
         }
+        if(device.auto_mute_mode!=null)device.mute_ads=(device.auto_mute_mode=='normal');
         push(devices,device);
 	}
 
@@ -248,7 +250,7 @@ function build_config(sections) {
 	let minimum=opts.minimum_skip_length;
 	if(minimum==null || minimum=='')minimum=''+DEFAULT_MINIMUM_SKIP_LENGTH;
 	if(!match(''+minimum,/^[0-9]{1,6}$/) || int(minimum)>604800)die('Invalid minimum segment length (0..604800 seconds)');
-	return {
+	let result = {
 		devices: devices,
 		skip_categories: skip_categories,
 		skip_count_tracking: util.to_bool(opts.skip_count_tracking, true),
@@ -262,6 +264,13 @@ function build_config(sections) {
 		use_proxy: util.to_bool(opts.use_proxy, false),
 		sponsorblock_api_url: util.normalize_api_url(opts.sponsorblock_api_url || DEFAULT_SPONSORBLOCK_API),
 	};
+	if(main.lists.auto_mute_mode!=null)die('Invalid global auto mute mode list');
+	if(opts.auto_mute_mode!=null && opts.auto_mute_mode!='inherit') {
+	    if(!valid_policy_value('auto_mute_mode',opts.auto_mute_mode,false))die('Invalid global auto mute mode');
+	    result.auto_mute_mode=opts.auto_mute_mode;
+	    result.mute_ads=(opts.auto_mute_mode=='normal');
+	}
+	return result;
 }
 
 function validate_runtime_config(cfg,allow_empty){
@@ -278,6 +287,7 @@ function validate_runtime_config(cfg,allow_empty){
             if(type(d.skip_categories)!='array' || length(d.skip_categories)>length(VALID_CATEGORIES))die('Invalid device categories');
             for(let cat in d.skip_categories)if(index(VALID_CATEGORIES,cat)<0)die('Invalid device category');
         }
+        if(d.auto_mute_mode!=null && !valid_policy_value('auto_mute_mode',d.auto_mute_mode,false))die('Invalid auto mute mode');
         if(d.controller_mode!=null && !valid_policy_value('controller_mode',d.controller_mode,false))die('Invalid controller mode');
         if(d.minimum_skip_length!=null && (type(d.minimum_skip_length)!='int' || d.minimum_skip_length<0 || d.minimum_skip_length>604800))die('Invalid device minimum segment length');
         if(d.offset!=null && (type(d.offset)!='int' || d.offset < -10000 || d.offset > 10000))die('Invalid device offset');
@@ -293,6 +303,7 @@ function validate_runtime_config(cfg,allow_empty){
     }
     if(cfg.minimum_skip_length!=null && (type(cfg.minimum_skip_length)!='int' || cfg.minimum_skip_length<0 || cfg.minimum_skip_length>604800))die('Invalid minimum segment length');
     for(let k in ['mute_ads','skip_ads','auto_play','skip_count_tracking','use_proxy'])if(cfg[k]!=null && type(cfg[k])!='bool')die('Invalid boolean setting: '+k);
+    if(cfg.auto_mute_mode!=null && !valid_policy_value('auto_mute_mode',cfg.auto_mute_mode,false))die('Invalid auto mute mode');
     if(cfg.apikey!=null && (type(cfg.apikey)!='string' || length(cfg.apikey)>512 || match(cfg.apikey,/[[:cntrl:]]/)))die('Invalid API key');
     if(cfg.join_name!=null && (type(cfg.join_name)!='string' || !length(cfg.join_name) || length(cfg.join_name)>200 || match(cfg.join_name,/[[:cntrl:]]/)))die('Invalid join name');
     util.normalize_api_url(cfg.sponsorblock_api_url);
@@ -338,18 +349,39 @@ function write_config(config, data_dir) {
 	return path;
 }
 
+// Same tier precedence as Core: explicit enum wins over a legacy boolean
+// in its layer; a higher layer overrides either. Aggressive projects to
+// legacy mute_ads=0 so an older core never treats it as normal.
+function audio_mode(layer, fallback) {
+    let mode=layer?.auto_mute_mode;
+    if(mode!=null && mode!='inherit') {
+        if(!valid_policy_value('auto_mute_mode',mode,false))die('Invalid auto mute mode');
+        return mode;
+    }
+    let legacy=layer?.mute_ads;
+    if(legacy===true || legacy=='1')return 'normal';
+    if(legacy===false || legacy=='0')return 'off';
+    return fallback;
+}
+function sync_audio_policy(policy, layer) {
+    let mode=audio_mode(layer,audio_mode(policy,'normal'));
+    policy.auto_mute_mode=mode;
+    policy.mute_ads=mode=='normal'?'1':'0';
+    return policy;
+}
 // Separate atomic device policy record: never commit unrelated UCI changes.
 function initial_policy(config,device){
     // Old global fields are read only to migrate TVs without their own seed.
     let p={};
     for(let key in POLICY_KEYS){
+        if(key=='auto_mute_mode' || key=='mute_ads')continue;
         let v=device[key]??config[key];
         if(v==null)p[key]=NEW_TV_POLICY[key];
         else if(key=='skip_categories')p[key]=length(v)?join(',',v):'none';
         else if(key=='minimum_skip_length' || key=='controller_mode')p[key]=''+v;
         else p[key]=v?'1':'0';
     }
-    return p;
+    return sync_audio_policy(sync_audio_policy(p,config),device);
 }
 function validate_policy(policy){
     if(type(policy)!='object')die('Invalid TV policy');
@@ -465,5 +497,5 @@ function main(argv) {
 
 export {
 	parse_uci_show, build_config, write_config, read_uci, main,
-	PACKAGE, VALID_CATEGORIES, validate_data_dir, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, valid_policy_value, read_policy, save_policy, validate_policy, read_stats, save_stats
+	PACKAGE, VALID_CATEGORIES, validate_data_dir, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, valid_policy_value, read_policy, save_policy, validate_policy, read_stats, save_stats
 };

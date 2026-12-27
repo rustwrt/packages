@@ -29,3 +29,25 @@ jobs:
           node --check luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js
           node tests/sponsorblocktv/test_connection_state.cjs
           test ! -e utils/sponsorblocktv/rust
+
+      - name: Build pinned host verifiers and exercise signed Core lifecycle
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libjson-c-dev libmd-dev cmake
+          d="$RUNNER_TEMP/sbtv-host-tests"
+          mkdir -p "$d/ucode" "$d/usign"
+          curl -fsSL --retry 2 -o "$d/ucode.tgz" https://codeload.github.com/ucode-lang/ucode/tar.gz/c26214c683b6b1ff3d2b1ec1a37a4796b456d7db
+          curl -fsSL --retry 2 -o "$d/usign.tgz" https://codeload.github.com/openwrt/usign/tar.gz/c4c72b1b07945ee192361dc751291a7c98d6adcd
+          printf '%s  %s\n' 21503c4a26f9ef32667da755a856cd9dab29297867c977fc2a80d586305c5f54 "$d/ucode.tgz" d647f4978f56a159fe29c6888fadb1c008d0be52168c3215338f14bc47a3ae25 "$d/usign.tgz" | sha256sum -c -
+          tar -xzf "$d/ucode.tgz" --strip-components=1 -C "$d/ucode"
+          tar -xzf "$d/usign.tgz" --strip-components=1 -C "$d/usign"
+          cmake -S "$d/ucode" -B "$d/ucode/build" -DCMAKE_BUILD_TYPE=Release -DFS_SUPPORT=ON -DDIGEST_SUPPORT=ON -DNL_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF -DULOOP_SUPPORT=OFF -DDEBUG_SUPPORT=OFF -DFFI_SUPPORT=OFF -DZLIB_SUPPORT=OFF
+          cmake --build "$d/ucode/build" --parallel 4
+          cmake -S "$d/usign" -B "$d/usign/build" -DUSE_LIBUBOX=OFF
+          cmake --build "$d/usign/build" --parallel 4
+          export UCODE="$d/ucode/build/ucode" UCODE_LIB="$d/ucode/build" SBTV_TEST_USIGN="$d/usign/build/usign"
+          test -x "$UCODE" && test -x "$SBTV_TEST_USIGN"
+          "$UCODE" -L "$UCODE_LIB" tests/sponsorblocktv/test_auto_mute_policy.uc
+          python3 -m unittest discover -s tests/sponsorblocktv -p 'test_external_core_contract.py' -v
+          python3 -m unittest discover -s tests/sponsorblocktv -p 'test_pairing_reliability.py' -v
