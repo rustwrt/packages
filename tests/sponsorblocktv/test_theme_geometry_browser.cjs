@@ -37,7 +37,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
     await page.setContent(`<!doctype html><html lang="en" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}<div id="modal_overlay"></div></body></html>`);
     const r=await page.evaluate(async ({factory,vi})=>{
      const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
-     const tv={id:'fixture-tv',config_section:'tv0',name:'Bedroom TV with a very long name (fixture only)',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long video title for responsive rendering',author:'Long channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,policy_ready:true,controllers:[],controller_count:0,policy_overrides:{statistics:'1',controller_mode:'cooperative',skip_sponsorblock:'1'},segments:[{start:60,end:72}],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}};
+     const tv={id:'fixture-tv',config_section:'tv0',name:'Bedroom TV with a very long name (fixture only)',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long video title for responsive rendering',author:'Long channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,up_next:'next1234567',policy_ready:true,controllers:[],controller_count:0,policy_overrides:{statistics:'1',controller_mode:'cooperative',skip_sponsorblock:'1'},segments:[{start:60,end:72}],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}};
      const state={devices:[tv]};let commands=0, failure=null;
      const rpc={declare:({method})=>()=>method==='status'?(failure?Promise.reject(new Error(failure)):Promise.resolve(state)):(commands++,Promise.resolve({ok:true}))};
      const uci={sections:()=>[{'.name':'tv0',screen_id:'fixture-screen',name:tv.name}]};
@@ -59,11 +59,31 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      // Exact device connection states, not playback, service, or API errors.
      const phases={connected:'Connected',connecting:'Disconnected',checking:'Disconnected',reconnecting:'Disconnected',pending:'Disconnected',retrying:'Disconnected',retry:'Disconnected',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
      const phaseChecks=[];
+     function noUpNext(container) {
+      return !container.querySelector('.sbtv-live-info')&&!container.textContent.includes('next1234567')&&!container.textContent.includes('Up next:')&&!container.textContent.includes('Tiếp theo:');
+     }
+     function statsMatch(container,labels) {
+      const stats=container.querySelector('.sbtv-statistics'), group=stats.querySelector('.sbtv-stat-group');
+      const cells=[...group.querySelectorAll('.sbtv-stat-cell')];
+      return stats.style.display!=='none'&&stats.querySelector('.sbtv-stats-title').textContent===labels[0]&&group.querySelector('.sbtv-stat-group-title').textContent===labels[1]&&
+       cells.length===2&&cells[0].querySelector('.sbtv-stat-label').textContent===labels[2]&&cells[0].querySelector('[data-stat="ad_skips"]').textContent==='1'&&
+       cells[1].querySelector('.sbtv-stat-label').textContent===labels[3]&&cells[1].querySelector('[data-stat="ad_mutes"]').textContent==='2'&&
+       stats.querySelectorAll('.sbtv-stat-group-title')[1].textContent===labels[4]&&stats.querySelector('[data-stat="skips"]').textContent==='3';
+     }
+     phaseChecks.push(statsMatch(root,['Lifetime statistics','Advertisement','Skipped','Muted','Video segments']),noUpNext(root));
+     for(const up_next of [undefined,'','next1234567']){
+      state.devices=[{...tv,up_next}];await player.refresh();
+      phaseChecks.push(noUpNext(root),q('.sbtv-transport').children.length===5);
+     }
+     state.devices=[{...tv,lifetime_stats:undefined,segment_stats:tv.lifetime_stats}];await player.refresh();
+     phaseChecks.push(statsMatch(root,['Session statistics','Advertisement','Skipped','Muted','Video segments']));
+     state.devices=[tv];await player.refresh();
      for(const [phase,label] of Object.entries(phases)) {
       const connection=phase==='undefined'?undefined:phase==='null'?null:phase;
       state.devices=[{...tv,connection}];await player.refresh();
       const status=q('.sbtv-tv-status'), playback=q('.sbtv-tv-playback'), body=q('.sbtv-live-body');
       phaseChecks.push(status.textContent===label && status.dataset.connection===label.toLowerCase() && card===q('.sbtv-live-card') && body.hidden===(phase!=='connected') && body.inert===(phase!=='connected') && (phase==='connected'?playback.textContent.includes('Playing'):playback.style.display==='none'));
+      phaseChecks.push(noUpNext(root));
       if(['connecting','checking','reconnecting','pending','retrying','retry'].includes(phase))phaseChecks.push(status.title===''&&status.getAttribute('aria-label')==='Disconnected');
       if(['network_error','auth_error','offline','unavailable','inactive'].includes(phase))phaseChecks.push(status.title.length>0&&status.getAttribute('aria-label').startsWith('Disconnected: '));
       if(phase!=='connected') {const control=q('.sbtv-transport > button'); phaseChecks.push(control.disabled);control.dispatchEvent(new MouseEvent('click'));}
@@ -73,6 +93,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      for(const [playback,label] of [[-1,''],['-1',''],[-2,''],[undefined,''],[0,'Buffering'],[1,'Playing'],[2,'Paused'],[3,'Starting'],[5,'Ready'],[1081,'Advertisement'],[-1,'']]){
       state.devices=[{...tv,playback}];await player.refresh();
       const status=q('.sbtv-tv-status'), badge=q('.sbtv-tv-playback');
+      phaseChecks.push(noUpNext(root));
       phaseChecks.push(status.textContent==='Connected'&&badge.textContent===(label?'\u00b7 '+label:'')&&badge.style.display===(label?'':'none')&&card===q('.sbtv-live-card'));
      }
      state.devices=[tv];await player.refresh();
@@ -85,6 +106,10 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
       const status=q('.sbtv-tv-status'), badge=q('.sbtv-tv-playback');
       phaseChecks.push(status.textContent==='Đã kết nối'&&badge.textContent===(label?'\u00b7 '+label:'')&&badge.style.display===(label?'':'none'));
      }
+     // A real page loads language before constructing the cards.
+     const localized=runtime.createLivePlayer(()=>{});root.append(localized.panel);state.devices=[tv];await localized.refresh();
+     phaseChecks.push(statsMatch(localized.panel,[vi['Lifetime statistics'],vi.Advertisement,vi.Skipped,vi.Muted,vi['Video segments']]),noUpNext(localized.panel));
+     localized.panel.remove();
      document.documentElement.lang='en';await runtime.loadAppLanguage();
      for(const issue of ['Object not found','RPC failed']) {failure=issue;await player.refresh();const status=q('.sbtv-tv-status');phaseChecks.push(status.textContent==='Disconnected'&&status.title.length>0&&q('.sbtv-live-body').hidden);}
      failure=null;state.devices=[];await player.refresh();phaseChecks.push(q('.sbtv-tv-status').textContent==='Disconnected');

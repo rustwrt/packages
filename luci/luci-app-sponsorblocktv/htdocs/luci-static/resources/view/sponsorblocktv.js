@@ -474,7 +474,6 @@ function createLivePlayer(openAdd) {
         });
         var remotePanel=E('div',{'class':'sbtv-tool-panel','style':'display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px auto;max-width:240px'},remoteKeys);
 
-        var info = E('div', {'class':'cbi-section-descr sbtv-live-info'});
         var statsTitle=E('strong',{'class':'sbtv-stats-title'});
         var statValues={};
         function statCell(key,label){
@@ -491,7 +490,7 @@ function createLivePlayer(openAdd) {
             ]);
         }
         var statBody=E('div',{'class':'sbtv-stat-body'},[
-            statGroup(tr('YouTube Ads'),'ad_skips','ad_mutes'),
+            statGroup(tr('Advertisement'),'ad_skips','ad_mutes'),
             statGroup(tr('Video segments'),'skips'),
             E('div',{'class':'sbtv-stat-total'},[
                 E('span',{},[tr('Total savings')]),
@@ -591,7 +590,7 @@ function createLivePlayer(openAdd) {
 			adBox, E('div', { 'class':'sbtv-timeline','style': 'margin-top:10px' }, [seekWrap, E('div', {'class':'sbtv-time-row','style':'display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:1.5em;font-size:.9em'},[time,skipSegment]),segmentLegend,segmentDetails]),
 			E('div', { 'class':'sbtv-transport','style': 'display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0' }, [previous, back10, playPause, forward10, next]),
 			E('div', { 'class':'sbtv-volume','style': 'display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px' }, [mute, volume, volText, remoteToggle]),
-            remotePanel,info,controllerDetails,
+            remotePanel,controllerDetails,
             stats, feedback
         ]);
         connectedBody.inert=true;
@@ -682,8 +681,6 @@ function createLivePlayer(openAdd) {
             if (!connected || inAd || !vid) qualityLabel=tr('Unknown');
             stableText(mediaQuality,connected && !inAd && vid && d.quality ? qualityLabel : '');
             mediaQuality.style.display=mediaQuality.textContent?'':'none';
-            stableText(info,d.up_next ? tr('Up next')+': '+d.up_next : '');
-            info.style.display = info.textContent ? 'block' : 'none';
             updateControls();
         }
         return { node: node, update: update };
