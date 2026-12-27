@@ -81,7 +81,7 @@ class PackageDiscoveryTests(unittest.TestCase):
         packages = {item["name"]: item for item in discover_packages.discover(ROOT)}
         self.assertEqual(packages["warp"]["kind"], "universal")
         self.assertEqual(packages["luci-app-sponsorblocktv"]["kind"], "universal")
-        self.assertEqual(packages["sponsorblocktv"]["kind"], "native")
+        self.assertEqual(packages["sponsorblocktv"]["kind"], "universal")
         self.assertIn("sponsorblocktv", packages["luci-app-sponsorblocktv"]["local_dependencies"])
 
     def test_reverse_dependencies_are_affected(self) -> None:
@@ -127,8 +127,7 @@ class PackageDiscoveryTests(unittest.TestCase):
                 result = detect_changes.resolve([path], packages, scoped=scoped)
                 self.assertFalse(result["global_change"])
                 # Scoped packages plus their reverse local dependencies.
-                self.assertTrue(set(expected) <= set(result["packages"]))
-                self.assertNotIn("sponsorblocktv", result["packages"])
+                self.assertEqual(set(result["packages"]), detect_changes.reverse_local_closure(set(expected), packages))
                 calls[1] = subprocess.CompletedProcess([], 0, "unexpected\n")
                 with mock.patch.object(detect_changes.subprocess, "run", side_effect=calls):
                     unknown = detect_changes.scoped_changes(ROOT, "old", "new", [path])
@@ -758,7 +757,8 @@ class MatrixTests(unittest.TestCase):
                 {**base, "id": "ipk-25", "manager": "opkg", "format": "ipk", "sdk_mode": "kwrt-opkg"},
             ],
         }
-        result = fixture_resolve(ROOT, self.packages, architectures, None, self.changes, False)
+        fixture = {**self.packages, "packages":[{**p,"kind":"native"} if p["name"]=="sponsorblocktv" else p for p in self.packages["packages"]]}
+        result = fixture_resolve(ROOT, fixture, architectures, None, self.changes, False)
         shards = result["matrix"]["include"]
         # Five SDKs x two formats, with the two mixed representative
         # groups split by the 300-minute budget.

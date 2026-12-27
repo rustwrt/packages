@@ -57,12 +57,12 @@ class ExplicitBuildSelectionTests(unittest.TestCase):
             self.assertIn("cannot be combined",proc.stderr)
             self.assertFalse(output.exists())
 
-    def test_actual_universal_selection_stays_five(self):
+    def test_actual_universal_selection_is_six(self):
         packages=discover_packages.discover(ROOT)
         universal=sorted(p["name"] for p in packages if p["kind"]=="universal")
         result=detect_changes.resolve_explicit(",".join(universal),packages)
         self.assertEqual(result["packages"],universal)
-        self.assertEqual(len(universal),5)
+        self.assertEqual(len(universal),6)
 
     def test_workflow_explicit_mode_build_only_guard_and_safe_env(self):
         workflow=(ROOT/".github/workflows/build-packages.yml").read_text()

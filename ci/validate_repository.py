@@ -37,7 +37,6 @@ def main() -> None:
         json.loads(path.read_text(encoding="utf-8"))
 
     scripts = [
-        ROOT / "utils" / "sponsorblocktv" / "files" / "sponsorblocktv-select-native",
         ROOT / "luci" / "luci-app-sponsorblocktv" / "root" / "usr" / "sbin" / "sponsorblocktv-deps",
     ]
     for script in scripts:
