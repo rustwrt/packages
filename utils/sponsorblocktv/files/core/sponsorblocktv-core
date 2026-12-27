@@ -32,6 +32,7 @@ trusted_key() {
     [ -f "$KEY" ] && [ ! -L "$KEY" ] && [ "$(stat -c '%u:%a' "$KEY")" = 0:644 ]
 }
 current_id() {
+    local id
     [ -L "$ROOT/current" ] || return 1
     id=$(readlink "$ROOT/current") || return 1
     case "$id" in releases/*) id=${id#releases/};; *) return 1;; esac
@@ -40,6 +41,7 @@ current_id() {
     printf '%s\n' "$id"
 }
 installed() {
+    local id d b
     id=$(current_id) || return 1
     d="$ROOT/releases/$id"
     for b in $BINS; do
@@ -75,7 +77,15 @@ status() {
     if installed; then
         version=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.core_version' || :)
         case "$version" in ''|*[!0-9.]*) version=unknown;; esac
-        printf '{"schema":1,"state":"ready","version":"%s","arch":"%s"}\n' "$version" "$ARCH"
+        revision=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.build_revision' || :)
+        is_uint "$revision" || revision=0
+        available_version='' available_revision=0
+        if [ -f "$RUNTIME/available" ] && [ ! -L "$RUNTIME/available" ]; then
+            read -r available_version available_revision < "$RUNTIME/available" || :
+            printf '%s\n' "$available_version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' || available_version=''
+            is_uint "$available_revision" || available_revision=0
+        fi
+        printf '{"schema":1,"state":"ready","version":"%s","revision":%s,"arch":"%s","available_version":"%s","available_revision":%s}\n' "$version" "$revision" "$ARCH" "$available_version" "$available_revision"
     elif [ -f "$RUNTIME/state" ]; then
         result=$(cat "$RUNTIME/state")
         case "$result" in downloading|verifying|unsupported_arch|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
@@ -110,8 +120,14 @@ install_core() {
     exec 9>"$RUNTIME/lock"
     flock -n 9 || return 75
     if [ "${1:-}" = ensure ] && installed; then return 0; fi
-    if /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
+    if [ "${1:-}" != check ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
         state update_required; return 1
+    fi
+    if [ "${1:-}" = check ] && [ -f "$RUNTIME/last-check" ]; then
+        last=$(cat "$RUNTIME/last-check")
+        now=$(date +%s)
+        case "$last" in ''|*[!0-9]*) last=0;; esac
+        if [ "$now" -ge "$last" ] && [ "$((now-last))" -lt 21600 ]; then return 0; fi
     fi
     if ! trusted_key; then state trust_key_missing; return 1; fi
     state downloading
@@ -177,7 +193,31 @@ install_core() {
     sum=$(field "$m" "$t.archive.sha256")
     size=$(field "$m" "$t.archive.size")
     is_digest "$sum" && is_uint "$size" && [ "$size" -gt 0 ] && [ "$size" -le 67108864 ] || { state failed; return 1; }
-    if [ "$(current_id 2>/dev/null || :)" = "$id" ] && installed; then state ready; return 0; fi
+    if installed; then
+        installed_manifest="$ROOT/releases/$(current_id)/manifest.json"
+        iv=$(field "$installed_manifest" '@.core_version')
+        ir=$(field "$installed_manifest" '@.build_revision')
+        cmp=$(awk -v a="$version.$revision" -v b="$iv.$ir" 'BEGIN {split(a,x,".");split(b,y,".");for(i=1;i<=4;i++){if(x[i]+0>y[i]+0){print 1;exit};if(x[i]+0<y[i]+0){print -1;exit}};print 0}')
+        if [ "$cmp" = -1 ]; then state update_required; return 1; fi
+        if [ "$cmp" = 0 ]; then
+            # Same version/revision must never identify different content.
+            for b in $BINS; do
+                [ "$(field "$installed_manifest" "$t.binaries[\"$b\"].sha256")" = "$(field "$m" "$t.binaries[\"$b\"].sha256")" ] || { state update_required; return 1; }
+            done
+            rm -f "$RUNTIME/available"
+            printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
+            state ready
+            return 0
+        fi
+    fi
+    if [ "${1:-}" = check ]; then
+        # Discovery only: record authenticated compatible version; no binary
+        # download, executable or configuration changes while service is live.
+        printf '%s %s\n' "$version" "$revision" > "$RUNTIME/available.new"
+        mv -f "$RUNTIME/available.new" "$RUNTIME/available"
+        printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
+        return 0
+    fi
     state downloading
     if ! download "$REPO/download/$tag/$archive" "$TMP/core.tar.gz" "$size" ||
        [ "$(bytes "$TMP/core.tar.gz")" != "$size" ] || [ "$(hash "$TMP/core.tar.gz")" != "$sum" ]; then
@@ -245,6 +285,8 @@ install_core() {
         state failed; return 1
     fi
     if [ -n "$old" ]; then printf '%s\n' "$old" > "$ROOT/previous"; fi
+    rm -f "$RUNTIME/available"
+    printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
     state ready
 }
 rollback_core() {
@@ -265,7 +307,7 @@ rollback_core() {
 case "${1:-}" in
     status) [ "$#" = 1 ] && status;;
     ready) [ "$#" = 1 ] && installed;;
-    ensure|update) [ "$#" = 1 ] && install_core "$1";;
+    ensure|update|check) [ "$#" = 1 ] && install_core "$1";;
     rollback) [ "$#" = 1 ] && rollback_core;;
-    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|rollback" >&2; exit 2;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|rollback" >&2; exit 2;;
 esac

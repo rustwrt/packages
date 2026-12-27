@@ -762,7 +762,7 @@ function execOutput(path, args) {
 
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
-var coreInstallStarted=false, corePollBusy=false, corePollTimer=null;
+var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, coreChecked=false, coreUpdateBusy=false;
 var coreStates={
     ready: 'SponsorBlockTV Core is ready',
     downloading: 'Downloading SponsorBlockTV Core',
@@ -782,7 +782,34 @@ async function coreReadiness(){
     var state=value?.state||'failed';
     var label=tr(Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:coreStates.failed);
     if(state==='ready'){
-        if(node){node.style.display='block';node.replaceChildren(E('span',{},[label+(value.version?' · '+String(value.version):'')]));}
+        if(node && !coreUpdateBusy){
+            node.style.display='block';
+            node.replaceChildren(E('span',{},[label+(value.version?' · '+String(value.version):'')]));
+            if(value.available_version){
+                node.appendChild(E('span',{style:'margin-left:8px'},[tr('Core update available')+' · '+String(value.available_version)+'-r'+String(value.available_revision||0)]));
+                node.appendChild(E('button',{type:'button',class:'btn cbi-button-action',style:'margin-left:8px',click:async function(){
+                    if(coreUpdateBusy)return;
+                    var service=await fs.exec('/etc/init.d/sponsorblocktv',['running']);
+                    if(service.code===0){actionFeedback(node,tr('Stop SponsorBlockTV before updating Core'),'error',true);return;}
+                    coreUpdateBusy=true;
+                    actionFeedback(node,tr('Downloading SponsorBlockTV Core'),'busy',true);
+                    try{
+                        await execOutput(installer,['update']);
+                        for(var i=0;i<240;i++){
+                            var result=await execOutput(installer,['status']);
+                            if(result==='DONE'){lastHealthyCheck=0;break;}
+                            if(!result.startsWith('RUN '))throw new Error(result);
+                            await new Promise(resolve=>window.setTimeout(resolve,1000));
+                        }
+                    }catch(e){actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
+                    finally{coreUpdateBusy=false;lastHealthyCheck=0;await checkCoreDeps();}
+                }},[tr('Update Core')]));
+            }
+        }
+        if(!coreChecked){
+            coreChecked=true;
+            execOutput(installer,['check']).catch(function(){});
+        }
         return true;
     }
     var busy=state==='downloading'||state==='verifying'||state==='not_installed';

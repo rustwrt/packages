@@ -65,6 +65,15 @@
         ],
         "/usr/sbin/sponsorblocktv-policy set *": [
           "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-install-deps check": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-install-deps update": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-install-deps rollback": [
+          "exec"
         ]
       },
       "ubus": {

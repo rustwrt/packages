@@ -93,6 +93,17 @@ int main(int n,char **a){
         self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"update_required")
         self.manifest["protocol_api"]=1;self.manifest["targets"]={};self.sign()
         self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"unsupported_arch")
+    def test_discovery_does_not_activate(self):
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        (self.run/"last-check").unlink()
+        r=self.invoke("check");self.assertEqual(r.returncode,0,r.stderr)
+        result=json.loads(self.invoke("status").stdout)
+        self.assertEqual(result["available_version"],"0.2.0")
+        self.assertEqual(result["available_revision"],2)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertEqual(len(list((self.core/"releases").iterdir())),1)
     def test_update_and_rollback(self):
         r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
         old=(self.core/"current").readlink()

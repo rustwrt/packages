@@ -86,6 +86,9 @@ with the same sequence, so increment sequence for refreshed signed metadata.
   update refuses to activate while a service is running; stop first, then
   update and start. Rollback is an explicit local admin operation when stopped,
   retains high-water sequence, and returns to the previously verified directory.
+- LuCI checks for a newer compatible signed manifest at most once per six hours.
+  Discovery downloads metadata only. Explicit update is offered after the user
+  stops the service; it never interrupts a running daemon.
 - **No unsigned fallback, no default signing key yet, no auto-update of a
   running daemon, no package postinst network fetch.** This branch is not
   qualified for stable until Muse's actual signed Core release and runtime
