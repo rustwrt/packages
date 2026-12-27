@@ -15,6 +15,13 @@ function check(connected,disconnected,localized){
     assert.deepEqual(app.connectionPresentation('connected'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
     for(const value of [...pending,'disconnected'])
         assert.deepEqual(app.connectionPresentation(value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
+    for(const [code,message] of Object.entries(failures)){
+        const reason=localized?vi[message]:message;
+        assert.deepEqual(app.connectionPresentation('disconnected',code),{connected:false,status:'disconnected',label:disconnected,reason,aria:disconnected+': '+reason});
+    }
+    assert.deepEqual(app.connectionPresentation('connected','auth_error'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
+    for(const value of ['checking','unknown','<script>',null])
+        assert.deepEqual(app.connectionPresentation('disconnected',value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
     for(const [value,message] of [...Object.entries(failures),...noProof.map(v=>[v,'Live status unavailable'])]){
         const reason=localized?vi[message]:message;
         assert.deepEqual(app.connectionPresentation(value),{connected:false,status:'disconnected',label:disconnected,reason,aria:disconnected+': '+reason});
@@ -44,7 +51,7 @@ function checkPlayback(localized){
     document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkPlayback(true);
     assert(!source.includes("tr('Connecting')")&&!css.includes('data-connection=connecting'));
     for(const old of ['Connecting','Connecting...','Reconnecting...','Checking connection...'])assert(!Object.hasOwn(vi,old));
-    assert(source.includes('connectionPresentation(d.connection)'));
+    assert(source.includes('connectionPresentation(d.connection,d.connection_reason)'));
     assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
-    console.log('36 EN/VI connection cases + 62 playback presentation cases PASS (actual LuCI render helper, no browser)');
+    console.log('56 EN/VI connection cases + 62 playback presentation cases PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});
