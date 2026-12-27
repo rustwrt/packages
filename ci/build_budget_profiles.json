@@ -2838,6 +2838,165 @@
         "track": "apk-25",
         "vendor": "openwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17932248470,
+          "artifact_zip_sha256": "fd94ddeeb160f35aac5e7666429265c9dc09af24610f2a5495be545976ba9168",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T19:55:17Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5486,
+          "job_id": 160655387988,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "8a53c02ae6d8b4dd717c9c53c746f156340e56bf33a65a694147accdf616bc56"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "8a53c02ae6d8b4dd717c9c53c746f156340e56bf33a65a694147accdf616bc56",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "i386_pentium4",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "i386_pentium4",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "x86-generic-i386_pentium4",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "c04cec9e97f73cb13dab6135c397640478ea5a15694efe9bf8a5ea03fe9e0927",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/generic/openwrt-sdk-25.12.6-x86-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "x86",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17932151513,
+          "artifact_zip_sha256": "822903c9121ad89e8d1b4d05131809665f68fbdb7c9d18c70ffd120a812698ed",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T19:53:59Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5654,
+          "job_id": 160655388022,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "e6aeacdc5357c5641cc45a58c3613b6fe5ea8ece20e0bc670665443cdb8a14da"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "e6aeacdc5357c5641cc45a58c3613b6fe5ea8ece20e0bc670665443cdb8a14da",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "powerpc_8548",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "powerpc_8548",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "mpc85xx-p1010-powerpc_8548",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "b73bcb9d3072240b4fd6af1670bf9c1744f4951f000a11b55b782b97bd3fc240",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/mpc85xx/p1010/openwrt-sdk-25.12.6-mpc85xx-p1010_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "p1010",
+        "target": "mpc85xx",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17929680071,
+          "artifact_zip_sha256": "852e327b3d687798b2319223416ab8154b194b0b55f095e68db119e5512131ba",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T18:45:50Z",
+          "conclusion": "success",
+          "elapsed_seconds": 422,
+          "job_id": 160655388109,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "c0ea695a04b056c97101de9835d5514753bb2471f0e6fc52d3e263122de4bdf5"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "c0ea695a04b056c97101de9835d5514753bb2471f0e6fc52d3e263122de4bdf5",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "mips64el_mips64r2",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.12",
+        "architecture": "mips64el_mips64r2",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "mips64el_mips64r2-c81ef2d0308a",
+        "sdk_mode": "standard",
+        "sdk_sha256": "c81ef2d0308ad7ce3dfe74f9e9f4b2b28ad4519704fd085d2425af28b796861d",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/malta/le64/openwrt-sdk-25.12.6-malta-le64_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "le64",
+        "target": "malta",
+        "track": "apk-25",
+        "vendor": "custom"
+      }
     }
   ]
 }
