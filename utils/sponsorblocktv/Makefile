@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -24,44 +24,19 @@ PKG_MAINTAINER:=Khải Phan
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 SPONSORBLOCKTV_NATIVE_STAGE:=$(PKG_BUILD_DIR)/native-abi
 SPONSORBLOCKTV_NATIVE_BUNDLE_DIR?=
-# Conditional build-depends: external-Rust archs must not build rust/host
-# (it fails: no such target). ARCH is empty during feed scan, so use
-# Kconfig arch symbols instead of a make conditional.
-PKG_BUILD_DEPENDS:=aarch64:rust/host arm:rust/host i386:rust/host loongarch64:rust/host mips:rust/host mipsel:rust/host powerpc:rust/host powerpc64:rust/host riscv64:rust/host x86_64:rust/host ustream-ssl
+# Only the existing native ucode HTTPS module is compiled. The Rust engine,
+# Cast bridge and CLI are separately released by sponsorblocktv-core.
+PKG_BUILD_DEPENDS:=ustream-ssl
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_FLAGS:=no-mips16
 
 include $(INCLUDE_DIR)/package.mk
-# armeb (XScale BE32) and mips64/mips64el (Malta R2) have no usable
-# OpenWrt rust/host target: RUST_ARCH_DEPENDS rejects them at defconfig.
-# CI cross-builds the Rust binaries with a pinned nightly + build-std and
-# passes SPONSORBLOCKTV_PREBUILT_DIR; the SDK only packages them.
-# ARCH is only defined after package.mk, so evaluate this here.
-SPONSORBLOCKTV_EXTERNAL_RUST:=$(if $(filter armeb mips64 mips64el,$(ARCH)),1)
-SPONSORBLOCKTV_PREBUILT_DIR?=
-ifeq ($(SPONSORBLOCKTV_EXTERNAL_RUST),)
-include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk
-endif
 
-RUST_PKG_FEATURES:=discovery
-RUST_PKG_LOCKED:=1
-# Use the target OpenSSL headers/libraries. Never autodetect host OpenSSL while
-# cross-compiling. The Rust bridge does not vendor OpenSSL.
-CARGO_PKG_CONFIG_VARS+= \
-	OPENSSL_NO_VENDOR=1 \
-	OPENSSL_STATIC=0 \
-	OPENSSL_INCLUDE_DIR=$(STAGING_DIR)/usr/include \
-	OPENSSL_LIB_DIR=$(STAGING_DIR)/usr/lib
-
-# The runtime and Cast bridge use Rust. UCI, pairing and discovery retain ucode helpers.
 PKG_DEPENDS:=\
 	+rpcd +ucode +ucode-mod-fs +ucode-mod-ubus +ca-bundle \
-	+ucode-mod-uloop \
-	+ucode-mod-uclient \
-	+ucode-mod-socket \
-	+ucode-mod-struct \
-	+ucode-mod-digest \
-	+libopenssl +libgcc +libucode +libubox
+	+ucode-mod-uloop +ucode-mod-uclient +ucode-mod-socket \
+	+ucode-mod-struct +ucode-mod-digest +libucode +libubox \
+	+curl +usign +jsonfilter +flock
 
 define Package/sponsorblocktv
   SECTION:=utils
@@ -70,17 +45,16 @@ define Package/sponsorblocktv
   TITLE:=SponsorBlockTV client for YouTube TV clients
   URL:=https://github.com/rustwrt/packages
   CONFLICTS:=sponsorblock isponsorblocktv
-  # RUST_ARCH_DEPENDS plus armeb: ARCH is empty during feed scan, so the
-# external-Rust architectures must be allowed at Kconfig level instead.
-  DEPENDS:=@(aarch64||arm||armeb||i386||loongarch64||mips||mips64||mips64el||mipsel||powerpc||powerpc64||riscv64||x86_64) $(PKG_DEPENDS)
+  DEPENDS:=$(PKG_DEPENDS)
 endef
 
 define Package/sponsorblocktv/description
   SponsorBlockTV mutes or skips selected video segments and native YouTube
   advertisements on paired YouTube TV and Cast devices. Managed through UCI (/etc/config/sponsorblocktv) and procd.
 
-  The Lounge runtime and Chromecast bridge are implemented in Rust. Devices are
-  paired through the LuCI app or /usr/sbin/sponsorblocktv-pair.
+  The separately released SponsorBlockTV Core supplies the engine, bridge
+  and CLI; this package manages verified installation and UCI/procd lifecycle.
+  Devices are paired through the LuCI app or /usr/sbin/sponsorblocktv-pair.
   Author (OpenWrt edition): Khải Phan.
 endef
 
@@ -91,24 +65,13 @@ endef
 define Build/Prepare
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)
 	$(CP) ./LICENSE.md ./NOTICE.md $(PKG_BUILD_DIR)/
-	$(INSTALL_DIR) $(PKG_BUILD_DIR)/rust
-	$(CP) ./rust/Cargo.toml ./rust/Cargo.lock ./rust/LICENSE $(PKG_BUILD_DIR)/rust/
-	$(CP) ./rust/src $(PKG_BUILD_DIR)/rust/
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)/native
 	$(CP) ./native/. $(PKG_BUILD_DIR)/native/
 endef
 
-# The source-only ucode payload is portable; the bridge and HTTP module are not.
+# Native HTTPS module only; do not compile or package the Rust Core.
 define Build/Compile
 	python3 "$(SPONSORBLOCKTV_PACKAGE_DIR)/check-portable-payload.py" ./files/ucode/lib
-ifeq ($(SPONSORBLOCKTV_EXTERNAL_RUST),)
-	$(call Build/Compile/Cargo,rust,--bin sponsorblocktv-cast-bridge --bin sponsorblocktv-engine)
-else
-	@test -n "$(SPONSORBLOCKTV_PREBUILT_DIR)" || { echo "SPONSORBLOCKTV_PREBUILT_DIR is required on $(ARCH)"; exit 1; }
-	$(INSTALL_DIR) $(PKG_INSTALL_DIR)/bin
-	$(INSTALL_BIN) $(SPONSORBLOCKTV_PREBUILT_DIR)/sponsorblocktv-cast-bridge $(PKG_INSTALL_DIR)/bin/
-	$(INSTALL_BIN) $(SPONSORBLOCKTV_PREBUILT_DIR)/sponsorblocktv-engine $(PKG_INSTALL_DIR)/bin/
-endif
 	$(MAKE) -C $(PKG_BUILD_DIR)/native \
 		CC="$(TARGET_CC)" CPPFLAGS="$(TARGET_CPPFLAGS) -I$(STAGING_DIR)/usr/include" \
 		CFLAGS="$(TARGET_CFLAGS)" \
@@ -151,10 +114,18 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-policy $(1)/usr/sbin/sponsorblocktv-policy
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-pair $(1)/usr/sbin/sponsorblocktv-pair
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-discover $(1)/usr/sbin/sponsorblocktv-discover
-	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/bin/sponsorblocktv-cast-bridge $(1)/usr/sbin/sponsorblocktv-cast-bridge
+	$(INSTALL_BIN) ./files/core/sponsorblocktv-cast-bridge $(1)/usr/sbin/sponsorblocktv-cast-bridge
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-watch-page $(1)/usr/sbin/sponsorblocktv-watch-page
 
-	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/bin/sponsorblocktv-engine $(1)/usr/sbin/sponsorblocktv-engine
+	$(INSTALL_BIN) ./files/core/sponsorblocktv-engine $(1)/usr/sbin/sponsorblocktv-engine
+	$(INSTALL_BIN) ./files/core/sponsorblocktvctl $(1)/usr/sbin/sponsorblocktvctl
+	$(INSTALL_BIN) ./files/core/sponsorblocktv-debug-events $(1)/usr/sbin/sponsorblocktv-debug-events
+	$(INSTALL_BIN) ./files/core/sponsorblocktv-core $(1)/usr/sbin/sponsorblocktv-core
+	$(INSTALL_DATA) ./files/core/architectures.json $(1)/usr/share/sponsorblocktv/core-architectures.json
+	$(INSTALL_DATA) ./files/core/core-manifest-coverage.uc $(1)/usr/share/sponsorblocktv/core-manifest-coverage.uc
+	# Dedicated release public key (fingerprint dd28862a9cffb53e), verified
+	# against the signed MT7621 canary and the producer repository.
+	$(INSTALL_DATA) ./files/core/core-release.pub $(1)/usr/share/sponsorblocktv/core-release.pub
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files/sponsorblocktv.live $(1)/usr/libexec/rpcd/sponsorblocktv.live
 
@@ -164,7 +135,7 @@ define Package/sponsorblocktv/install
 	find $(1) -type d -exec chmod 0755 {} +
 	find $(1) -type f -exec chmod 0644 {} +
 	chmod 0600 $(1)/etc/config/sponsorblocktv
-	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/libexec/rpcd/sponsorblocktv.live
+	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/sbin/sponsorblocktvctl $(1)/usr/libexec/rpcd/sponsorblocktv.live
 endef
 
 define Package/sponsorblocktv/postinst
@@ -179,7 +150,9 @@ chmod 600 /etc/config/sponsorblocktv 2>/dev/null || :
 /usr/sbin/sponsorblocktv-merge-config || logger -t sponsorblocktv 'Configuration merge skipped; existing configuration retained'
 /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
 if [ -f /var/run/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
-    /etc/init.d/sponsorblocktv start || logger -t sponsorblocktv 'Start after installation failed'
+    if /usr/sbin/sponsorblocktv-core ready; then
+        /etc/init.d/sponsorblocktv start || logger -t sponsorblocktv 'Start after installation failed'
+    fi
 fi
 rm -f /var/run/sponsorblocktv-was-running
 [ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload >/dev/null 2>&1 || :

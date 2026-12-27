@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage,autoMuteMode,debugEventSnapshot,renderAdSound};';
 const document={documentElement:{lang:'en'}},window={fetch:async()=>({ok:true,json:async()=>vi})};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},document,window);
 const pending=['connecting','reconnecting','checking','pending','retrying','retry'];
@@ -13,38 +13,91 @@ const failures={network_error:'Network error',offline:'Offline / YouTube unavail
 const noProof=['unknown','Connected','',null,undefined];
 function check(connected,disconnected,localized){
     assert.deepEqual(app.connectionPresentation('connected'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
-    for(const value of [...pending,'disconnected'])
+    for(const value of [...pending,'disconnected',...Object.keys(failures),...noProof])
         assert.deepEqual(app.connectionPresentation(value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
-    for(const [value,message] of [...Object.entries(failures),...noProof.map(v=>[v,'Live status unavailable'])]){
+    for(const [code,message] of Object.entries(failures)){
         const reason=localized?vi[message]:message;
-        assert.deepEqual(app.connectionPresentation(value),{connected:false,status:'disconnected',label:disconnected,reason,aria:disconnected+': '+reason});
+        assert.deepEqual(app.connectionPresentation('disconnected',code),{connected:false,status:'disconnected',label:disconnected,reason,aria:disconnected+': '+reason});
     }
+    assert.deepEqual(app.connectionPresentation('connected','auth_error'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
+    for(const value of ['checking','unknown','<script>',null])
+        assert.deepEqual(app.connectionPresentation('disconnected',value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
 }
 function checkPlayback(localized){
-    const node={textContent:'',style:{}};
+    const node={textContent:'',style:{},dataset:{},classList:{toggle(name,value){this[name]=value;}}};
     const labels={0:'Buffering',1:'Playing',2:'Paused',3:'Starting',5:'Ready',1081:'Advertisement'};
     const cases=[[-1,''],['-1',''],[-2,''],['-2',''],[undefined,''],[null,''],[999,''],...Object.entries(labels).map(([code,label])=>[Number(code),label]),[-1,'']];
     for(const [value,label] of cases){
         app.renderPlaybackState(node,true,value);
         const message=localized&&label?(label==='Advertisement'?'Quảng cáo':vi[label]):label;
-        assert.equal(node.textContent,message?'\u00b7 '+message:'');
+        const emphasis=label==='Starting'?'starting':label==='Playing'?'playing':'';
+        assert.equal(node.textContent,message?(emphasis?message:'\u00b7 '+message):'');
+        assert.equal(node.dataset.playback,emphasis);assert.equal(node.classList.label,!!emphasis);
         assert.equal(node.style.display,message?'':'none');
         app.renderPlaybackState(node,false,value);
-        assert.equal(node.textContent,'');assert.equal(node.style.display,'none');
+        assert.equal(node.textContent,'');assert.equal(node.style.display,'none');assert.equal(node.dataset.playback,'');assert.equal(node.classList.label,false);
     }
     // Poll transition without recreating node: Playing → Idle → Paused.
     for(const [value,label] of [[1,'Playing'],[-1,''],[2,'Paused']]){
         app.renderPlaybackState(node,true,value);
-        assert.equal(node.textContent,label?'\u00b7 '+(localized?vi[label]:label):'');
+        assert.equal(node.textContent,label?(label==='Playing'?'':'\u00b7 ')+(localized?vi[label]:label):'');
         assert.equal(node.style.display,label?'':'none');
     }
 }
+function checkAdSound(localized){
+    const badge={dataset:{}}, text={textContent:''}, icon={style:{}};
+    for(const [inAd,d,en,vi,visible] of [
+      [true,{mute_known:true,muted:true},'Muted','Đã tắt tiếng',true],
+      [true,{mute_known:true,muted:false,volume:50},'Unmuted','Đang bật tiếng',false],
+      [true,{mute_known:false,muted:true},'Audio unknown','Chưa rõ âm thanh',false],
+      [true,{mute_known:true,muted:false,ad_mute_attempts:1},'Mute requested','Đang chờ tắt tiếng',false],
+      [true,{mute_known:true,muted:false,volume:0},'Volume 0','Âm lượng 0',false],
+      [false,{mute_known:true,muted:true},'','',false],
+      [true,{mute_known:true,muted:true},'Muted','Đã tắt tiếng',true]
+    ]){
+      app.renderAdSound(badge,text,icon,inAd,d);
+      assert.equal(text.textContent,localized?vi:en);
+      assert.equal(icon.style.display,visible?'inline-block':'none');
+      assert.equal(badge.dataset.muted,String(visible));
+    }
+}
 (async()=>{
-    check('Connected','Disconnected',false);checkPlayback(false);
-    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkPlayback(true);
+    check('Connected','Disconnected',false);checkPlayback(false);checkAdSound(false);
+    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkPlayback(true);checkAdSound(true);
     assert(!source.includes("tr('Connecting')")&&!css.includes('data-connection=connecting'));
     for(const old of ['Connecting','Connecting...','Reconnecting...','Checking connection...'])assert(!Object.hasOwn(vi,old));
-    assert(source.includes('connectionPresentation(d.connection)'));
+    assert(source.includes('connectionPresentation(d.connection,d.connection_reason)'));
     assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
-    console.log('36 EN/VI connection cases + 62 playback presentation cases PASS (actual LuCI render helper, no browser)');
+    for(const [policy,mode] of [
+      [{mute_ads:'1'},'normal'],[{mute_ads:true},'normal'],
+      [{mute_ads:'0'},'off'],[{},'off'],[null,'off'],
+      [{auto_mute_mode:'aggressive',mute_ads:'1'},'aggressive'],
+      [{auto_mute_mode:'off',mute_ads:'1'},'off'],
+      [{auto_mute_mode:'normal',mute_ads:'0'},'normal'],
+      [{auto_mute_mode:'invalid',mute_ads:'0'},'off']
+    ]) assert.equal(app.autoMuteMode(policy),mode);
+    assert(source.includes("['auto_mute_mode',tr('Auto mute')"));
+    const captured=app.debugEventSnapshot({active:true,records:[
+      {ordinal:1,event:'onPremiumOfferStateChange',fields:[{name:'state',type:'number',value:'SECRET'},{name:'question',type:'string'},{name:'state',type:'bool'},{name:'overlay',type:'object',raw:'PRIVATE'}]},
+      {ordinal:2,event:'unknown:1234567890abcdef',fields:[]},
+      {ordinal:3,event:'PRIVATE_USER_ID',fields:[{name:'state',type:'string'}]},
+      {ordinal:257,event:'nowPlaying',fields:[]},
+      {ordinal:4,event:'nowPlaying',fields:[{name:'state',type:'SECRET'}]}
+    ]});
+    assert.deepEqual(captured,{active:true,records:[
+      {ordinal:1,event:'onPremiumOfferStateChange',fields:[{name:'state',type:'number'},{name:'overlay',type:'object'}]},
+      {ordinal:2,event:'unknown:1234567890abcdef',fields:[]},
+      {ordinal:4,event:'nowPlaying',fields:[]}
+    ]});
+    assert(!JSON.stringify(captured).includes('SECRET')&&!JSON.stringify(captured).includes('PRIVATE'));
+    const capped=app.debugEventSnapshot({active:'true',records:Array.from({length:50},(_,i)=>({ordinal:i+1,event:'nowPlaying',fields:[]}))});
+    assert.equal(capped.active,false);assert.equal(capped.records.length,32);assert.equal(capped.records[0].ordinal,19);
+    const acl=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/root/usr/share/rpcd/acl.d/luci-app-sponsorblocktv.json'),'utf8'))['luci-app-sponsorblocktv'];
+    assert.deepEqual(acl.read.file['/usr/sbin/sponsorblocktv-debug-events read *'],['exec']);
+    assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-debug-events start *'],['exec']);
+    assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-debug-events stop *'],['exec']);
+    assert(!acl.read.file['/usr/sbin/sponsorblocktv-debug-events *']&&!acl.write.file['/usr/sbin/sponsorblocktvctl *']);
+
+    for(const label of ['Auto mute','Normal','Aggressive','Keep the TV muted unless a video is playing.']) assert(vi[label]);
+    console.log('56 EN/VI connection cases + 62 playback presentation cases + 14 mute badge cases PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

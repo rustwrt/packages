@@ -26,15 +26,15 @@ import prune_cache  # noqa: E402
 
 
 class SponsorBlockTVSdkTests(unittest.TestCase):
-    def test_prepares_daemon_even_when_only_luci_output_is_selected(self) -> None:
+    def test_external_core_never_installs_or_compiles_rust(self) -> None:
         recipes = {item["name"]: item for item in discover_packages.discover(ROOT)}
         self.assertIn("sponsorblocktv", recipes["luci-app-sponsorblocktv"]["local_dependencies"])
         self.assertIn("luci-app-sponsorblocktv", recipes["luci-i18n-sponsorblocktv-vi"]["local_dependencies"])
         cases = [
-            ("luci-app-sponsorblocktv", "mips64_mips64r2", "openssl"),
-            ("luci-i18n-sponsorblocktv-vi", "mips64el_mips64r2", "openssl"),
-            ("sponsorblocktv", "armeb_xscale", "openssl"),
-            ("luci-app-sponsorblocktv", "x86_64", "rust"),
+            ("luci-app-sponsorblocktv", "mips64_mips64r2", None),
+            ("luci-i18n-sponsorblocktv-vi", "mips64el_mips64r2", None),
+            ("sponsorblocktv", "armeb_xscale", None),
+            ("luci-app-sponsorblocktv", "x86_64", None),
             ("warp", "mips64_mips64r2", None),
         ]
         for name, architecture, requirement in cases:
@@ -59,27 +59,21 @@ class SponsorBlockTVSdkTests(unittest.TestCase):
                     mock.patch.object(build_sdk, "update_feeds"),
                     mock.patch.object(build_sdk, "prepare_sdk_mode") as prepare,
                     mock.patch.object(build_sdk, "live") as live,
-                    mock.patch.object(build_sdk, "external_rust_prebuilt", return_value=prebuilt) as external,
                     mock.patch.object(build_sdk, "apk_tool", return_value=None),
                     mock.patch.object(build_sdk, "collect_package", return_value=(asset, {"fields": {"Package": name, "Version": "1-r1", "Architecture": "all"}})) as collect,
                 ):
                     events = mock.Mock()
                     events.attach_mock(live, "live")
                     events.attach_mock(prepare, "prepare")
-                    events.attach_mock(external, "external")
                     result = build_sdk.build(entry, ROOT, directory / "output")
                 self.assertEqual([item["name"] for item in result["built"]], [name])
                 collect.assert_called_once_with(sdk, name, "ipk", "all", "1-r1", {}, None)
                 commands = [call.args[0] for call in live.call_args_list]
                 extras = [cmd[-1] for cmd in commands if cmd[:4] == ["./scripts/feeds", "install", "-p", "packages"]]
-                self.assertEqual(extras, [requirement] if requirement else [])
-                if requirement:
-                    feed = mock.call.live(["./scripts/feeds", "install", "-p", "packages", requirement], sdk)
-                    self.assertLess(events.mock_calls.index(feed), events.mock_calls.index(mock.call.prepare(sdk, entry)))
+                self.assertEqual(extras, [])
                 compile_cmd = next(cmd for cmd in commands if cmd[1] == build_sdk.AGGREGATE_TARGET)
-                self.assertEqual("SPONSORBLOCKTV_NATIVE_ABI=example-sdk" in compile_cmd, requirement is not None)
-                self.assertEqual(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}" in compile_cmd, requirement == "openssl")
-                self.assertEqual(external.call_count, int(requirement == "openssl"))
+                self.assertEqual("SPONSORBLOCKTV_NATIVE_ABI=example-sdk" in compile_cmd, name != "warp")
+                self.assertFalse(any("SPONSORBLOCKTV_PREBUILT_DIR" in arg for arg in compile_cmd))
 
 
 class PackageDiscoveryTests(unittest.TestCase):
@@ -92,7 +86,7 @@ class PackageDiscoveryTests(unittest.TestCase):
 
     def test_reverse_dependencies_are_affected(self) -> None:
         packages = discover_packages.discover(ROOT)
-        result = detect_changes.resolve(["utils/sponsorblocktv/rust/src/main.rs"], packages)
+        result = detect_changes.resolve(["utils/sponsorblocktv/files/core/sponsorblocktv-core"], packages)
         self.assertIn("sponsorblocktv", result["packages"])
         self.assertIn("luci-app-sponsorblocktv", result["packages"])
         self.assertIn("luci-i18n-sponsorblocktv-vi", result["packages"])
@@ -286,20 +280,6 @@ class SdkConfigurationTests(unittest.TestCase):
                 "# CONFIG_ALL_KMODS is not set\n"
                 "# CONFIG_ALL_NONSHARED is not set\n",
             )
-
-    def test_external_rust_spec_covers_every_mips64_variant(self) -> None:
-        # Makefile switches by ARCH=mips64, so octeonplus and any other
-        # mips64_* variant must resolve a target, not drop the prebuilt.
-        for architecture in ("mips64_mips64r2", "mips64_octeonplus", "mips64_future"):
-            with self.subTest(architecture=architecture):
-                self.assertEqual(
-                    build_sdk.external_rust_spec(architecture),
-                    ("mips64-openwrt-linux-musl", "mips64-openwrt-linux-musl"),
-                )
-        self.assertIsNotNone(build_sdk.external_rust_spec("armeb_xscale"))
-        self.assertIsNotNone(build_sdk.external_rust_spec("mips64el_mips64r2"))
-        self.assertIsNone(build_sdk.external_rust_spec("x86_64"))
-        self.assertIsNone(build_sdk.external_rust_spec("aarch64_cortex-a53"))
 
     def test_disabled_config_replaces_prior_comment(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -240,23 +240,12 @@ jobs:
           restore-keys: |
             rustwrt-input-v3-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ hashFiles('ci/targets.json', 'ci/sdk_cache.py') }}-
             rustwrt-v2-${{ runner.os }}-${{ matrix.legacy_cache_id }}-${{ hashFiles('ci/targets.json', 'ci/sdk_cache.py') }}-
-      - name: Restore cargo registry, rustup nightly and cargo target cache
+      - name: Restore C compiler cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.rustup/toolchains/nightly-2026-12-16-x86_64-unknown-linux-gnu
-            ${{ runner.temp }}/rustwrt-cache/cargo-target
-            ${{ runner.temp }}/rustwrt-cache/prebuilt
-            ${{ runner.temp }}/rustwrt-cache/ccache
-          # SDK digest protects architecture/ABI; Rust prebuild identity and
-          # ccache independently validate their inputs. No package output.
-          key: rustwrt-cargo-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-nightly-2026-12-16-${{ hashFiles('utils/sponsorblocktv/rust/Cargo.lock', 'ci/targets.json', 'ci/build_sdk.py', 'ci/rust-targets/*.json') }}-${{ github.run_id }}
-          restore-keys: |
-            rustwrt-cargo-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-nightly-2026-12-16-${{ hashFiles('utils/sponsorblocktv/rust/Cargo.lock', 'ci/targets.json', 'ci/build_sdk.py', 'ci/rust-targets/*.json') }}-
-            rustwrt-cargo-v2-${{ runner.os }}-${{ matrix.sdk_sha256 }}-nightly-2026-12-16-1524d2db833158e4966e75dbe6298430eab3e7fe5deafd204b644a1e4b02f727-
-            rustwrt-cargo-v1-${{ runner.os }}-${{ matrix.legacy_cache_id }}-nightly-2026-12-16-${{ hashFiles('utils/sponsorblocktv/rust/Cargo.lock', 'ci/targets.json', 'ci/build_sdk.py', 'ci/rust-targets/*.json') }}-
+          path: ${{ runner.temp }}/rustwrt-cache/ccache
+          key: rustwrt-ccache-v1-${{ runner.os }}-${{ matrix.sdk_sha256 }}-${{ github.run_id }}
+          restore-keys: rustwrt-ccache-v1-${{ runner.os }}-${{ matrix.sdk_sha256 }}-
       - name: Restore pristine extracted SDK cache
         id: pristine-sdk
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -298,7 +287,7 @@ jobs:
             rustwrt-build-v2-${{ runner.os }}-${{ matrix.id }}-
       - name: Prepare per-shard verified SDK and source caches
         run: |
-          mkdir -p "$RUNNER_TEMP/rustwrt-cache"/{sdk,feeds,sources,sdk-extracted,compiled,cargo-target,prebuilt,ccache}
+          mkdir -p "$RUNNER_TEMP/rustwrt-cache"/{sdk,feeds,sources,sdk-extracted,compiled,ccache}
           touch "$RUNNER_TEMP/rustwrt-cache-build-start"
       - name: Prepare build shard
         env:
@@ -340,8 +329,6 @@ jobs:
           RUSTWRT_SOURCE_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sources
           RUSTWRT_EXTRACTED_SDK_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sdk-extracted
           RUSTWRT_COMPILED_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/compiled
-          RUSTWRT_CARGO_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/cargo-target
-          RUSTWRT_PREBUILT_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/prebuilt
           RUSTWRT_CCACHE_DIR: ${{ runner.temp }}/rustwrt-cache/ccache
         run: python ci/build_shard.py --shard "$RUNNER_TEMP/build/shard.json" --output "$RUNNER_TEMP/build/output"
       - name: Prune oversized SDK and build caches

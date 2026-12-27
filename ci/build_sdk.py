@@ -18,7 +18,7 @@ from package_formats import abi_dependencies, inspect_apk, inspect_ipk
 from sdk_cache import cached_sdk_download, update_feeds
 from prepared_sdk_cache import restore_extracted_sdk, store_extracted_sdk
 from sdk_kmod_guard import UnsafeCandidate, config_dict, digest, kernel_identity
-from sdk_kmod_transaction import (ExperimentRejected, KmodTransaction, EXTRA_OPENSSL_ROOT, baseline_signature, kernel_directory, kernel_recipe_proof)
+from sdk_kmod_transaction import (ExperimentRejected, KmodTransaction, baseline_signature, kernel_directory, kernel_recipe_proof)
 from sdk_kmod_policy import BASELINE, GUARDED, qualified, validate_result_policy
 
 
@@ -212,182 +212,6 @@ def prepare_sdk_mode(sdk: Path, entry: dict[str, object]) -> None:
 # Architectures OpenWrt's rust/host cannot target (RUST_ARCH_DEPENDS rejects
 # them at defconfig). CI cross-builds SponsorBlockTV with a pinned nightly
 # and -Z build-std, linking against the SDK toolchain/sysroot, then hands
-# the binaries to the SDK packaging step via SPONSORBLOCKTV_PREBUILT_DIR.
-EXTERNAL_RUST_TOOLCHAIN = "nightly-2026-12-16"
-EXTERNAL_RUST_TARGETS = {
-    # architecture: (cargo --target argument, target name for env vars)
-    "armeb_xscale": ("ci/rust-targets/armeb-unknown-linux-musleabi.json", "armeb-unknown-linux-musleabi"),
-    "mips64_mips64r2": ("mips64-openwrt-linux-musl", "mips64-openwrt-linux-musl"),
-    "mips64_octeonplus": ("mips64-openwrt-linux-musl", "mips64-openwrt-linux-musl"),
-    "mips64el_mips64r2": ("ci/rust-targets/mips64el-openwrt-linux-musl.json", "mips64el-openwrt-linux-musl"),
-}
-
-
-def external_rust_spec(architecture: str) -> tuple[str, str] | None:
-    """Return the external-Rust target for a package architecture.
-
-    The SponsorBlockTV Makefile switches to external Rust by ARCH
-    (armeb/mips64/mips64el), so every architecture variant of those
-    families needs a target here; an exact-name miss must not silently
-    drop SPONSORBLOCKTV_PREBUILT_DIR and fail packaging. Variants share
-    the family target and link against their own SDK sysroot.
-    """
-    spec = EXTERNAL_RUST_TARGETS.get(architecture)
-    if spec is not None:
-        return spec
-    if architecture.startswith("armeb_"):
-        return EXTERNAL_RUST_TARGETS["armeb_xscale"]
-    if architecture.startswith("mips64el_"):
-        return EXTERNAL_RUST_TARGETS["mips64el_mips64r2"]
-    if architecture.startswith("mips64_"):
-        return EXTERNAL_RUST_TARGETS["mips64_mips64r2"]
-    return None
-
-
-def prebuilt_cache_identity(entry, root: Path, sdk: Path, architecture: str, target_arg: str, target_name: str) -> tuple[Path, str]:
-    """Bind native prebuilt bytes to exact Rust, SDK and resolved build configuration."""
-    digest = hashlib.sha256()
-    digest.update(architecture.encode())
-    digest.update(EXTERNAL_RUST_TOOLCHAIN.encode())
-    digest.update(str(entry.get("sdk_sha256", "")).encode())
-    crate = root / "utils" / "sponsorblocktv" / "rust"
-    for path in sorted(crate.rglob("*")):
-        if path.is_file() and "target" not in path.relative_to(crate).parts:
-            digest.update(str(path.relative_to(crate)).encode())
-            digest.update(path.read_bytes())
-    if target_arg.endswith(".json"):
-        digest.update((root / target_arg).read_bytes())
-    # Packaging format alone changes no Rust code. All other actual config
-    # values, including Kmods, and evaluated metadata enter the key. This
-    # safely permits exact paired APK/IPK reuse but never across a conflicting
-    # option or different closure. Version 2 requires byte integrity metadata.
-    symbols = config_dict((sdk / ".config").read_text())
-    symbols.pop("CONFIG_USE_APK", None)
-    digest.update(b"prebuilt-v2\0")
-    # Bind built-in target mappings as well as JSON targets, and the exact
-    # builder recipe (cargo args, linker/env flags, feature policy). A future
-    # shared-builder edit must not silently reuse an older binary.
-    for value in (target_arg, target_name):
-        digest.update(value.encode() + b"\0")
-    digest.update((root / "ci/build_sdk.py").read_bytes())
-    digest.update(str(sorted(symbols.items())).encode())
-    for name in ("tmp/.packageinfo", "tmp/.packagedeps"):
-        digest.update((sdk / name).read_bytes())
-    key = digest.hexdigest()
-    cache_root = Path(os.environ.get("RUSTWRT_PREBUILT_CACHE_DIR", root / ".cache" / "rustwrt-prebuilt"))
-    return cache_root / f"{architecture}-v2-{key}", key
-
-
-def prebuilt_cache_identity_or_none(entry, root: Path, sdk: Path, architecture: str, target_arg: str, target_name: str):
-    try:
-        return prebuilt_cache_identity(entry, root, sdk, architecture, target_arg, target_name)
-    except (OSError, ValueError, UnicodeError) as exc:
-        # An unfamiliar baseline SDK config cannot authorize cache reuse, but
-        # must not prevent the ordinary native Rust build.
-        print(f"::notice::External Rust prebuilt cache unavailable: {type(exc).__name__}", flush=True)
-        return None
-
-
-def verified_prebuilt(cache_dir: Path, key: str, binaries: tuple[str, ...]) -> bool:
-    try:
-        if cache_dir.is_symlink() or (cache_dir / "manifest.json").is_symlink():
-            return False
-        manifest = load_json(cache_dir / "manifest.json")
-        if not isinstance(manifest, dict) or manifest.get("key") != key or set(manifest.get("files", {})) != set(binaries):
-            return False
-        return all((cache_dir / name).is_file() and not (cache_dir / name).is_symlink()
-                   and (cache_dir / name).stat().st_size == manifest["files"][name]["size"]
-                   and sha256_file(cache_dir / name) == manifest["files"][name]["sha256"]
-                   for name in binaries)
-    except (OSError, TypeError, ValueError, KeyError):
-        return False
-
-
-def external_rust_prebuilt(entry, root: Path, sdk: Path, temporary: Path, *,
-                           isolated: bool = False, verify=None) -> Path | None:
-    """Cross-build sponsorblocktv binaries for external-Rust architectures."""
-    architecture = str(entry.get("architecture", ""))
-    spec = external_rust_spec(architecture)
-    if spec is None:
-        return None
-    target_arg, target_name = spec
-    cache = prebuilt_cache_identity_or_none(entry, root, sdk, architecture, target_arg, target_name)
-    cache_dir, cache_key = cache if cache else (temporary / "uncacheable-prebuilt", "")
-    if isolated:
-        cache_dir = temporary / "experimental-prebuilt-cache"
-    binaries = ("sponsorblocktv-cast-bridge", "sponsorblocktv-engine")
-    if cache and verified_prebuilt(cache_dir, cache_key, binaries):
-        print(f"Reusing cached external-Rust prebuilt {cache_dir}", flush=True)
-        prebuilt = temporary / "prebuilt"
-        prebuilt.mkdir(parents=True, exist_ok=True)
-        for binary in binaries:
-            shutil.copy2(cache_dir / binary, prebuilt / binary)
-        return prebuilt
-    if target_arg.endswith(".json"):
-        target_arg = str(root / target_arg)
-    # OpenSSL headers/libs must exist in the SDK staging dir before cargo.
-    live(["make", "package/feeds/base/openssl/compile", "-j4", "V=sc"], sdk)
-    if verify is not None:
-        verify("external OpenSSL prebuild")
-    staging_candidates = sorted(sdk.glob("staging_dir/target-*/usr/include/openssl/ssl.h"))
-    if not staging_candidates:
-        raise RuntimeError("libopenssl headers not found in SDK staging dir")
-    staging_usr = staging_candidates[0].parents[2]
-    toolchain_bins = sorted(sdk.glob("staging_dir/toolchain-*/bin/*-openwrt-linux-*-gcc"))
-    toolchain_bins = [b for b in toolchain_bins if "musl" in b.name]
-    if not toolchain_bins:
-        raise RuntimeError("SDK musl gcc not found")
-    gcc = toolchain_bins[0]
-    env = dict(os.environ)
-    env["PATH"] = str(Path.home() / ".cargo" / "bin") + os.pathsep + env.get("PATH", "")
-    # Ensure the pinned nightly with rust-src (build-std) is available.
-    probe = subprocess.run(
-        ["rustup", "run", EXTERNAL_RUST_TOOLCHAIN, "rustc", "--version"],
-        capture_output=True, text=True, env=env,
-    )
-    if probe.returncode != 0:
-        live(["rustup", "toolchain", "install", EXTERNAL_RUST_TOOLCHAIN,
-              "--profile", "minimal", "--component", "rust-src"], root, env)
-    env_key = target_name.upper().replace("-", "_")
-    env[f"CARGO_TARGET_{env_key}_LINKER"] = str(gcc)
-    env[f"CC_{target_name.replace('-', '_')}"] = str(gcc)
-    env[f"AR_{target_name.replace('-', '_')}"] = str(gcc).rsplit("-gcc", 1)[0] + "-ar"
-    env["OPENSSL_NO_VENDOR"] = "1"
-    env["OPENSSL_STATIC"] = "0"
-    env["OPENSSL_DIR"] = str(staging_usr)
-    env["OPENSSL_INCLUDE_DIR"] = str(staging_usr / "include")
-    env["OPENSSL_LIB_DIR"] = str(staging_usr / "lib")
-    env["STAGING_DIR"] = str(sdk / "staging_dir")
-    cargo_target_dir = temporary / "cargo-target"
-    env["CARGO_TARGET_DIR"] = str(cargo_target_dir)
-    crate = root / "utils" / "sponsorblocktv" / "rust"
-    live([
-        "cargo", f"+{EXTERNAL_RUST_TOOLCHAIN}", "build", "--release", "--locked",
-        "--features", "discovery",
-        "--bin", "sponsorblocktv-cast-bridge", "--bin", "sponsorblocktv-engine",
-        "-Z", "build-std=std,panic_abort", "-Z", "json-target-spec",
-        "--target", target_arg,
-    ], crate, env)
-    built_dir = cargo_target_dir / target_name / "release"
-    prebuilt = temporary / "prebuilt"
-    prebuilt.mkdir(parents=True, exist_ok=True)
-    for binary in ("sponsorblocktv-cast-bridge", "sponsorblocktv-engine"):
-        source = built_dir / binary
-        if not source.is_file():
-            raise RuntimeError(f"external Rust build produced no {binary}")
-        shutil.copy2(source, prebuilt / binary)
-    # Populate the shared prebuilt cache so the paired APK/IPK entry and
-    # later runs reuse these binaries instead of rebuilding with cargo.
-    if cache:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        for binary in binaries:
-            shutil.copy2(prebuilt / binary, cache_dir / binary)
-        save_json(cache_dir / "manifest.json", {"key": cache_key, "files": {
-            binary: {"size": (cache_dir / binary).stat().st_size,
-                     "sha256": sha256_file(cache_dir / binary)} for binary in binaries
-        }})
-    return prebuilt
-
 
 def strip_unneeded_kernel_packages(config: Path, keep: set[str]) -> None:
     """Deselect SDK-default packages before building the selected ones.
@@ -463,7 +287,7 @@ def compile_selected_packages(sdk: Path, names: list[str], entry: dict[str, obje
     if not SPONSORBLOCKTV_BUILD_ROOTS.isdisjoint(names):
         command.append("SPONSORBLOCKTV_NATIVE_ABI=" + safe_id(str(entry["sdk_id"])))
         if prebuilt is not None:
-            command.append(f"SPONSORBLOCKTV_PREBUILT_DIR={prebuilt}")
+            raise ValueError("embedded SponsorBlockTV Rust Core prebuild is no longer supported")
     try:
         makefile.write_bytes(original.replace(marker, marker + injected, 1))
         live(command, sdk)
@@ -506,15 +330,8 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
         selected = sorted({str(package["name"]) for package in entry["packages"]})
         for name in selected:
             live(["./scripts/feeds", "install", "-p", "rustwrt", name], sdk)
-        # SponsorBlockTV explicitly includes the rust host makefile from
-        # feeds/packages/lang/rust; ensure its source package is installed.
-        external_rust = external_rust_spec(str(entry.get("architecture", ""))) is not None
-        needs_sponsorblocktv = not SPONSORBLOCKTV_BUILD_ROOTS.isdisjoint(selected)
-        if needs_sponsorblocktv and not external_rust:
-            live(["./scripts/feeds", "install", "-p", "packages", "rust"], sdk)
-        if needs_sponsorblocktv and external_rust:
-            # External-Rust prebuild needs target OpenSSL in staging first.
-            live(["./scripts/feeds", "install", "-p", "packages", "openssl"], sdk)
+        # SponsorBlockTV Core is released by the standalone repository.
+        # This SDK compiles only the backend's native ucode module and packaging.
 
         # scripts/feeds install refreshes .config with make defconfig.
         # Set CONFIG_USE_APK only after all feed installations to prevent
@@ -544,7 +361,7 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
         if policy == GUARDED:
             if not qualified(entry):
                 raise ValueError("unqualified planned Kmod policy")
-            extra_roots = [EXTRA_OPENSSL_ROOT] if needs_sponsorblocktv and external_rust else []
+            extra_roots = []
             try:
                 reaches_kernel, dag_sha = kernel_recipe_proof(sdk, selected, extra_roots)
                 if not reaches_kernel:
@@ -583,7 +400,7 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
                 original_signature = baseline_signature(sdk)
                 transaction = KmodTransaction(
                     sdk, temporary / "kmod-baseline", selected,
-                    [EXTRA_OPENSSL_ROOT] if needs_sponsorblocktv and external_rust else [],
+                    [],
                 )
                 proof = transaction.prepare(live)
                 print(f"Experimental native Kmod closure: {proof['baseline_kmods']} -> {proof['candidate_kmods']}", flush=True)
@@ -593,20 +410,8 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
                 raise RuntimeError(f"SDK package format is {actual_format}, expected {entry['format']}")
             supported = []
             unsupported = []
-            # Cross-build external-Rust binaries once per entry. The prebuilt
-            # dir is passed to the aggregate package command below, not only to
-            # sponsorblocktv itself: a dependent package (luci-app) can pull
-            # sponsorblocktv into the shared make invocation, which must not
-            # compile it without SPONSORBLOCKTV_PREBUILT_DIR.
+            # Never compile or package the externally managed Rust Core.
             prebuilt = None
-            if needs_sponsorblocktv and external_rust:
-                prebuilt = (external_rust_prebuilt(entry, root, sdk, temporary, isolated=isolated,
-                                                      verify=transaction.verify if transaction else None)
-                            if isolated or transaction else external_rust_prebuilt(entry, root, sdk, temporary))
-                if prebuilt is None:
-                    raise RuntimeError(
-                        f"external Rust prebuilt unavailable for {entry.get('architecture')}"
-                    )
             for package in entry["packages"]:
                 name = str(package["name"])
                 if f"{package_symbol(name)}=m" not in config_text and f"{package_symbol(name)}=y" not in config_text:

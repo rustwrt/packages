@@ -111,53 +111,31 @@ class TransitionTests(unittest.TestCase):
         with mock.patch.object(detect_changes.subprocess, "run", side_effect=mismatch):
             self.assertTrue(detect_changes.resolve(paths, [], scoped=detect_changes.scoped_changes(Path("."), "old", "new", paths))["global_change"])
 
-    def test_unknown_sdk_config_only_disables_cache(self):
-        import build_sdk
+    def test_external_core_migration_exact_scope(self):
+        import subprocess
         from unittest import mock
-        with mock.patch.object(build_sdk, "prebuilt_cache_identity", side_effect=ValueError("unsupported config")):
-            self.assertIsNone(build_sdk.prebuilt_cache_identity_or_none({}, Path("."), Path("."), "arch", "target", "target-name"))
-
-    def test_prebuilt_identity_binds_target_and_recipe(self):
-        import build_sdk
-        import tempfile
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            (root / "ci").mkdir()
-            (root / "ci/build_sdk.py").write_text("recipe-v1")
-            sdk = root / "sdk"
-            (sdk / "tmp").mkdir(parents=True)
-            (sdk / ".config").write_text("CONFIG_USE_APK=y\nCONFIG_FEATURE=y\n")
-            (sdk / "tmp/.packageinfo").write_text("metadata")
-            (sdk / "tmp/.packagedeps").write_text("dependencies")
-            def key(arg="builtin", target="target-name"):
-                return build_sdk.prebuilt_cache_identity(entry(), root, sdk, "arch", arg, target)[1]
-            original = key()
-            self.assertNotEqual(original, key("other"))
-            self.assertNotEqual(original, key(target="other"))
-            (sdk / ".config").write_text("# CONFIG_USE_APK is not set\nCONFIG_FEATURE=y\n")
-            self.assertEqual(original, key())
-            (sdk / ".config").write_text("# CONFIG_USE_APK is not set\nCONFIG_FEATURE=n\n")
-            self.assertNotEqual(original, key())
-            (sdk / ".config").write_text("CONFIG_USE_APK=y\nCONFIG_FEATURE=y\n")
-            (root / "ci/build_sdk.py").write_text("recipe-v2")
-            self.assertNotEqual(original, key())
-
-    def test_prebuilt_requires_exact_binary_manifest(self):
-        import tempfile
-        import build_sdk
-        from common import save_json, sha256_file
-        with tempfile.TemporaryDirectory() as temp:
-            cache = Path(temp)
-            binary = cache / "engine"
-            binary.write_bytes(b"actual")
-            self.assertFalse(build_sdk.verified_prebuilt(cache, "key", ("engine",)))
-            save_json(cache / "manifest.json", {"key": "key", "files": {
-                "engine": {"size": binary.stat().st_size, "sha256": sha256_file(binary)}}})
-            self.assertTrue(build_sdk.verified_prebuilt(cache, "key", ("engine",)))
-            self.assertFalse(build_sdk.verified_prebuilt(cache, "other", ("engine",)))
-            binary.write_bytes(b"broken")
-            self.assertFalse(build_sdk.verified_prebuilt(cache, "key", ("engine",)))
-
+        import detect_changes
+        pairs = detect_changes.EXTERNAL_CORE_TRANSITION
+        paths = list(pairs)
+        packages = [{"name":"sponsorblocktv","path":"utils/sponsorblocktv"},
+                    {"name":"luci-app-sponsorblocktv","path":"luci/luci-app-sponsorblocktv","local_dependencies":["sponsorblocktv"]},
+                    {"name":"luci-i18n-sponsorblocktv-vi","path":"luci/luci-i18n-sponsorblocktv-vi","local_dependencies":["luci-app-sponsorblocktv"]},
+                    {"name":"warp","path":"net/warp"}]
+        def complete(args, **kwargs):
+            ref,path = args[-1].split(":",1)
+            value = pairs[path][0 if ref=="old" else 1]
+            return subprocess.CompletedProcess(args,0 if value else 1,value+"\n" if value else "")
+        with mock.patch.object(detect_changes.subprocess,"run",side_effect=complete):
+            scoped = detect_changes.scoped_changes(Path("."),"old","new",paths)
+            result = detect_changes.resolve(paths,packages,scoped=scoped)
+            self.assertFalse(result["global_change"])
+            self.assertEqual(set(result["packages"]),{"sponsorblocktv","luci-app-sponsorblocktv","luci-i18n-sponsorblocktv-vi"})
+            incomplete = paths[:-1]
+            self.assertTrue(detect_changes.resolve(incomplete,packages,scoped=detect_changes.scoped_changes(Path("."),"old","new",incomplete))["global_change"])
+        def mismatch(args, **kwargs):
+            return subprocess.CompletedProcess(args,0,"different") if args[-1]=="new:ci/build_sdk.py" else complete(args,**kwargs)
+        with mock.patch.object(detect_changes.subprocess,"run",side_effect=mismatch):
+            self.assertTrue(detect_changes.resolve(paths,packages,scoped=detect_changes.scoped_changes(Path("."),"old","new",paths))["global_change"])
 
 if __name__ == "__main__":
     unittest.main()

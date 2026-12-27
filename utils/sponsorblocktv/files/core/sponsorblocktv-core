@@ -1,0 +1,341 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Manage the external static SponsorBlockTV Core. No package installation or
+# unsigned execution is permitted. Only this fixed repository is trusted.
+set -eu
+umask 077
+ROOT=/usr/lib/sponsorblocktv-core
+KEY=/usr/share/sponsorblocktv/core-release.pub
+ARCHES=/usr/share/sponsorblocktv/core-architectures.json
+COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc
+REPO=https://github.com/rustwrt/sponsorblocktv-core/releases/download/stable
+RUNTIME=/var/run/sponsorblocktv-core
+BINS='sponsorblocktv-engine sponsorblocktv-cast-bridge sponsorblocktvctl'
+# Never read arbitrary config as shell commands.
+ARCH=$(sed -n "s/^DISTRIB_ARCH=['\"]\{0,1\}\([a-zA-Z0-9_.-]*\)['\"]\{0,1\}$/\1/p" /etc/openwrt_release 2>/dev/null | head -n1)
+case "$ARCH" in ''|*[!a-zA-Z0-9_.-]*) ARCH=unknown;; esac
+# No executable is selected by environment variables, RPC input or user URLs.
+is_digest() { [ "${#1}" = 64 ] || return 1; case "$1" in *[!0-9a-f]*) return 1;; *) return 0;; esac; }
+is_uint() { case "$1" in ''|*[!0-9]*) return 1;; esac; [ "${#1}" -le 9 ]; }
+field() { jsonfilter -i "$1" -e "$2" 2>/dev/null; }
+hash() { sha256sum "$1" | awk '{print $1}'; }
+bytes() { wc -c < "$1" | tr -d ' '; }
+private_dir() {
+    [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c '%u:%a' "$1")" = 0:700 ]
+}
+init_dirs() {
+    [ ! -L "$ROOT" ] && [ ! -L "$RUNTIME" ] || return 1
+    mkdir -m 700 -p "$ROOT" "$RUNTIME" "$ROOT/releases"
+    private_dir "$ROOT" && private_dir "$RUNTIME" && private_dir "$ROOT/releases"
+}
+state() { printf '%s\n' "$1" > "$RUNTIME/state.new"; mv -f "$RUNTIME/state.new" "$RUNTIME/state"; }
+trusted_key() {
+    [ -f "$KEY" ] && [ ! -L "$KEY" ] && [ "$(stat -c '%u:%a' "$KEY")" = 0:644 ]
+}
+current_id() {
+    local id
+    [ -L "$ROOT/current" ] || return 1
+    id=$(readlink "$ROOT/current") || return 1
+    case "$id" in releases/*) id=${id#releases/};; *) return 1;; esac
+    is_digest "$id" || return 1
+    private_dir "$ROOT/releases/$id" || return 1
+    printf '%s\n' "$id"
+}
+installed() {
+    local id d b
+    id=$(current_id) || return 1
+    d="$ROOT/releases/$id"
+    for b in $BINS; do
+        [ -f "$d/$b" ] && [ ! -L "$d/$b" ] &&
+            [ "$(stat -c '%u:%a' "$d/$b")" = 0:755 ] || return 1
+    done
+}
+verify_elf() {
+    file=$1
+    t="@.targets[\"$ARCH\"]"
+    class=$(field "$ARCHES" "$t.class")
+    endian=$(field "$ARCHES" "$t.endian")
+    machine=$(field "$ARCHES" "$t.machine")
+    mask=$(field "$ARCHES" "$t.flags_mask")
+    value=$(field "$ARCHES" "$t.flags_value")
+    case "$class" in 32) c=1; off=36;; 64) c=2; off=48;; *) return 1;; esac
+    case "$endian" in little) e=1;; big) e=2;; *) return 1;; esac
+    # File is already authenticated by signed manifest digest. Header check
+    # additionally enforces the local architecture rather than trusting a label.
+    set -- $(od -An -v -N 20 -tu1 "$file")
+    [ "$#" = 20 ] && [ "$1 $2 $3 $4" = "127 69 76 70" ] &&
+        [ "$5" = "$c" ] && [ "$6" = "$e" ] || return 1
+    shift 18
+    if [ "$e" = 1 ]; then actual=$(( $1 + 256 * $2 )); else actual=$(( 256 * $1 + $2 )); fi
+    [ "$actual" = "$machine" ] || return 1
+    set -- $(od -An -v -j "$off" -N 4 -tu1 "$file")
+    [ "$#" = 4 ] || return 1
+    if [ "$e" = 1 ]; then flags=$(( $1 | ($2 << 8) | ($3 << 16) | ($4 << 24) ))
+    else flags=$(( $4 | ($3 << 8) | ($2 << 16) | ($1 << 24) )); fi
+    [ "$(( flags & mask ))" = "$(( value & mask ))" ]
+}
+status() {
+    if installed; then
+        version=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.core_version' || :)
+        case "$version" in ''|*[!0-9.]*) version=unknown;; esac
+        revision=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.build_revision' || :)
+        is_uint "$revision" || revision=0
+        available_version='' available_revision=0
+        if [ -f "$RUNTIME/available" ] && [ ! -L "$RUNTIME/available" ]; then
+            read -r available_version available_revision < "$RUNTIME/available" || :
+            printf '%s\n' "$available_version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' || available_version=''
+            is_uint "$available_revision" || available_revision=0
+        fi
+        printf '{"schema":1,"state":"ready","version":"%s","revision":%s,"arch":"%s","available_version":"%s","available_revision":%s}\n' "$version" "$revision" "$ARCH" "$available_version" "$available_revision"
+    elif [ -f "$RUNTIME/state" ]; then
+        result=$(cat "$RUNTIME/state")
+        case "$result" in downloading|verifying|unsupported_arch|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
+        [ "$result" != ready ] || result=failed
+        if [ "$result" = trust_key_missing ] && trusted_key; then result=not_installed; fi
+        case "$result" in downloading|verifying)
+            # A stale status must never leave LuCI polling forever.
+            if (flock -n 8) 8>"$RUNTIME/lock"; then result=failed; fi;;
+        esac
+        printf '{"schema":1,"state":"%s","arch":"%s"}\n' "$result" "$ARCH"
+    elif ! trusted_key; then
+        printf '{"schema":1,"state":"trust_key_missing","arch":"%s"}\n' "$ARCH"
+    else
+        printf '{"schema":1,"state":"not_installed","arch":"%s"}\n' "$ARCH"
+    fi
+}
+download() {
+    # Caller constructs path using fixed repository plus tightly validated tag
+    # and arch. TLS mandatory even on redirects; no insecure options.
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --max-redirs 5 --connect-timeout 10 --max-time "${4:-180}" --max-filesize "$3" \
+        --output "$2" "$1" &&
+        [ "$(bytes "$2")" -le "$3" ]
+}
+activate() {
+    # mv -T is required to replace a symlink to a directory, never traverse it.
+    ln -s "releases/$1" "$ROOT/current.new"
+    mv -Tf "$ROOT/current.new" "$ROOT/current"
+}
+install_core() {
+    init_dirs || return 1
+    exec 9>"$RUNTIME/lock"
+    flock -n 9 || return 75
+    if [ "${1:-}" = ensure ] && installed; then return 0; fi
+    if [ "${1:-}" != check ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
+        state update_required; return 1
+    fi
+    if [ "${1:-}" = check ] && [ -f "$RUNTIME/last-check" ]; then
+        last=$(cat "$RUNTIME/last-check")
+        now=$(date +%s)
+        case "$last" in ''|*[!0-9]*) last=0;; esac
+        if [ "$now" -ge "$last" ] && [ "$((now-last))" -lt 1800 ]; then return 0; fi
+    fi
+    if ! trusted_key; then state trust_key_missing; return 1; fi
+    state downloading
+    TMP=$(mktemp -d "$ROOT/.stage.XXXXXX")
+    cleanup() { rm -rf -- "$TMP"; rm -f "$ROOT/current.new"; }
+    trap cleanup EXIT
+    trap 'exit 1' HUP INT TERM
+    # Stable is the single mutable release tag. A replacement may briefly
+    # be absent or expose a mismatched manifest/signature. Retry the *pair*
+    # without accepting unsigned data or disturbing an installed Core.
+    signed=0 signature_bad=0
+    for delay in 0 2 4; do
+        [ "$delay" = 0 ] || sleep "$delay"
+        state downloading
+        rm -f -- "$TMP/manifest.json" "$TMP/manifest.sig"
+        if download "$REPO/manifest.json" "$TMP/manifest.json" 524288 20 &&
+           download "$REPO/manifest.sig" "$TMP/manifest.sig" 1024 20; then
+            state verifying
+            if usign -V -m "$TMP/manifest.json" -x "$TMP/manifest.sig" -p "$KEY" >/dev/null 2>&1; then
+                signed=1; break
+            fi
+            signature_bad=1
+        fi
+    done
+    if [ "$signed" != 1 ]; then
+        if [ "$signature_bad" = 1 ]; then state signature_invalid; else state failed; fi
+        return 1
+    fi
+    m="$TMP/manifest.json"
+    [ "$(field "$m" '@.schema')" = 2 ] && [ "$(field "$m" '@.repository')" = rustwrt/sponsorblocktv-core ] &&
+        [ "$(field "$m" '@.protocol_api')" = 1 ] && [ "$(field "$m" '@.channel')" = stable ] || { state update_required; return 1; }
+    tag=$(field "$m" '@.release_tag')
+    version=$(field "$m" '@.core_version')
+    revision=$(field "$m" '@.build_revision')
+    sequence=$(field "$m" '@.sequence')
+    source=$(field "$m" '@.source_sha')
+    issued=$(field "$m" '@.issued_at')
+    expires=$(field "$m" '@.expires_at')
+    now=$(date +%s)
+    # Credible wall clock; use 10-digit seconds and bound replay window.
+    case "$issued:$expires:$now" in *[!0-9:]*|*::*|:*|*:) state failed; return 1;; esac
+    [ "${#issued}" = 10 ] && [ "${#expires}" = 10 ] && [ "${#now}" = 10 ] &&
+        [ "$now" -ge 1577836800 ] && [ "$issued" -le "$((now+300))" ] &&
+        [ "$expires" -gt "$now" ] && [ "$expires" -gt "$issued" ] &&
+        [ "$((expires-issued))" -le 604800 ] || { state update_required; return 1; }
+    # The signed target partition must be complete: 35, or exactly the
+    # accepted 33 plus the explicit two temporarily unsupported CPUs.
+    ucode "$COVERAGE" "$m" "$ARCHES" || { state update_required; return 1; }
+    case "$version" in ''|*[!0-9.]*) state failed; return 1;; esac
+    printf '%s\n' "$version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' || { state failed; return 1; }
+    is_uint "$revision" && is_uint "$sequence" || { state failed; return 1; }
+    [ "$sequence" -gt 0 ] || { state failed; return 1; }
+    [ "$tag" = stable ] || { state failed; return 1; }
+    [ "${#source}" = 40 ] && case "$source" in *[!0-9a-f]*) false;; *) true;; esac || { state failed; return 1; }
+    id=$(hash "$m")
+    high="$ROOT/highwater"
+    if [ -f "$high" ]; then
+        read -r previous previous_id ov or < "$high" || return 1
+        is_uint "$previous" && is_digest "$previous_id" || return 1
+        [ "$sequence" -ge "$previous" ] || { state update_required; return 1; }
+        [ "$sequence" -ne "$previous" ] || [ "$id" = "$previous_id" ] || { state update_required; return 1; }
+        # Legacy high-water records have two columns; recover their signed
+        # installed metadata. New records retain version/revision explicitly
+        # so a same-binary freshness renewal need not create a release dir.
+        if [ -z "${ov:-}" ] && [ -z "${or:-}" ]; then
+            old_manifest="$ROOT/releases/$previous_id/manifest.json"
+            if [ -f "$old_manifest" ]; then
+                ov=$(field "$old_manifest" '@.core_version')
+                or=$(field "$old_manifest" '@.build_revision')
+            fi
+        fi
+        if [ -n "${ov:-}" ] || [ -n "${or:-}" ]; then
+            printf '%s\n' "$ov" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' && is_uint "$or" || { state failed; return 1; }
+            # Compare numeric semantic-version components plus revision.
+            awk -v a="$version.$revision" -v b="$ov.$or" 'BEGIN {split(a,x,".");split(b,y,"."); for(i=1;i<=4;i++){if(x[i]+0>y[i]+0)exit 0; if(x[i]+0<y[i]+0)exit 1}; exit 0}' ||
+                { state update_required; return 1; }
+        fi
+    fi
+    # Exact arch lookup, never fall back to related CPU or architecture.
+    [ "$ARCH" != unknown ] && [ -n "$(field "$ARCHES" "@.targets[\"$ARCH\"].class")" ] || { state unsupported_arch; return 1; }
+    t="@.targets[\"$ARCH\"]"
+    archive=$(field "$m" "$t.archive.name" || :)
+    [ -n "$archive" ] || { state unsupported_arch; return 1; }
+    # Generation-bound name only, never use an arbitrary URL/path.
+    [ "$archive" = "sponsorblocktv-core_${version}-r${revision}_${ARCH}.tar.gz" ] || { state failed; return 1; }
+    sum=$(field "$m" "$t.archive.sha256")
+    size=$(field "$m" "$t.archive.size")
+    is_digest "$sum" && is_uint "$size" && [ "$size" -gt 0 ] && [ "$size" -le 67108864 ] || { state failed; return 1; }
+    if installed; then
+        installed_manifest="$ROOT/releases/$(current_id)/manifest.json"
+        iv=$(field "$installed_manifest" '@.core_version')
+        ir=$(field "$installed_manifest" '@.build_revision')
+        cmp=$(awk -v a="$version.$revision" -v b="$iv.$ir" 'BEGIN {split(a,x,".");split(b,y,".");for(i=1;i<=4;i++){if(x[i]+0>y[i]+0){print 1;exit};if(x[i]+0<y[i]+0){print -1;exit}};print 0}')
+        if [ "$cmp" = -1 ]; then state update_required; return 1; fi
+        if [ "$cmp" = 0 ]; then
+            # Same version/revision must never identify different content.
+            for b in $BINS; do
+                [ "$(field "$installed_manifest" "$t.binaries[\"$b\"].sha256")" = "$(field "$m" "$t.binaries[\"$b\"].sha256")" ] || { state update_required; return 1; }
+            done
+            # Fresh signed metadata for identical binaries may advance
+            # sequence without redownloading them or modifying the current dir.
+            printf '%s %s %s %s\n' "$sequence" "$id" "$version" "$revision" > "$ROOT/highwater.new"
+            mv -f "$ROOT/highwater.new" "$high"
+            rm -f "$RUNTIME/available"
+            printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
+            state ready
+            return 0
+        fi
+    fi
+    if [ "${1:-}" = check ]; then
+        # Discovery only: record authenticated compatible version; no binary
+        # download, executable or configuration changes while service is live.
+        printf '%s %s\n' "$version" "$revision" > "$RUNTIME/available.new"
+        mv -f "$RUNTIME/available.new" "$RUNTIME/available"
+        printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
+        return 0
+    fi
+    state downloading
+    if ! download "$REPO/$archive" "$TMP/core.tar.gz" "$size" ||
+       [ "$(bytes "$TMP/core.tar.gz")" != "$size" ] || [ "$(hash "$TMP/core.tar.gz")" != "$sum" ]; then
+        state failed; return 1
+    fi
+    state verifying
+    mkdir -m 700 "$TMP/payload"
+    # Never unpack arbitrary archive paths. Extract exactly the three expected
+    # members to new private regular files, then verify size/digest before chmod.
+    for b in $BINS; do
+        want_sum=$(field "$m" "$t.binaries[\"$b\"].sha256")
+        want_size=$(field "$m" "$t.binaries[\"$b\"].size")
+        is_digest "$want_sum" && is_uint "$want_size" && [ "$want_size" -gt 0 ] && [ "$want_size" -le 33554432 ] || { state failed; return 1; }
+        tar -xOzf "$TMP/core.tar.gz" "$ARCH/$b" > "$TMP/payload/$b" || { state failed; return 1; }
+        [ "$(bytes "$TMP/payload/$b")" = "$want_size" ] && [ "$(hash "$TMP/payload/$b")" = "$want_sum" ] && verify_elf "$TMP/payload/$b" || { state failed; return 1; }
+    done
+    cp "$m" "$TMP/payload/manifest.json"
+    cp "$TMP/manifest.sig" "$TMP/payload/manifest.sig"
+    chmod 755 "$TMP/payload"/sponsorblocktv-*
+    chmod 755 "$TMP/payload/sponsorblocktvctl"
+    # The authenticated native executable must independently report the agreed
+    # role/source/version/API. Fail closed on exec format errors or timeouts.
+    build_id=''
+    for b in $BINS; do
+        role=$b
+        if [ "$b" = sponsorblocktvctl ]; then
+            OPENSSL_CONF=/dev/null timeout 15 "$TMP/payload/$b" --json core-info > "$TMP/info" 2>/dev/null || { state failed; return 1; }
+            [ "$(field "$TMP/info" '@.ok')" = true ] || { state failed; return 1; }
+            prefix='@.result'
+        else
+            OPENSSL_CONF=/dev/null timeout 15 "$TMP/payload/$b" core-info > "$TMP/info" 2>/dev/null || { state failed; return 1; }
+            prefix='@'
+        fi
+        [ "$(field "$TMP/info" "$prefix.binary")" = "$role" ] &&
+        [ "$(field "$TMP/info" "$prefix.core_version")" = "$version" ] &&
+        [ "$(field "$TMP/info" "$prefix.build_revision")" = "$revision" ] &&
+        [ "$(field "$TMP/info" "$prefix.source_sha")" = "$source" ] &&
+        [ "$(field "$TMP/info" "$prefix.protocol_api")" = 1 ] || { state failed; return 1; }
+        actual_id=$(field "$TMP/info" "$prefix.build_id")
+        is_digest "$actual_id" || { state failed; return 1; }
+        [ -z "$build_id" ] || [ "$build_id" = "$actual_id" ] || { state failed; return 1; }
+        build_id=$actual_id
+    done
+    OPENSSL_CONF=/dev/null timeout 15 "$TMP/payload/sponsorblocktv-cast-bridge" self-test >/dev/null 2>&1 || { state failed; return 1; }
+    # A service start that raced the download must not be disrupted.
+    if /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then state update_required; return 1; fi
+    if [ -e "$ROOT/releases/$id" ]; then
+        private_dir "$ROOT/releases/$id" || { state failed; return 1; }
+        # Reinstall after a local rollback is allowed only for exactly the
+        # same authenticated bytes. Never replace an immutable directory.
+        for f in $BINS manifest.json manifest.sig; do
+            [ -f "$ROOT/releases/$id/$f" ] && [ ! -L "$ROOT/releases/$id/$f" ] &&
+                [ "$(hash "$ROOT/releases/$id/$f")" = "$(hash "$TMP/payload/$f")" ] || { state failed; return 1; }
+        done
+    else
+        mv "$TMP/payload" "$ROOT/releases/$id"
+    fi
+    # Persist authenticated high-water before activation. Failed activation can
+    # retry the identical release but cannot silently downgrade.
+    printf '%s %s %s %s\n' "$sequence" "$id" "$version" "$revision" > "$ROOT/highwater.new"
+    mv -f "$ROOT/highwater.new" "$high"
+    old=$(current_id 2>/dev/null || :)
+    if ! activate "$id" || ! installed; then
+        if [ -n "$old" ]; then activate "$old" || :; else rm -f "$ROOT/current"; fi
+        state failed; return 1
+    fi
+    if [ -n "$old" ]; then printf '%s\n' "$old" > "$ROOT/previous"; fi
+    rm -f "$RUNTIME/available"
+    printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
+    state ready
+}
+rollback_core() {
+    init_dirs || return 1
+    exec 9>"$RUNTIME/lock"
+    flock -n 9 || return 75
+    /etc/init.d/sponsorblocktv running >/dev/null 2>&1 && return 1
+    [ -f "$ROOT/previous" ] && [ ! -L "$ROOT/previous" ] || return 1
+    previous=$(cat "$ROOT/previous")
+    is_digest "$previous" && private_dir "$ROOT/releases/$previous" || return 1
+    old=$(current_id) || return 1
+    [ "$old" != "$previous" ] || return 0
+    activate "$previous" && installed || { activate "$old" || :; return 1; }
+    # Do not lower the authenticated high-water sequence.
+    printf '%s\n' "$old" > "$ROOT/previous"
+    state ready
+}
+case "${1:-}" in
+    status) [ "$#" = 1 ] && status;;
+    ready) [ "$#" = 1 ] && installed;;
+    ensure|update|check) [ "$#" = 1 ] && install_core "$1";;
+    rollback) [ "$#" = 1 ] && rollback_core;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|rollback" >&2; exit 2;;
+esac

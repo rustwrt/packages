@@ -71,6 +71,17 @@ def git_files(root: Path, base: str, head: str) -> list[str]:
     return sorted(set(output.split("\0")) - {""})
 
 
+# Reviewed exact external-Core migration; any mismatch triggers global rebuild.
+EXTERNAL_CORE_TRANSITION = {'.github/workflows/build-packages.yml': ('045d58192f1db5e55d93717eb33556a63285d95b',
+                                          '4c18c4693db01666456049b84990b25f8df7146e'),
+ 'ci/build_sdk.py': ('d4f8b4558e0b17a01abe43c89a234bf5cae4b2b8', '71846b2889b5be38085fae2879ed21cf66f919a0'),
+ 'ci/resolve_build_matrix.py': ('08ef0bd3fa160bac425f951b707d2dcbb19ebc36',
+                                '68327854e8077c13a22e03f186d70c85dc9b444c'),
+ 'ci/rust-targets/armeb-unknown-linux-musleabi.json': ('630a3d738fe0174d609e38ff1eea7bf67db797d4', None),
+ 'ci/rust-targets/mips64el-openwrt-linux-musl.json': ('d5e9d2f4471cf38e1e5eae21f56fd4a62562cbbd', None),
+ 'ci/verify_packages.py': ('29d51059df4ca41e96c545a34a61a91b1aaea1a3',
+                           '8e095339e218c41382d92f48f77841c8e2c81f08')}
+
 def scoped_changes(root: Path, base: str, head: str, files: list[str]) -> dict[str, frozenset[str]]:
     def blobs(path):
         result = []
@@ -83,6 +94,10 @@ def scoped_changes(root: Path, base: str, head: str, files: list[str]) -> dict[s
     if set(POLICY_ONLY_TRANSITION) <= set(files) and all(
             blobs(path) == pair for path, pair in POLICY_ONLY_TRANSITION.items()):
         result.update({path: frozenset() for path in POLICY_ONLY_TRANSITION})
+
+    if set(EXTERNAL_CORE_TRANSITION) <= set(files) and all(
+            blobs(path) == pair for path, pair in EXTERNAL_CORE_TRANSITION.items()):
+        result.update({path: frozenset({"sponsorblocktv"}) for path in EXTERNAL_CORE_TRANSITION})
 
     for path, old, new in SCOPED_TRANSITIONS:
         if path not in files:

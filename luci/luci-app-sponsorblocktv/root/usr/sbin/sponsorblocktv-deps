@@ -3,7 +3,7 @@ set -eu
 
 # Package names here are intentionally architecture/firmware neutral. Native
 # ELF dependencies are checked by the same manifest resolver used at runtime.
-packages='sponsorblocktv flock ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle'
+packages='sponsorblocktv flock ucode ucode-mod-uloop ucode-mod-uclient ucode-mod-socket ucode-mod-struct ucode-mod-digest ucode-mod-fs ucode-mod-ubus ca-bundle curl usign jsonfilter'
 if command -v opkg >/dev/null; then
     installed=$(awk '/^Package: / {p=$2} /^Status: / && $NF=="installed" {print p}' /usr/lib/opkg/status)
 elif command -v apk >/dev/null; then
@@ -45,7 +45,6 @@ if [ "$missing" = 0 ]; then
             exit(1);
         }
     ' || { echo 'Watch-page HTTPS module or TLS backend unavailable' >&2; exit 1; }
-    result=$(/usr/sbin/sponsorblocktv-cast-bridge self-test) ||
-        { echo "Rust Cast bridge self-test failed: $result" >&2; exit 1; }
+
 fi
 exit 0

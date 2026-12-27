@@ -1,0 +1,227 @@
+"""Host integration fixture: real usign verification, test-only local transport,
+real ELF headers. No router, public release, network or production key touched."""
+import hashlib,json,os,pathlib,shutil,subprocess,tarfile,tempfile,time,unittest
+ROOT=pathlib.Path(__file__).resolve().parents[2]
+CORE=ROOT/"utils/sponsorblocktv/files/core"
+ROLE=("sponsorblocktv-engine","sponsorblocktv-cast-bridge","sponsorblocktvctl")
+SRC="a"*40
+USIGN=os.environ.get("SBTV_TEST_USIGN") or shutil.which("usign")
+UCODE=os.environ.get("UCODE") or shutil.which("ucode")
+UCODE_LIB=os.environ.get("UCODE_LIB")
+SKIP_ARCHES=["arm_fa526","armeb_xscale"]
+def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+@unittest.skipUnless(USIGN and UCODE and shutil.which("gcc") and shutil.which("flock"),"requires host usign, ucode, gcc, flock")
+class CoreFixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.d=pathlib.Path(self.tmp.name); self.d.chmod(0o700)
+        self.bin=self.d/"bin"; self.bin.mkdir()
+        self.assets=self.d/"assets"; self.assets.mkdir()
+        self.core=self.d/"core";self.run=self.d/"run"
+        self.pub=self.d/"key.pub";self.secret=self.d/"key.sec"
+        subprocess.run([USIGN,"-G","-p",str(self.pub),"-s",str(self.secret)],check=True,capture_output=True)
+        self.pub.chmod(0o644)
+        self.arches=self.d/"arches.json";shutil.copy(CORE/"architectures.json",self.arches)
+        self.coverage=self.d/"coverage.uc";shutil.copy(CORE/"core-manifest-coverage.uc",self.coverage)
+        self.release=self.d/"openwrt_release";self.release.write_text("DISTRIB_ARCH='x86_64'\n")
+        self.init=self.d/"init";self.init.write_text("#!/bin/sh\nexit 1\n");self.init.chmod(0o755)
+        # Only the isolated test copy uses local paths; the production executable
+        # has no environment-based path/URL/trust overrides.
+        s=(CORE/"sponsorblocktv-core").read_text()
+        s=s.replace("ROOT=/usr/lib/sponsorblocktv-core",f"ROOT={self.core}").replace("KEY=/usr/share/sponsorblocktv/core-release.pub",f"KEY={self.pub}").replace("ARCHES=/usr/share/sponsorblocktv/core-architectures.json",f"ARCHES={self.arches}").replace("COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc",f"COVERAGE={self.coverage}").replace("RUNTIME=/var/run/sponsorblocktv-core",f"RUNTIME={self.run}").replace("/etc/openwrt_release",str(self.release)).replace("/etc/init.d/sponsorblocktv",str(self.init)).replace("= 0:700",f"= {os.getuid()}:700").replace("= 0:644",f"= {os.getuid()}:644").replace("= 0:755",f"= {os.getuid()}:755")
+        self.script=self.d/"manager";self.script.write_text(s);self.script.chmod(0o755)
+        self.shell("usign",f"#!/bin/sh\nexec \"{USIGN}\" \"$@\"\n")
+        self.shell("ucode",f'#!/bin/sh\nexec "{UCODE}" '+(f'-L "{UCODE_LIB}" ' if UCODE_LIB else '')+'"$@"\n')
+        self.shell("curl",f'''#!/bin/sh
+out=''
+while [ "$#" -gt 1 ]; do
+  if [ "$1" = --output ]; then out=$2; shift 2; else shift; fi
+done
+case "${{1##*/}}" in
+  manifest.json) if [ "${{TEST_STABLE_GAP:-0}}" = 1 ] && [ ! -e '{self.d}/gap-once' ]; then touch '{self.d}/gap-once'; exit 22; fi;;
+esac
+cp '{self.assets}/'${{1##*/}} "$out"
+''')
+        self.shell("jsonfilter",r'''#!/usr/bin/env python3
+import sys,json,re
+d=json.load(open(sys.argv[2])); expr=sys.argv[4]
+try:
+ for key in re.findall(r'\.(\w+)|\["([^"]+)"\]',expr): d=d[key[0] or key[1]]
+ if isinstance(d,bool): print(str(d).lower())
+ elif isinstance(d,(str,int)): print(d)
+ else: sys.exit(1)
+except (KeyError,TypeError): sys.exit(1)
+''')
+        self.env={**os.environ,"PATH":str(self.bin)+":"+os.environ["PATH"]}
+        self.make_release()
+    def shell(self,name,txt):
+        p=self.bin/name;p.write_text(txt);p.chmod(0o755)
+    def make_release(self,revision=1,seq=1):
+        folder=self.d/"payload";folder.mkdir(exist_ok=True)
+        src=self.d/"test.c"
+        src.write_text(r'''#include <stdio.h>
+#include <string.h>
+int main(int n,char **a){
+ const char *role=strrchr(a[0],'/');role=role?role+1:a[0];
+ if(n>1 && !strcmp(a[1],"self-test")){puts("{\"ok\":true}");return 0;}
+ if(!strcmp(role,"sponsorblocktvctl"))printf("{\"ok\":true,\"result\":");
+ printf("{\"binary\":\"%s\",\"protocol_api\":1,\"core_version\":\"0.2.0\",\"build_revision\":REV,\"source_sha\":\"SRC\",\"build_id\":\"BUILD\"}",role);
+ if(!strcmp(role,"sponsorblocktvctl"))printf("}");
+ puts("");return 0;
+}'''.replace("REV",str(revision)).replace("SRC",SRC).replace("BUILD","b"*64))
+        for role in ROLE:
+            subprocess.run(["gcc",str(src),"-o",str(folder/role)],check=True,capture_output=True)
+        archive=self.assets/f"sponsorblocktv-core_0.2.0-r{revision}_x86_64.tar.gz"
+        self.archive=archive
+        with tarfile.open(archive,"w:gz") as tar:
+            for role in ROLE:tar.add(folder/role,arcname="x86_64/"+role)
+        now=int(time.time())
+        self.manifest={"schema":2,"repository":"rustwrt/sponsorblocktv-core","channel":"stable","sequence":seq,"issued_at":now-10,"expires_at":now+3600,"release_tag":"stable","core_version":"0.2.0","build_revision":revision,"protocol_api":1,"source_sha":SRC,"arch_count":35,"binary_count":105,"targets":{"x86_64":{"archive":{"name":archive.name,"size":archive.stat().st_size,"sha256":digest(archive)},"binaries":{r:{"size":(folder/r).stat().st_size,"sha256":digest(folder/r)} for r in ROLE}}}}
+        local=self.manifest["targets"]["x86_64"]
+        for arch in json.loads(self.arches.read_text())["targets"]:
+            if arch=="x86_64":continue
+            self.manifest["targets"][arch]={"archive":{**local["archive"],"name":f"sponsorblocktv-core_0.2.0-r{revision}_{arch}.tar.gz"},"binaries":{r:dict(v) for r,v in local["binaries"].items()}}
+        self.sign()
+    def subset(self):
+        self.manifest["arch_count"]=33;self.manifest["binary_count"]=99
+        self.manifest["unsupported_arches"]=list(SKIP_ARCHES)
+        for arch in SKIP_ARCHES:self.manifest["targets"].pop(arch)
+        self.sign()
+    def sign(self):
+        m=self.assets/"manifest.json";m.write_text(json.dumps(self.manifest))
+        subprocess.run([USIGN,"-S","-m",str(m),"-s",str(self.secret),"-x",str(self.assets/"manifest.sig")],check=True,capture_output=True)
+    def invoke(self,cmd):return subprocess.run([str(self.script),cmd],env=self.env,capture_output=True,text=True,timeout=20)
+    def status(self):return json.loads(self.invoke("status").stdout)["state"]
+    def test_install_and_noop(self):
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(self.status(),"ready")
+        old=(self.core/"current").readlink()
+        self.assertEqual(self.invoke("ensure").returncode,0);self.assertEqual((self.core/"current").readlink(),old)
+    def test_invalid_signature(self):
+        self.assets.joinpath("manifest.json").write_text("{}")
+        self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"signature_invalid")
+        self.assertFalse((self.core/"current").exists())
+    def test_missing_trust_key(self):
+        self.pub.unlink();self.assertEqual(self.status(),"trust_key_missing")
+        self.assertNotEqual(self.invoke("ensure").returncode,0)
+    def test_artifact_mismatch(self):
+        with self.archive.open("ab") as f:f.write(b"x")
+        self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertFalse((self.core/"current").exists())
+    def test_incompatible_api_and_arch(self):
+        self.manifest["protocol_api"]=99;self.sign()
+        self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"update_required")
+        self.manifest["protocol_api"]=1;self.release.write_text("DISTRIB_ARCH='unsupported'\n");self.sign()
+        self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"unsupported_arch")
+    def test_published_public_key(self):
+        self.assertEqual(digest(CORE/"core-release.pub"),"2865305426d3267d93b1dd5e64f715a104c39ac149cf4e844174a39aaac84320")
+        r=subprocess.run([USIGN,"-F","-p",str(CORE/"core-release.pub")],capture_output=True,text=True,check=True)
+        self.assertEqual(r.stdout.strip(),"dd28862a9cffb53e")
+    def test_stable_replacement_gap_retries(self):
+        self.subset();self.env["TEST_STABLE_GAP"]="1"
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertTrue((self.d/"gap-once").exists());self.assertEqual(self.status(),"ready")
+    def test_exact_33_install_on_supported_arch(self):
+        self.subset()
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(self.status(),"ready")
+    def test_explicit_unsupported_arch_no_activation(self):
+        self.subset()
+        for arch in SKIP_ARCHES:
+            self.release.write_text(f"DISTRIB_ARCH='{arch}'\n")
+            self.assertNotEqual(self.invoke("ensure").returncode,0)
+            self.assertEqual(self.status(),"unsupported_arch")
+            self.assertFalse((self.core/"current").exists())
+    def test_subset_invalid_signed_coverage(self):
+        import copy
+        self.subset()
+        valid=copy.deepcopy(self.manifest)
+        for mutate in [
+            lambda m:m.update(arch_count=32),
+            lambda m:m.update(binary_count=105),
+            lambda m:m.update(unsupported_arches=["arm_fa526","arm_fa526"]),
+            lambda m:m.update(unsupported_arches=["arm_fa526","x86_64"]),
+            lambda m:m.pop("unsupported_arches"),
+            lambda m:m["targets"].pop("aarch64_generic"),
+            lambda m:m["targets"].update(arm_fa526=copy.deepcopy(m["targets"]["x86_64"])),
+            lambda m:m["targets"]["aarch64_generic"]["binaries"].pop("sponsorblocktvctl"),
+            lambda m:m["targets"]["aarch64_generic"]["archive"].update(name="wrong.tar.gz")
+        ]:
+            self.manifest=copy.deepcopy(valid);mutate(self.manifest);self.sign()
+            self.assertNotEqual(self.invoke("ensure").returncode,0)
+            self.assertEqual(self.status(),"update_required")
+            self.assertFalse((self.core/"current").exists())
+    def test_full_35_missing_target_rejected(self):
+        self.manifest["targets"].pop("aarch64_generic");self.sign()
+        self.assertNotEqual(self.invoke("ensure").returncode,0);self.assertEqual(self.status(),"update_required")
+    def test_nonstable_tag_rejected(self):
+        self.manifest["release_tag"]="core-v0.2.0-r1";self.sign()
+        self.assertNotEqual(self.invoke("ensure").returncode,0)
+        self.assertEqual(self.status(),"update_required")
+    def test_same_binary_freshness_advances_watermark(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        self.manifest["sequence"]=2;self.manifest["issued_at"]+=1;self.sign()
+        self.assertEqual(self.invoke("update").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertTrue((self.core/"highwater").read_text().startswith("2 "))
+        self.manifest["sequence"]=1;self.sign()
+        self.assertNotEqual(self.invoke("update").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+    def test_unversioned_archive_rejected(self):
+        self.manifest["targets"]["x86_64"]["archive"]["name"]="sponsorblocktv-core-x86_64.tar.gz"
+        self.sign()
+        self.assertNotEqual(self.invoke("ensure").returncode,0)
+        self.assertEqual(self.status(),"update_required")
+    def test_discovery_does_not_activate(self):
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        (self.run/"last-check").unlink()
+        r=self.invoke("check");self.assertEqual(r.returncode,0,r.stderr)
+        result=json.loads(self.invoke("status").stdout)
+        self.assertEqual(result["available_version"],"0.2.0")
+        self.assertEqual(result["available_revision"],2)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertEqual(len(list((self.core/"releases").iterdir())),1)
+    def test_running_service_keeps_current_core(self):
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        self.init.write_text("#!/bin/sh\nexit 0\n")
+        (self.run/"last-check").unlink()
+        r=self.invoke("check");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(json.loads(self.invoke("status").stdout)["available_revision"],2)
+        self.assertNotEqual(self.invoke("update").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertEqual(len(list((self.core/"releases").iterdir())),1)
+        self.init.write_text("#!/bin/sh\nexit 1\n")
+        r=self.invoke("update");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertNotEqual((self.core/"current").readlink(),old)
+    def test_failed_download_keeps_current_core(self):
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        self.archive.unlink()
+        self.assertNotEqual(self.invoke("update").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertEqual(self.status(),"ready")
+        self.assertEqual(len(list((self.core/"releases").iterdir())),1)
+    def test_expired_manifest_does_not_replace_current_core(self):
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        self.manifest["issued_at"]=int(time.time())-3600
+        self.manifest["expires_at"]=int(time.time())-1
+        self.sign()
+        self.assertNotEqual(self.invoke("update").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertEqual(self.status(),"ready")
+    def test_update_and_rollback(self):
+        r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        r=self.invoke("update");self.assertEqual(r.returncode,0,r.stderr)
+        new=(self.core/"current").readlink();self.assertNotEqual(new,old)
+        self.assertEqual(self.invoke("rollback").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.make_release(1,1)
+        self.assertNotEqual(self.invoke("update").returncode,0);self.assertEqual((self.core/"current").readlink(),old)
+if __name__=="__main__":unittest.main()
