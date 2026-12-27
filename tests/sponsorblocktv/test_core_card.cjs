@@ -68,6 +68,8 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
    assert(feedback.children.some(n=>n.tag==='progress'));assert(nodes.get('sbtv-core-check').disabled);
    assert(summary.textContent.includes('0.2.0-r14'));
  }
+ value={schema:2,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1};
+ assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,'Incompatible');assert(feedback.textContent.includes('LuCI App not compatible with Backend'));
  value={schema:1,state:'ready',version:'0.3.0',revision:1,arch:'mipsel_24kc',protocol_api:2};
  assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,'Incompatible');
  assert(summary.textContent.includes('0.3.0-r1'));assert(feedback.textContent.includes('Core API not compatible'));

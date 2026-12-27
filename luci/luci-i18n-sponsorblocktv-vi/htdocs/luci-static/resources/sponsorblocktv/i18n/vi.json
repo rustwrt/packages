@@ -348,5 +348,6 @@
   "Installing SponsorBlockTV Core": "Đang cài đặt SponsorBlockTV Core",
   "Verifying signature and files": "Đang xác minh chữ ký và tệp",
   "Compatible Core release required; keeping installed Core": "Cần bản Core tương thích; giữ Core hiện tại",
-  "Core signature verification failed; keeping installed Core": "Chữ ký Core không hợp lệ; giữ Core hiện tại"
+  "Core signature verification failed; keeping installed Core": "Chữ ký Core không hợp lệ; giữ Core hiện tại",
+  "LuCI App not compatible with Backend": "LuCI App không tương thích Backend"
 }

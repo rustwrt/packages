@@ -892,6 +892,7 @@ var coreStates={
     verifying: 'Verifying signature and files',
     installing: 'Installing SponsorBlockTV Core',
     incompatible_core: 'Core API not compatible with Backend',
+    incompatible_backend: 'LuCI App not compatible with Backend',
     unsupported_arch: 'Device architecture is not supported by this Core release',
     trust_key_missing: 'Waiting for a signed SponsorBlockTV Core release',
     update_required: 'Compatible SponsorBlockTV Core release required',
@@ -1007,7 +1008,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
         return false;
     }
     var state=value?.state||'failed';
-    if(value.schema!==1&&state!=='unavailable')state='incompatible_core';
+    if(value.schema!==1&&state!=='unavailable')state='incompatible_backend';
     var operation=value.operation_kind==='check'?'':value.operation_state;
     var activeStage=['downloading','verifying','installing'].includes(operation)?operation:'';
     if(state==='ready'&&value.protocol_api!==1)state='incompatible_core';
@@ -1033,7 +1034,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
     }
     var busy=['downloading','verifying','installing','not_installed'].includes(state);
     var label=Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:state==='unavailable'?'SponsorBlockTV Core status unavailable':coreStates.failed;
-    var badgeLabel=busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='update_required'?'Incompatible':'Unavailable';
+    var badgeLabel=busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='incompatible_backend'||state==='update_required'?'Incompatible':'Unavailable';
     setCoreBadge(busy?'busy':'error',badgeLabel);
     renderComponentSummary(summary,value,state==='unsupported_arch'?'hidden':'disabled');
     if(busy)progressCore(node,label);else actionFeedback(node,tr(label),'error',true);
@@ -1054,7 +1055,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
     }
     if(!busy&&state!=='ready'){
         coreInstallStarted=false;
-        if(node&&state!=='trust_key_missing'&&state!=='unsupported_arch'&&state!=='incompatible_core'&&state!=='update_required'){
+        if(node&&state!=='trust_key_missing'&&state!=='unsupported_arch'&&state!=='incompatible_core'&&state!=='incompatible_backend'&&state!=='update_required'){
             node.appendChild(E('button',{type:'button',class:'btn cbi-button',style:'margin-left:8px',click:async function(){
                 if(coreInstallStarted)return;
                 coreInstallStarted=true;
