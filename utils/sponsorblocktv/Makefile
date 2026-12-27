@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=7
+PKG_RELEASE:=8
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -118,13 +118,11 @@ chmod 600 /etc/config/sponsorblocktv 2>/dev/null || :
 [ ! -L /usr/lib/sponsorblocktv/sponsorblocktv_uclient.so ] ||
     rm -f /usr/lib/sponsorblocktv/sponsorblocktv_uclient.so
 /usr/sbin/sponsorblocktv-merge-config || logger -t sponsorblocktv 'Configuration merge skipped; existing configuration retained'
-/etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
+# OpenWrt default_postinst invokes start after this package hook.
+# Restore the link if an older backend disabled it during upgrade.
 if [ -f /var/run/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
-    if /usr/sbin/sponsorblocktv-core ready; then
-        /etc/init.d/sponsorblocktv start || logger -t sponsorblocktv 'Start after installation failed'
-    fi
+    /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
 fi
-rm -f /var/run/sponsorblocktv-was-running
 [ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload >/dev/null 2>&1 || :
 exit 0
 endef
@@ -132,11 +130,12 @@ endef
 define Package/sponsorblocktv/prerm
 #!/bin/sh
 [ -n "$$IPKG_INSTROOT" ] && exit 0
-if [ "$$1" = upgrade ] && /etc/init.d/sponsorblocktv running; then
+# Record running state before OpenWrt default_prerm stops the service.
+# It also disables on uninstall; never issue a duplicate stop/delete.
+rm -f /var/run/sponsorblocktv-was-running
+if { [ "$$1" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; } && /etc/init.d/sponsorblocktv running; then
     (umask 077; touch /var/run/sponsorblocktv-was-running)
 fi
-/etc/init.d/sponsorblocktv stop >/dev/null 2>&1 || :
-/etc/init.d/sponsorblocktv disable >/dev/null 2>&1 || :
 exit 0
 endef
 

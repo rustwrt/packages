@@ -498,24 +498,26 @@
 
 .sbtv-live-card .sbtv-ad-sound .sbtv-live-icon { width:1.1em!important; height:1.1em!important; }
 
-/* Independent Core panel; the host theme owns the card and button radii. */
+/* Compact independent Core panel. Native theme owns non-functional radii. */
 .sbtv-dashboard-heading > h2 { margin-bottom:8px; }
 .sbtv-dashboard-heading > .cbi-map-descr { margin-bottom:var(--sbtv-panel-gap); }
-.sbtv-page .sbtv-core-panel > h3:first-child {
-    border-bottom:0!important; padding-bottom:0!important; margin-bottom:14px!important;
-}
-.sbtv-core-summary:empty { display:none; }
-.sbtv-core-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px 16px; min-width:0; }
+.sbtv-core-title { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 12px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--sbtv-border); min-width:0; }
+.sbtv-page .sbtv-core-title h3 { font-size:1.12rem!important; line-height:1.35!important; margin:0!important; padding:0!important; border:0!important; min-width:0; font-weight:600!important; overflow-wrap:anywhere; }
+.sbtv-core-summary:empty,.sbtv-core-ready:empty { display:none; }
+.sbtv-core-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:14px; min-width:0; }
 .sbtv-core-ready { display:inline-flex; align-items:center; gap:8px; font-weight:700; color:var(--success,#25803b); }
+.sbtv-core-ready-label { color:inherit!important; background:rgba(46,125,50,.12)!important; padding:4px 8px; font-weight:700; }
 .sbtv-core-dot { display:inline-block; width:10px; height:10px; flex:none; border-radius:50%; background:currentColor; }
-.sbtv-core-meta { border-inline-start:1px solid var(--sbtv-border); padding-inline-start:16px; min-width:0; overflow-wrap:anywhere; }
-.sbtv-core-check { display:inline-flex!important; align-items:center; justify-content:center; gap:8px; margin-inline-start:auto; white-space:normal!important; min-height:34px; }
+.sbtv-core-meta { display:flex; flex-direction:column; gap:5px; min-width:0; overflow-wrap:anywhere; }
+.sbtv-core-meta + .sbtv-core-meta { border-inline-start:1px solid var(--sbtv-border); padding-inline-start:14px; }
+.sbtv-core-meta-label { color:inherit; opacity:.78; font-size:.88rem; }
+.sbtv-core-meta strong { font-size:1.04rem; line-height:1.35; overflow-wrap:anywhere; }
+.sbtv-core-check { grid-column:1/-1; display:inline-flex!important; align-items:center; justify-content:center; gap:8px; margin:0!important; white-space:normal!important; min-height:38px; width:100%; }
 .sbtv-core-check .sbtv-live-icon { width:18px!important; height:18px!important; }
 .sbtv-core-available { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--sbtv-border); }
 .sbtv-core-feedback { margin-top:8px; overflow-wrap:anywhere; }
 .sbtv-core-feedback:empty { display:none; }
-@media(max-width:600px){
-    .sbtv-core-row { gap:10px 12px; }
-    .sbtv-core-meta { border-inline-start:0; padding-inline-start:0; }
-    .sbtv-core-check { margin-inline-start:0; }
+@media(min-width:768px){
+    .sbtv-core-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
+    .sbtv-core-check { grid-column:auto; width:auto; }
 }

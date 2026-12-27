@@ -34,8 +34,39 @@ has_valid_device() {
 	[ -z "$screen_id" ] || has_device=1
 }
 
+# Keep normal successful config writes in syslog rather than opkg Errors.
+write_runtime_config() {
+    local output
+    if output=$("$WRITE_CONFIG" "$1" 2>&1); then
+        [ -z "$output" ] || logger -t sponsorblocktv "$output" || :
+        return 0
+    fi
+    [ -z "$output" ] || printf '%s\n' "$output" >&2
+    return 1
+}
+
+# rc.common calls stop_service under the procd lock, then procd_kill.
+# Skip only the exact whole-service delete when a successful list proves
+# there is no service. Never hide a failed query or a real stop failure.
+stop_service() {
+    local listed
+    [ -z "${1:-}" ] || return 0
+    listed=$(ubus -S call service list '{"name":"sponsorblocktv"}' 2>/dev/null) || return 0
+    [ "$(printf '%s' "$listed" | tr -d '[:space:]')" = '{}' ] || return 0
+    procd_kill() {
+        [ "$1" = sponsorblocktv ] && [ -z "${2:-}" ]
+    }
+}
+
 start_service() {
-	config_load sponsorblocktv
+    config_load sponsorblocktv
+    local was_running=0
+    [ ! -f /var/run/sponsorblocktv-was-running ] || was_running=1
+    rm -f /var/run/sponsorblocktv-was-running
+    if [ "${PKG_UPGRADE:-0}" = 1 ] && [ "$was_running" = 0 ] && ! is_enabled; then
+        return 0
+    fi
+    running && return 0
 
 	local has_device=0
 	config_foreach has_valid_device device
@@ -49,7 +80,7 @@ start_service() {
 	config_get data_dir main data_dir /etc/sponsorblocktv/data
 
 
-	"$WRITE_CONFIG" "$data_dir" || {
+	write_runtime_config "$data_dir" || {
 		logger -t sponsorblocktv "refusing to start: could not write config"
 		return 1
 	}
@@ -84,7 +115,7 @@ reload_service() {
         config_foreach has_valid_device device
         if [ "$has_device" = 1 ]; then
             config_get data_dir main data_dir /etc/sponsorblocktv/data
-            "$WRITE_CONFIG" "$data_dir" || {
+            write_runtime_config "$data_dir" || {
                 logger -t sponsorblocktv 'reload rejected: could not write config; retaining running service'
                 return 1
             }

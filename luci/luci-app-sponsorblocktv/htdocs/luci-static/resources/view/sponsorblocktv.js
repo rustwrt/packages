@@ -865,7 +865,7 @@ var coreStates={
 };
 function createCorePanel(){
     return E('section',{class:'cbi-section sbtv-panel sbtv-core-panel'},[
-        E('h3',{},[tr('SponsorBlockTV Core')]),
+        E('div',{class:'sbtv-core-title'},[E('h3',{},[tr('SponsorBlockTV Core')]), E('span',{id:'sbtv-core-badge',class:'sbtv-core-ready'})]),
         E('div',{id:'sbtv-core-summary',class:'sbtv-core-summary','role':'status','aria-live':'polite'}),
         E('div',{id:'sbtv-core-feedback',class:'sbtv-core-feedback','role':'status','aria-live':'polite'},[tr('Preparing SponsorBlockTV Core')])
     ]);
@@ -907,10 +907,11 @@ function renderReadyCore(summary,value){
     var arch=/^[A-Za-z0-9_]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
     var check=E('button',{type:'button',id:'sbtv-core-check',class:'btn cbi-button cbi-button-action sbtv-core-check',click:function(){return checkCoreUpdate(true);}},[liveIcon('rotate-cw'),E('span',{},[tr('Check for updates')])]);
     check.disabled=coreCheckBusy||coreUpdateBusy;
+    var badge=document.getElementById('sbtv-core-badge');
+    if(badge)badge.replaceChildren(E('span',{class:'sbtv-core-dot','aria-hidden':'true'}),E('span',{class:'label sbtv-core-ready-label'},[tr('Ready')]));
     var row=E('div',{class:'sbtv-core-row'},[
-        E('span',{class:'sbtv-core-ready'},[E('span',{class:'sbtv-core-dot','aria-hidden':'true'}),tr('Ready')]),
-        E('span',{class:'sbtv-core-meta'},[tr('Version')+': '+version]),
-        E('span',{class:'sbtv-core-meta'},[tr('Architecture')+': '+arch]),
+        E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr('Version')]),E('strong',{},[version])]),
+        E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr('Architecture')]),E('strong',{},[arch])]),
         check
     ]);
     summary.replaceChildren(row);
@@ -940,7 +941,7 @@ async function coreReadiness(skipAuto){
     var summary=document.getElementById('sbtv-core-summary');
     var value;
     try { value=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status'])); }
-    catch(e) { if(summary)summary.replaceChildren();actionFeedback(node,tr('SponsorBlockTV Core status unavailable'),'error',true);return false; }
+    catch(e) { if(summary)summary.replaceChildren();document.getElementById('sbtv-core-badge')?.replaceChildren();actionFeedback(node,tr('SponsorBlockTV Core status unavailable'),'error',true);return false; }
     var state=value?.state||'failed';
     var label=tr(Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:coreStates.failed);
     if(state==='ready'){
@@ -954,6 +955,7 @@ async function coreReadiness(skipAuto){
         return true;
     }
     if(summary)summary.replaceChildren();
+    document.getElementById('sbtv-core-badge')?.replaceChildren();
     var busy=state==='downloading'||state==='verifying'||state==='not_installed';
     if(node){actionFeedback(node,label,busy?'busy':'error',true);}
     if(state==='not_installed'&&!coreInstallStarted){
@@ -1011,6 +1013,7 @@ function checkCoreDeps() {
             if (mapNode) mapNode.inert = !sbtvCoreReady;
             if (missing.length) {
                 document.getElementById('sbtv-core-summary')?.replaceChildren();
+                document.getElementById('sbtv-core-badge')?.replaceChildren();
                 actionFeedback(document.getElementById('sbtv-core-feedback'),tr('Required packages are missing'),'error',true);
                 showDependencies(missing.join('\n'));
             }
@@ -2223,12 +2226,20 @@ return view.extend({
 			var loadingStyle = E('style', {}, [ 'body:has(#sbtv-page-loading) .cbi-page-actions, body:has(#sbtv-page-loading) .cbi-page-actions-wrapper { display:none !important; }' ]);
 			loading.id = 'sbtv-page-loading';
 			var feedbackStyle = E('style', {}, ['@keyframes sbtv-action-spin{to{transform:rotate(360deg)}} .sbtv-action-spinner{display:inline-block;width:14px;height:14px;border:2px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-action-spin .8s linear infinite;vertical-align:middle;margin-right:8px} button[aria-busy=true]{cursor:wait} @media(prefers-reduced-motion:reduce){.sbtv-action-spinner{animation:none!important}}']);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=184'}),feedbackStyle, loadingStyle, loading, E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }), E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
+            var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
+                E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
+                E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
+            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=185'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
-				Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
+				var initialTimer;
+                var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
 					actionFeedback(document.getElementById('sbtv-dependency-feedback'), err.message || tr('Unable to check service status'), 'error');
-				}).finally(function() {
-					loading.remove();
+				});
+                var deadline=new Promise(function(resolve){initialTimer=window.setTimeout(resolve,12000);});
+                Promise.race([initialCheck,deadline]).finally(function(){
+                    window.clearTimeout(initialTimer);
+                    loading.remove();
+                    pageBody.style.display='';
                     wrapper.appendChild(E('footer',{'class':'sbtv-developer-credit'},[ tr('Author')+': '+ 'Khải Phan' ]));
 					node.style.display = '';
                     node.setAttribute('data-sbtv-loaded','true');
