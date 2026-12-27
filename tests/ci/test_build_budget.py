@@ -180,6 +180,9 @@ class CiBudgetTests(unittest.TestCase):
             160655385865:("mips_24kc","apk",156),
             160655385879:("mips_24kc","ipk",135),
             160655385918:("aarch64_cortex-a53","apk",146),
+            160655385946:("aarch64_cortex-a76","apk",123),
+            160655385952:("aarch64_cortex-a53","ipk",128),
+            160655385953:("aarch64_cortex-a76","ipk",112),
         }
         r={**recipe("sponsorblocktv","native"),"release":"4"}
         by_name={r["name"]:r}
@@ -208,7 +211,7 @@ class CiBudgetTests(unittest.TestCase):
         paired={j["entries"][0]["architecture"]:j["estimated_minutes"]
                 for j in resolve_build_matrix.shard_entries(entries,estimates=estimates)
                 if len(j["entries"])==2}
-        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276,"arm_cortex-a7":227,"powerpc64_e5500":245,"x86_64":259,"arm_cortex-a9_neon":216,"mips_mips32":258,"i386_pentium-mmx":236,"arm_fa526":230,"arm_cortex-a9":269,"arm_arm1176jzf-s_vfp":226,"mipsel_mips32":232,"riscv64_generic":248,"mipsel_24kc_24kf":211,"mipsel_74kc":213,"arm_cortex-a8_vfpv3":207,"mips_24kc":276})
+        self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276,"arm_cortex-a7":227,"powerpc64_e5500":245,"x86_64":259,"arm_cortex-a9_neon":216,"mips_mips32":258,"i386_pentium-mmx":236,"arm_fa526":230,"arm_cortex-a9":269,"arm_arm1176jzf-s_vfp":226,"mipsel_mips32":232,"riscv64_generic":248,"mipsel_24kc_24kf":211,"mipsel_74kc":213,"arm_cortex-a8_vfpv3":207,"mips_24kc":276,"aarch64_cortex-a53":259,"aarch64_cortex-a76":220})
         # Use the entire catalog including older slower seeds for scheduling,
         # rather than falsely lowering the conservative estimate to the latest pair.
         x86=[e for e in entries if e["architecture"]=="x86_64"]
