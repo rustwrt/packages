@@ -186,6 +186,9 @@ class CiBudgetTests(unittest.TestCase):
             160655386114:("armeb_xscale","apk",26),
             160655387259:("armeb_xscale","ipk",26),
             160655387738:("arm_cortex-a15_neon-vfpv4","apk",174),
+            160655387939:("i386_pentium4","apk",107),
+            160655387940:("arm_cortex-a15_neon-vfpv4","ipk",160),
+            160655387980:("powerpc_8548","apk",156),
         }
         r={**recipe("sponsorblocktv","native"),"release":"4"}
         by_name={r["name"]:r}
@@ -214,6 +217,7 @@ class CiBudgetTests(unittest.TestCase):
         paired={j["entries"][0]["architecture"]:j["estimated_minutes"]
                 for j in resolve_build_matrix.shard_entries(entries,estimates=estimates)
                 if len(j["entries"])==2}
+        self.assertNotIn("arm_cortex-a15_neon-vfpv4",paired) # measured pair319m exceeds job limit
         self.assertEqual(paired,{"arm_cortex-a5_vfpv4":270,"arm_xscale":244,"mipsel_24kc":219,"powerpc_464fp":256,"loongarch64_generic":274,"arm_cortex-a7_vfpv4":276,"arm_cortex-a7":227,"powerpc64_e5500":245,"x86_64":259,"arm_cortex-a9_neon":216,"mips_mips32":258,"i386_pentium-mmx":236,"arm_fa526":230,"arm_cortex-a9":269,"arm_arm1176jzf-s_vfp":226,"mipsel_mips32":232,"riscv64_generic":248,"mipsel_24kc_24kf":211,"mipsel_74kc":213,"arm_cortex-a8_vfpv3":207,"mips_24kc":276,"aarch64_cortex-a53":259,"aarch64_cortex-a76":220,"armeb_xscale":37})
         # Use the entire catalog including older slower seeds for scheduling,
         # rather than falsely lowering the conservative estimate to the latest pair.

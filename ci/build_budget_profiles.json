@@ -2679,6 +2679,165 @@
         "track": "apk-25",
         "vendor": "openwrt"
       }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17931417965,
+          "artifact_zip_sha256": "4a497ab0610cea32dc904fbf9b35d4966b1e2c8eff71ec4549bb88f99817e9d2",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T19:50:08Z",
+          "conclusion": "success",
+          "elapsed_seconds": 5244,
+          "job_id": 160655387939,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "334e813f21b023f461b82fb68b08267b10dc691609207a2abd1620385231fb26"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "334e813f21b023f461b82fb68b08267b10dc691609207a2abd1620385231fb26",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "i386_pentium4",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "i386_pentium4",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "x86-generic-i386_pentium4",
+        "sdk_mode": "standard",
+        "sdk_sha256": "c04cec9e97f73cb13dab6135c397640478ea5a15694efe9bf8a5ea03fe9e0927",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/generic/openwrt-sdk-25.12.6-x86-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "generic",
+        "target": "x86",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17934241602,
+          "artifact_zip_sha256": "84b32b32f0be2c1e38fade5fce4d26fc439da0129ec33a44102adfff3d3131de",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T20:38:28Z",
+          "conclusion": "success",
+          "elapsed_seconds": 8429,
+          "job_id": 160655387940,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "651c3b6e89e0c07ba500859f4cba3e72456655315cba5db466f01918d46bedd4"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "651c3b6e89e0c07ba500859f4cba3e72456655315cba5db466f01918d46bedd4",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "arm_cortex-a15_neon-vfpv4",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "arm_cortex-a15_neon-vfpv4",
+        "firmware": "25.12.6",
+        "format": "ipk",
+        "manager": "opkg",
+        "sdk_id": "armsr-armv7-arm_cortex-a15_neon-vfpv4",
+        "sdk_mode": "kwrt-opkg",
+        "sdk_sha256": "b29c5b96d757c3518a4f4df18e3187e16de618381625847b8874461935358179",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/armsr/armv7/openwrt-sdk-25.12.6-armsr-armv7_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "armv7",
+        "target": "armsr",
+        "track": "ipk-25",
+        "vendor": "kwrt"
+      }
+    },
+    {
+      "observations": [
+        {
+          "artifact_id": 17934327505,
+          "artifact_zip_sha256": "b06b30bba5b971fa2219766d36dabce81657c7b257c4afb8e7e12a9e4d918743",
+          "cold_build_verified": true,
+          "complete_config_baseline": true,
+          "complete_outputs_verified": true,
+          "completed_at": "2026-12-26T20:35:44Z",
+          "conclusion": "success",
+          "elapsed_seconds": 8183,
+          "job_id": 160655387980,
+          "kmod_policy": "baseline-v1",
+          "kmod_status": "baseline",
+          "observed_roots": [
+            "sponsorblocktv"
+          ],
+          "observed_source_fingerprints": {
+            "sponsorblocktv": "00f2f12499dc039c3704046e22023160211208fce10a09d0ed5265a83af6921c"
+          },
+          "plan_zip_sha256": "22f820f54048d5c0deb10543a7577a363e6648c94e968e23013a41b3f075e178",
+          "run_id": 51961372162,
+          "source_commit": "02fe05735755516f2e8a27987b491d7e0a8bb294",
+          "standalone_format_job": true
+        }
+      ],
+      "qualification": "Verified standalone complete cold production job; pending normal catalog review.",
+      "roots": {
+        "sponsorblocktv": {
+          "fingerprint": "00f2f12499dc039c3704046e22023160211208fce10a09d0ed5265a83af6921c",
+          "kind": "native",
+          "local_dependencies": [],
+          "published_architecture": "powerpc_8548",
+          "release": "4"
+        }
+      },
+      "sdk": {
+        "abi_family": "25.x",
+        "architecture": "powerpc_8548",
+        "firmware": "25.12.6",
+        "format": "apk",
+        "manager": "apk",
+        "sdk_id": "mpc85xx-p1010-powerpc_8548",
+        "sdk_mode": "standard",
+        "sdk_sha256": "b73bcb9d3072240b4fd6af1670bf9c1744f4951f000a11b55b782b97bd3fc240",
+        "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/mpc85xx/p1010/openwrt-sdk-25.12.6-mpc85xx-p1010_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+        "series": "25.12",
+        "subtarget": "p1010",
+        "target": "mpc85xx",
+        "track": "apk-25",
+        "vendor": "openwrt"
+      }
     }
   ]
 }
