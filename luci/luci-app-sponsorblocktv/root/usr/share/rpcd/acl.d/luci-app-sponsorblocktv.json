@@ -32,6 +32,9 @@
         ],
         "/usr/sbin/sponsorblocktv-core status": [
           "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-debug-events read *": [
+          "exec"
         ]
       },
       "ubus": {
@@ -73,6 +76,12 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-install-deps rollback": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-debug-events start *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-debug-events stop *": [
           "exec"
         ]
       },

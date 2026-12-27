@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=132',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=133',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -50,6 +50,74 @@ function autoMuteMode(policies) {
     var mode=policies?.auto_mute_mode;
     if(mode==='normal'||mode==='aggressive'||mode==='off')return mode;
     return policies?.mute_ads===true || policies?.mute_ads==='1'?'normal':'off';
+}
+// Only sanitized event names and allowlisted field TYPES can reach the UI.
+function debugEventSnapshot(data) {
+    var events=['adPlaying','onAdStateChange','nowPlaying','onStateChange','onVolumeChanged','onSurveyStateChange','surveyPlaying','onAdSurveyStateChange','onOverlayStateChange','onAdOverlayStateChange','onVoteStateChange','onPremiumOfferStateChange','other'];
+    var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay'];
+    var types=['null','bool','number','string','array','object'];
+    var records=(Array.isArray(data?.records)?data.records.slice(-32):[]).filter(function(r){
+        return r && Number.isInteger(r.ordinal) && r.ordinal>=1 && r.ordinal<=256 &&
+            typeof r.event==='string' && (events.includes(r.event)||/^unknown:[0-9a-f]{16}$/.test(r.event));
+    }).map(function(r){
+        var seen=new Set();
+        return {ordinal:r.ordinal,event:r.event,fields:(Array.isArray(r.fields)?r.fields.slice(0,13):[]).filter(function(f){
+            if(!f||!names.includes(f.name)||!types.includes(f.type)||seen.has(f.name))return false;
+            seen.add(f.name);return true;
+        }).map(function(f){return {name:f.name,type:f.type};})};
+    });
+    return {active:data?.active===true,records:records};
+}
+function showDebugEvents(id,name){
+    if(!/^[a-f0-9]{32}$/.test(id))return;
+    var owned=false,busy=false,closed=false,timer=null;
+    var status=E('div',{'role':'status','aria-live':'polite'});
+    var rows=E('div',{'style':'max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere'});
+    var panel=E('div',{},[status,rows]);
+    async function request(op){
+        var r=await fs.exec('/usr/sbin/sponsorblocktv-debug-events',[op,id]),v;
+        try{v=JSON.parse(r.stdout||'{}');}catch(e){throw new Error(tr('Debug events unavailable'));}
+        if(r.code!==0||v.ok!==true){
+            var code=v?.error?.code;
+            throw new Error(code==='BUSY'?tr('Debug capture already running'):code==='OFFLINE'?tr('TV is disconnected'):tr('Debug events unavailable'));
+        }
+        return v.result||{};
+    }
+    async function stop(){
+        window.clearTimeout(timer);timer=null;
+        if(!owned)return;
+        owned=false;
+        try{await request('stop');}catch(e){} // Core expires automatically after 60 seconds.
+    }
+    function buttons(){start.disabled=busy||owned||closed;stopBtn.disabled=busy||!owned||closed;}
+    async function read(){
+        if(closed||!owned||!panel.isConnected){await stop();return;}
+        try{
+            var snapshot=debugEventSnapshot(await request('read'));
+            rows.replaceChildren(...snapshot.records.map(function(r){
+                return E('div',{},[String(r.ordinal)+'. '+r.event+(r.fields.length?' · '+r.fields.map(function(f){return f.name+': '+f.type;}).join(', '):'')]);
+            }));
+            status.textContent=snapshot.active?tr('Capturing event types…'):tr('Capture ended');
+            if(snapshot.active && panel.isConnected)timer=window.setTimeout(read,2000);
+            else {await stop();buttons();}
+        }catch(e){status.textContent=e.message;await stop();buttons();}
+    }
+    var start=E('button',{type:'button',class:'btn cbi-button-action',click:async function(){
+        if(busy||owned||closed)return;busy=true;buttons();
+        try{await request('start');owned=true;rows.replaceChildren();await read();}
+        catch(e){status.textContent=e.message;}
+        finally{busy=false;buttons();}
+    }},[tr('Capture for 60 seconds')]);
+    var stopBtn=E('button',{type:'button',class:'btn cbi-button',disabled:true,click:async function(){
+        if(busy)return;busy=true;buttons();await stop();status.textContent=tr('Capture ended');busy=false;buttons();
+    }},[tr('Stop capture')]);
+    var done=E('button',{type:'button',class:'btn cbi-button',click:async function(){
+        closed=true;buttons();await stop();ui.hideModal();
+    }},[tr('Done')]);
+    ui.showModal(tr('Debug events')+' - '+(name||tr('YouTube TV')),[
+        E('p',{class:'cbi-section-descr'},[tr('Only event names and field types are captured for 60 seconds. No raw values are stored or uploaded.')]),
+        panel,E('div',{class:'button-row sbtv-modal-footer'},[start,stopBtn,done])
+    ]);
 }
 // Idle/unknown are internal playback states, not visible playback labels.
 function renderPlaybackState(node,connected,value){
@@ -460,7 +528,10 @@ function createLivePlayer(openAdd) {
             ui.showModal(tr('TV settings')+' - '+(current.name||tr('YouTube TV')),[
                 E('p',{'class':'cbi-section-descr'},[tr('Changes apply only to this TV and save immediately.')]),
                 E('div',{'class':'sbtv-policy-modal sbtv-enter'},controls.filter(function(c){return c.key!=='skip_categories'&&c.key!=='minimum_skip_length';}).map(function(c){return c.row; }).concat([segmentOptions])),status,
-                E('div',{'class':'button-row sbtv-modal-footer'},[done])
+                E('div',{'class':'button-row sbtv-modal-footer'},[
+                    E('button',{type:'button',class:'btn cbi-button',click:function(){
+                        if(!policyBusy)showDebugEvents(id,current.name);
+                    }},[tr('Debug events')]),done])
             ]);
         }
         var remoteOpen=false;

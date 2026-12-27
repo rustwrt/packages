@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage,autoMuteMode};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage,autoMuteMode,debugEventSnapshot};';
 const document={documentElement:{lang:'en'}},window={fetch:async()=>({ok:true,json:async()=>vi})};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},document,window);
 const pending=['connecting','reconnecting','checking','pending','retrying','retry'];
@@ -58,6 +58,27 @@ function checkPlayback(localized){
       [{auto_mute_mode:'invalid',mute_ads:'0'},'off']
     ]) assert.equal(app.autoMuteMode(policy),mode);
     assert(source.includes("['auto_mute_mode',tr('Auto mute')"));
+    const captured=app.debugEventSnapshot({active:true,records:[
+      {ordinal:1,event:'onPremiumOfferStateChange',fields:[{name:'state',type:'number',value:'SECRET'},{name:'question',type:'string'},{name:'state',type:'bool'},{name:'overlay',type:'object',raw:'PRIVATE'}]},
+      {ordinal:2,event:'unknown:1234567890abcdef',fields:[]},
+      {ordinal:3,event:'PRIVATE_USER_ID',fields:[{name:'state',type:'string'}]},
+      {ordinal:257,event:'nowPlaying',fields:[]},
+      {ordinal:4,event:'nowPlaying',fields:[{name:'state',type:'SECRET'}]}
+    ]});
+    assert.deepEqual(captured,{active:true,records:[
+      {ordinal:1,event:'onPremiumOfferStateChange',fields:[{name:'state',type:'number'},{name:'overlay',type:'object'}]},
+      {ordinal:2,event:'unknown:1234567890abcdef',fields:[]},
+      {ordinal:4,event:'nowPlaying',fields:[]}
+    ]});
+    assert(!JSON.stringify(captured).includes('SECRET')&&!JSON.stringify(captured).includes('PRIVATE'));
+    const capped=app.debugEventSnapshot({active:'true',records:Array.from({length:50},(_,i)=>({ordinal:i+1,event:'nowPlaying',fields:[]}))});
+    assert.equal(capped.active,false);assert.equal(capped.records.length,32);assert.equal(capped.records[0].ordinal,19);
+    const acl=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/root/usr/share/rpcd/acl.d/luci-app-sponsorblocktv.json'),'utf8'))['luci-app-sponsorblocktv'];
+    assert.deepEqual(acl.read.file['/usr/sbin/sponsorblocktv-debug-events read *'],['exec']);
+    assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-debug-events start *'],['exec']);
+    assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-debug-events stop *'],['exec']);
+    assert(!acl.read.file['/usr/sbin/sponsorblocktv-debug-events *']&&!acl.write.file['/usr/sbin/sponsorblocktvctl *']);
+
     for(const label of ['Auto mute','Normal','Aggressive','Keep the TV muted unless a video is playing.']) assert(vi[label]);
     console.log('56 EN/VI connection cases + 62 playback presentation cases PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Narrow RPC/file.exec entry point, never a general Core command passthrough.
+[ "$#" = 2 ] || exit 2
+case "$1" in start|read|stop) ;; *) exit 2;; esac
+[ "${#2}" = 32 ] || exit 2
+case "$2" in *[!0-9a-f]*) exit 2;; esac
+exec /usr/sbin/sponsorblocktvctl --json debug events "$1" "$2"

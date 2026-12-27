@@ -28,6 +28,8 @@ jobs:
           sh -n luci/luci-app-sponsorblocktv/root/usr/sbin/sponsorblocktv-install-deps
           node --check luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js
           node tests/sponsorblocktv/test_connection_state.cjs
+          node tests/sponsorblocktv/test_debug_modal.cjs
+          python3 -m unittest discover -s tests/sponsorblocktv -p 'test_debug_wrapper.py' -v
           test ! -e utils/sponsorblocktv/rust
 
       - name: Build pinned host verifiers and exercise signed Core lifecycle
