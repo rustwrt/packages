@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-warp
 PKG_VERSION:=0.2.2
 PKG_RELEASE:=4
-PKG_LICENSE:=MIT AND CC-BY-4.0
+PKG_LICENSE:=MIT AND Apache-2.0
 PKGARCH:=all
 
 include $(INCLUDE_DIR)/package.mk
@@ -32,6 +32,7 @@ define Package/luci-app-warp/install
 	$(INSTALL_DATA) ./files/www/luci-static/resources/icons/rustwrt-warp.svg $(1)/www/luci-static/resources/icons/rustwrt-warp.svg
 	$(INSTALL_DATA) ./files/www/luci-static/resources/icons/rustwrt-warp_disabled.svg $(1)/www/luci-static/resources/icons/rustwrt-warp_disabled.svg
 	$(INSTALL_DATA) ./WARP-ICON-ATTRIBUTION.md $(1)/usr/share/luci-app-warp/WARP-ICON-ATTRIBUTION.md
+	$(INSTALL_DATA) ./LUCI-ICON-LICENSE.txt $(1)/usr/share/luci-app-warp/LUCI-ICON-LICENSE.txt
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/status $(1)/www/luci-static/resources/view/status/include $(1)/usr/share/luci/menu.d
 	$(INSTALL_DATA) ./files/www/luci-static/resources/view/status/include/35_warp.js $(1)/www/luci-static/resources/view/status/include/35_warp.js
 	$(INSTALL_DATA) ./files/www/luci-static/resources/view/status/warp.js $(1)/www/luci-static/resources/view/status/warp.js

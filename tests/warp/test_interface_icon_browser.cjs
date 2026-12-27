@@ -38,7 +38,7 @@ function badge(sid,type){return `<div class="ifacebox-body" data-network="${sid}
   await page.waitForFunction(p=>document.querySelector('[data-network="coffee"] img').getAttribute('src')===p+'rustwrt-warp.svg',prefix);
   assert.equal(await first('coffee'),prefix+'rustwrt-warp.svg');assert.equal(await first('warpd'),prefix+'rustwrt-warp_disabled.svg');assert.equal(await first('wg0'),prefix+'wireguard.svg');assert.equal(await first('warpNamed'),prefix+'wireguard.svg');
   assert.equal(await page.locator('#port-coffee').getAttribute('src'),prefix+'ethernet.svg');assert.equal(await page.locator('[data-network="coffee"] .cbi-tooltip img').getAttribute('src'),prefix+'rustwrt-warp.svg');assert.equal(await page.locator('#coffee-ifc-status img').getAttribute('src'),prefix+'rustwrt-warp.svg');
-  await page.waitForFunction(()=>{const imgs=[...document.querySelectorAll('img[data-rustwrt-warp-original-src]')];return imgs.length===5&&imgs.every(i=>i.complete&&i.naturalWidth===16);});
+  await page.waitForFunction(()=>{const imgs=[...document.querySelectorAll('img[data-rustwrt-warp-original-src]')];return imgs.length===5&&imgs.every(i=>i.complete&&i.naturalWidth===32&&i.naturalHeight===32);});
   // Actual polls replace the main badge contents and preserve independent states.
   await page.evaluate(({html})=>{const el=document.querySelector('[data-network="coffee"]');el.outerHTML=html;},{html:badge('coffee','wireguard_disabled')});
   await page.waitForFunction(p=>document.querySelector('[data-network="coffee"] img').getAttribute('src')===p+'rustwrt-warp_disabled.svg',prefix);
