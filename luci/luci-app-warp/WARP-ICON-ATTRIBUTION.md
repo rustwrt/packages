@@ -1,0 +1,3 @@
+# Interface icon attribution
+
+The WARP client glyph derives from Cloudflare Developer Documentation: [warp-client.svg](https://github.com/cloudflare/cloudflare-docs/blob/production/src/icons/warp-client.svg). Copyright Cloudflare and contributors; the documentation repository licenses its content under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). RustWRT adapted the presentation (white glyph, rounded orange/gray tile, size) for identification of the WARP service in Network → Interfaces. Cloudflare and WARP are trademarks of Cloudflare, Inc. RustWRT is an independent project, not an official Cloudflare client, and is not affiliated with or endorsed by Cloudflare. No trademark license is asserted.

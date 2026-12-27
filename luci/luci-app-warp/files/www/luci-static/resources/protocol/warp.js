@@ -8,6 +8,68 @@
 var readProfiles = rpc.declare({ object: 'luci.warp', method: 'profiles', params: ['interface'], expect: { '': {} } });
 var readProfileLicense = rpc.declare({ object: 'luci.warp', method: 'profile_license', params: ['ref'], expect: { '': {} } });
 
+/* LuCI 25.12 chooses interface icons from Device.getType(). WARP uses a real
+ * WireGuard device: leave that type, all network state and other protocols
+ * untouched. Change only the rendered WARP badge on the Interfaces view.
+ */
+function installWarpInterfaceIcons() {
+ if (typeof document === 'undefined' || typeof MutationObserver === 'undefined' ||
+     !/\/admin\/network\/network\/?$/.test(window.location.pathname)) return;
+ var marker = 'data-rustwrt-warp-original-src';
+ var originals = {};
+ ['wireguard', 'tunnel', 'ethernet'].forEach(function(type) {
+  originals[L.resource('icons/' + type + '.svg')] = L.resource('icons/rustwrt-warp.svg');
+  originals[L.resource('icons/' + type + '_disabled.svg')] = L.resource('icons/rustwrt-warp_disabled.svg');
+ });
+ var pending = false;
+ function update() {
+  pending = false;
+  var selected = new Set();
+  function select(img) {
+   if (!img || img.tagName !== 'IMG') return;
+   var src = img.getAttribute('src'), original = img.getAttribute(marker);
+   if (Object.prototype.hasOwnProperty.call(originals, src)) {
+    img.setAttribute(marker, src);
+    selected.add(img);
+    if (img.getAttribute('src') !== originals[src]) img.setAttribute('src', originals[src]);
+   } else if (original && Object.prototype.hasOwnProperty.call(originals, original) && src === originals[original]) {
+    selected.add(img);
+   }
+  }
+  // Select only the main network badge and its own tooltip; never the ports.
+  document.querySelectorAll('.ifacebox-body[data-network]').forEach(function(box) {
+   var sid = box.getAttribute('data-network');
+   if (uci.get('network', sid, 'proto') !== 'warp') return;
+   var badge = box.firstElementChild;
+   if (badge && badge.classList.contains('cbi-tooltip-container')) {
+    select(badge.firstElementChild);
+    var tooltip = badge.querySelector('.cbi-tooltip.ifacebadge');
+    if (tooltip) select(tooltip.firstElementChild);
+   }
+   var modal = document.getElementById(sid + '-ifc-status');
+   if (modal && modal.classList.contains('ifacebadge')) select(modal.firstElementChild);
+  });
+  // A protocol switch or row reuse must never leave a WARP icon on WireGuard.
+  document.querySelectorAll('img[' + marker + ']').forEach(function(img) {
+   if (selected.has(img)) return;
+   var original = img.getAttribute(marker);
+   if (Object.prototype.hasOwnProperty.call(originals, original) && img.getAttribute('src') === originals[original])
+    img.setAttribute('src', original);
+   img.removeAttribute(marker);
+  });
+ }
+ function queueUpdate() {
+  if (pending) return;
+  pending = true;
+  window.requestAnimationFrame(update);
+ }
+ var observer = new MutationObserver(queueUpdate);
+ observer.observe(document.body || document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+ window.addEventListener('pagehide', function(event) { if (!event.persisted) observer.disconnect(); });
+ queueUpdate();
+}
+installWarpInterfaceIcons();
+
 return network.registerProtocol('warp', {
  getI18n: function() { return 'Cloudflare WARP'; },
  getIfname: function() { return this._ubus('l3_device') || this.sid; },
