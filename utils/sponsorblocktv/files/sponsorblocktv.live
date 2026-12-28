@@ -7,4 +7,6 @@ if ! /usr/sbin/sponsorblocktv-core ready; then
     case "${2:-}" in status) printf '%s\n' '{"devices":[]}';; *) printf '%s\n' '{"error":"SponsorBlockTV Core unavailable"}';; esac
     exit 0
 fi
-exec /usr/sbin/sponsorblocktv-engine rpcd "$@"
+# Core readiness was checked above; avoid running the wrapper check twice.
+export OPENSSL_CONF=/dev/null
+exec /usr/lib/sponsorblocktv-core/current/sponsorblocktv-engine rpcd "$@"

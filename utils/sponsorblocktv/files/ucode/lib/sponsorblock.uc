@@ -373,7 +373,7 @@ function normalize_pair_response(data){
     let screen=data?.screen;
     if(type(screen)!='object' || type(screen.screenId)!='string' || !match(screen.screenId,/^[A-Za-z0-9_-]{8,128}$/))return null;
     let name=type(screen.name)=='string'?substr(util.trim(replace(screen.name,/[[:cntrl:]]/g,' ')),0,100):'';
-    return {screen_id:screen.screenId,name:name||'YouTube on TV',lounge_token:type(screen.loungeToken)=='string' && length(screen.loungeToken)<=4096?screen.loungeToken:null};
+    return {screen_id:screen.screenId,name:name||'YouTube on TV',name_source:!name?'default':lc(name)=='youtube on tv'?'generic':'youtube',lounge_token:type(screen.loungeToken)=='string' && length(screen.loungeToken)<=4096?screen.loungeToken:null};
 }
 
 // Pair with a code via the YouTube Lounge API. on_result(device|null).

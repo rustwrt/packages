@@ -359,5 +359,10 @@
   "Core updated successfully": "Cập nhật Core thành công",
   "Core update failed or not confirmed; keeping installed Core": "Cập nhật Core thất bại hoặc chưa được xác nhận; giữ Core hiện tại",
   "Backend 0.2.0-r10 or newer required": "Yêu cầu Backend 0.2.0-r10 hoặc mới hơn",
-  "LuCI App 0.2.0-r15 or newer required": "Yêu cầu LuCI App 0.2.0-r15 hoặc mới hơn"
+  "LuCI App 0.2.0-r15 or newer required": "Yêu cầu LuCI App 0.2.0-r15 hoặc mới hơn",
+  "Copy events": "Sao chép sự kiện",
+  "Events copied": "Đã sao chép sự kiện",
+  "Unable to copy events": "Không thể sao chép sự kiện",
+  "No events captured yet": "Chưa ghi nhận sự kiện",
+  "TV added. YouTube did not provide a distinct name. Rename it in TVs.": "Đã thêm TV. YouTube không trả về tên riêng. Hãy đổi tên trong mục TVs."
 }

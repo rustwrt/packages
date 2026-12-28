@@ -76,7 +76,7 @@ function main(argv) {
 	}
 
 	if (args.list) {
-		printf('%.J\n', { screen_id: screen_id, name: name });
+		printf('%.J\n', { screen_id: screen_id, name: name, name_source: args.name ? 'custom' : result.name_source });
 		return 0;
 	}
 

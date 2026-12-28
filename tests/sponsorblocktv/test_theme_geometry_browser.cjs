@@ -24,7 +24,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
 const dir=process.env.THEME_FIXTURES_DIR;assert(dir);
 const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
 (async()=>{
- const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+ const browser=await chromium.launch({headless:!process.env.SBTV_HEADED,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  const page=await browser.newPage({reducedMotion:'reduce'});
  await page.route('**/*',r=>r.request().resourceType()==='image'?r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>'}):r.abort());
  let count=0;
@@ -37,7 +37,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
     await page.setContent(`<!doctype html><html lang="en" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}<div id="modal_overlay"></div></body></html>`);
     const r=await page.evaluate(async ({factory,vi})=>{
      const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
-     const tv={id:'fixture-tv',config_section:'tv0',name:'Bedroom TV with a very long name (fixture only)',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long video title for responsive rendering',author:'Long channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,up_next:'next1234567',policy_ready:true,controllers:[],controller_count:0,policy_overrides:{statistics:'1',controller_mode:'cooperative',skip_sponsorblock:'1'},segments:[{start:60,end:72}],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}};
+     const tv={id:'fixture-tv',config_section:'tv0',name:'Bedroom TV with a very long name (fixture only)',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long video title for responsive rendering',author:'Long channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,up_next:'next1234567',policy_ready:true,controllers:[],controller_count:0,policy_overrides:{statistics:'1',controller_mode:'cooperative',auto_mute_mode:'aggressive',skip_sponsorblock:'1'},segments:[{start:60,end:72}],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}};
      const state={devices:[tv]};let commands=0, failure=null;
      const rpc={declare:({method})=>()=>method==='status'?(failure?Promise.reject(new Error(failure)):Promise.resolve(state)):(commands++,Promise.resolve({ok:true}))};
      const uci={sections:()=>[{'.name':'tv0',screen_id:'fixture-screen',name:tv.name}]};
@@ -55,7 +55,17 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      const layout={panel:panel.getBoundingClientRect().width,card:card.getBoundingClientRect().width,button:button.getBoundingClientRect().height,overflow:card.scrollWidth-card.clientWidth,bodyOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,dot:getComputedStyle(q('.sbtv-tv-status'),'::before').borderRadius};
      state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1 && longLabel.getBoundingClientRect().width<=card.clientWidth;
      state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
-     state.devices=[tv];await player.refresh();q('.sbtv-tv-header > button').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');document.querySelector('#modal_overlay .sbtv-modal-footer button')?.click();
+     state.devices=[tv];await player.refresh();q('.sbtv-tv-header > button').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');
+     const auto=document.querySelector('select[aria-label="Auto mute"]');
+     const policy=document.querySelector('.sbtv-policy-modal');
+     const help=[...policy.querySelectorAll('.sbtv-policy-help')];
+     const st=getComputedStyle(auto), ctx=document.createElement('canvas').getContext('2d');
+     ctx.font=st.font;
+     const textFits=auto.clientWidth-parseFloat(st.paddingLeft)-parseFloat(st.paddingRight)+1>=ctx.measureText(auto.options[auto.selectedIndex].text).width;
+     const fullHelp=help.every(n=>n.scrollHeight<=n.clientHeight+1 && !n.matches('.cbi-section-descr') && n.scrollWidth<=n.clientWidth+1);
+     const policyFits=policy.scrollWidth<=policy.clientWidth+1;
+     const policyGeometry={textFits,fullHelp,policyFits,width:auto.clientWidth,selected:auto.options[auto.selectedIndex].text};
+document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.click();
      // Exact device connection states, not playback, service, or API errors.
      const phases={connected:'Connected',connecting:'Disconnected',checking:'Disconnected',reconnecting:'Disconnected',pending:'Disconnected',retrying:'Disconnected',retry:'Disconnected',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
      const phaseChecks=[];
@@ -94,7 +104,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      state.devices=[tv];await player.refresh();
      for(const [phase,label] of Object.entries(phases)) {
       const connection=phase==='undefined'?undefined:phase==='null'?null:phase;
-      state.devices=[{...tv,connection}];await player.refresh();
+      state.devices=[{...tv,connection,connection_reason:['network_error','auth_error','offline','unavailable','inactive'].includes(phase)?phase:undefined}];await player.refresh();
       const status=q('.sbtv-tv-status'), playback=q('.sbtv-tv-playback'), body=q('.sbtv-live-body');
       phaseChecks.push(status.textContent===label && status.dataset.connection===label.toLowerCase() && card===q('.sbtv-live-card') && body.hidden===(phase!=='connected') && body.inert===(phase!=='connected') && (phase==='connected'?playback.textContent.includes('Playing'):playback.style.display==='none'));
       phaseChecks.push(noUpNext(root));
@@ -137,8 +147,9 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
       document.documentElement.style.setProperty('--r-lg','19px');document.documentElement.style.setProperty('--r','11px');
       tokenCheck=radius(panel)==='19px'&&radius(q('.sbtv-live-card'))==='19px'&&radius(q('.sbtv-transport > button'))==='11px';
      }
-     return {computed,equal,layout,adVisible,preserved,modalPresent,modalClosed:!document.querySelector('#modal_overlay .sbtv-policy-modal'),commands,tokenCheck,longContained,phaseChecks};
+     return {policyGeometry,computed,equal,layout,adVisible,preserved,modalPresent,modalClosed:!document.querySelector('#modal_overlay .sbtv-policy-modal'),commands,tokenCheck,longContained,phaseChecks};
     },{factory,vi});
+    assert(r.policyGeometry.textFits&&r.policyGeometry.fullHelp&&r.policyGeometry.policyFits, JSON.stringify(r.policyGeometry));
     assert(r.phaseChecks.every(Boolean) && Object.values(r.equal).every(Boolean) && r.tokenCheck,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
     assert(r.layout.button>=44 && r.layout.card<=r.layout.panel && r.layout.overflow<=1,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
     assert.equal(r.layout.dot,'50%'); assert(r.longContained&&r.adVisible&&r.preserved&&r.modalPresent&&r.modalClosed&&r.commands===0,JSON.stringify(r));

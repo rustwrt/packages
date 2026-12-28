@@ -61,7 +61,7 @@ current_id() {
     private_dir "$ROOT/releases/$id" || return 1
     printf '%s\n' "$id"
 }
-installed() {
+installed_id() {
     local id d b
     id=$(current_id) || return 1
     d="$ROOT/releases/$id"
@@ -69,7 +69,9 @@ installed() {
         [ -f "$d/$b" ] && [ ! -L "$d/$b" ] &&
             [ "$(stat -c '%u:%a' "$d/$b")" = 0:755 ] || return 1
     done
+    printf '%s\n' "$id"
 }
+installed() { installed_id >/dev/null; }
 manifest_compatible() {
     local manifest="$1"
     [ -f "$manifest" ] && [ ! -L "$manifest" ] || return 1
@@ -78,8 +80,7 @@ manifest_compatible() {
 }
 installed_compatible() {
     local id
-    installed || return 1
-    id=$(current_id) || return 1
+    id=$(installed_id) || return 1
     manifest_compatible "$ROOT/releases/$id/manifest.json"
 }
 verify_elf() {

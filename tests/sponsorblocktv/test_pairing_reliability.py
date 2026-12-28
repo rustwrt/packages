@@ -58,6 +58,32 @@ class PairingReliability(unittest.TestCase):
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)
             self.assertEqual(run.stdout.strip(),'PASS')
 
+    def test_pair_name_source_reports_only_valid_screen_name(self):
+        # Execute the exact pure response parser; no live pairing, credentials,
+        # Google request or Screen ID beyond synthetic fixture values.
+        source=(LIB/'sponsorblock.uc').read_text(encoding='utf-8')
+        start=source.index('function normalize_pair_response(data){')
+        end=source.index('// Pair with a code',start)
+        parser=source[start:end]
+        with tempfile.TemporaryDirectory() as folder:
+            tmp=Path(folder)
+            script=tmp/'pair-name.uc'
+            script.write_text("let util={trim:(s)=>trim(s)};\n"+parser+r"""
+let real=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:' Living Room TV ',loungeToken:'fixture-token'}});
+if(real.name!='Living Room TV'||real.name_source!='youtube')die('reported name');
+let generic=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:'YouTube on TV'}});
+if(generic.name_source!='generic')die('generic name');
+for(let name in [null,'',12,'\n\t']){
+ let missing=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:name}});
+ if(missing.name!='YouTube on TV'||missing.name_source!='default')die('fallback');
+}
+if(normalize_pair_response({screen:{screenId:'invalid'}})!=null)die('invalid ID');
+printf('PASS');
+""",encoding='utf-8')
+            r=subprocess.run([UCODE,str(script)],capture_output=True,text=True,timeout=10)
+            self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+            self.assertEqual(r.stdout.strip(),'PASS')
+
     def test_commit_then_package_event_only_on_change(self):
         self.run_fixture(r'''
 'use strict';
