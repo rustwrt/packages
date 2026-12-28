@@ -46,4 +46,15 @@ rm -rf /tmp/luci-modulecache/
 exit 0
 endef
 
+define Package/luci-app-sponsorblocktv/postrm
+#!/bin/sh
+[ -n "$$IPKG_INSTROOT" ] && exit 0
+[ "$$1" != upgrade ] && [ "$$2" != upgrade ] && [ "$${PKG_UPGRADE:-0}" != 1 ] || exit 0
+# Rebuild LuCI menu caches when the view is actually removed.
+rm -f /tmp/luci-indexcache.*
+rm -rf /tmp/luci-modulecache/
+[ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload >/dev/null 2>&1 || :
+exit 0
+endef
+
 $(eval $(call BuildPackage,luci-app-sponsorblocktv))

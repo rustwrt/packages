@@ -11,6 +11,26 @@ COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc
 REPO=https://github.com/rustwrt/sponsorblocktv-core/releases/download/stable
 RUNTIME=/var/run/sponsorblocktv-core
 BINS='sponsorblocktv-engine sponsorblocktv-cast-bridge sponsorblocktvctl'
+LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock
+REMOVING=/var/run/sponsorblocktv-uninstall
+lifecycle_enter() {
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] && [ ! -L "$LIFECYCLE" ] || return 75
+    if [ ! -e "$LIFECYCLE" ]; then (set -C; : > "$LIFECYCLE") 2>/dev/null || :; fi
+    [ -f "$LIFECYCLE" ] && [ ! -L "$LIFECYCLE" ] && [ "$(stat -c '%u:%a' "$LIFECYCLE")" = 0:600 ] || return 1
+    exec 7>>"$LIFECYCLE"
+    flock -s -n 7 || return 75
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || return 75
+}
+lifecycle_leave() {
+    # Release our own descriptors before trying the staged finalizer.
+    exec 9>&- 7>&-
+    worker="$REMOVING/finish"
+    if [ -d "$REMOVING" ] && [ ! -L "$REMOVING" ] && [ "$(stat -c '%u:%a' "$REMOVING")" = 0:700 ] &&
+       [ -f "$worker" ] && [ ! -L "$worker" ] && [ "$(stat -c '%u:%a' "$worker")" = 0:700 ]; then
+        "$worker" finish >/dev/null 2>&1 || :
+    fi
+}
+
 # Never read arbitrary config as shell commands.
 ARCH=$(sed -n "s/^DISTRIB_ARCH=['\"]\{0,1\}\([a-zA-Z0-9_.-]*\)['\"]\{0,1\}$/\1/p" /etc/openwrt_release 2>/dev/null | head -n1)
 case "$ARCH" in ''|*[!a-zA-Z0-9_.-]*) ARCH=unknown;; esac
@@ -183,7 +203,7 @@ install_core() {
     state downloading
     TMP=$(mktemp -d "$ROOT/.stage.XXXXXX")
     cleanup() { rm -f "$RUNTIME/download-progress" "$RUNTIME/download-progress.new"; rm -rf -- "$TMP"; rm -f "$ROOT/current.new"; }
-    trap cleanup EXIT
+    trap 'cleanup || :; lifecycle_leave' EXIT
     trap 'exit 1' HUP INT TERM
     # Stable is the single mutable release tag. A replacement may briefly
     # be absent or expose a mismatched manifest/signature. Retry the *pair*
@@ -345,6 +365,7 @@ install_core() {
         build_id=$actual_id
     done
     OPENSSL_CONF=/dev/null timeout 15 "$TMP/payload/sponsorblocktv-cast-bridge" self-test >/dev/null 2>&1 || { state failed; return 1; }
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || return 75
     # A service start that raced the download must not be disrupted.
     if /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then state update_required; return 1; fi
     state installing
@@ -389,6 +410,8 @@ rollback_core() {
     printf '%s\n' "$old" > "$ROOT/previous"
     state ready
 }
+lifecycle_enter || exit $?
+trap lifecycle_leave EXIT
 case "${1:-}" in
     status) [ "$#" = 1 ] && status;;
     ready) [ "$#" = 1 ] && installed_compatible;;

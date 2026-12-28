@@ -1,0 +1,113 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Final backend removal only. Preserve configuration, pairings, stats and dependencies.
+set -eu
+umask 077
+MARK=/var/run/sponsorblocktv-uninstall
+LOCK=/var/run/sponsorblocktv-lifecycle.lock
+MANAGER=/usr/sbin/sponsorblocktv-core
+INIT=/etc/init.d/sponsorblocktv
+CORE=/usr/lib/sponsorblocktv-core
+RUNTIME=/var/run/sponsorblocktv-core
+INSTALLER=/var/run/sponsorblocktv-installer
+ENGINE=/var/run/sponsorblocktv-rust
+WAS=/var/run/sponsorblocktv-was-running
+TEMP=/tmp
+MOUNTS=/proc/self/mountinfo
+private_dir() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c '%u:%a' "$1")" = 0:700 ]; }
+private_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c '%u:%a' "$1")" = 0:"$2" ]; }
+lock_exclusive() {
+    [ ! -L "$LOCK" ] || return 1
+    if [ ! -e "$LOCK" ]; then (set -C; : > "$LOCK") 2>/dev/null || :; fi
+    private_file "$LOCK" 600 || return 1
+    exec 7>>"$LOCK"
+    flock -n 7
+}
+case "${1:-}" in
+ stage)
+    # Copy this reviewed helper to volatile private storage before removal.
+    [ -x "$MANAGER" ] && [ -x "$INIT" ] || exit 1
+    if [ ! -e "$MARK" ]; then mkdir -m 700 "$MARK"; fi
+    private_dir "$MARK" || exit 1
+    if [ -e "$MARK/finish" ] || [ -L "$MARK/finish" ]; then
+        private_file "$MARK/finish" 700 && cmp -s "$0" "$MARK/finish" || exit 1
+    else
+        tmp=$(mktemp "$MARK/.worker.XXXXXX")
+        cp "$0" "$tmp"; chmod 700 "$tmp"; mv -f "$tmp" "$MARK/finish"
+    fi
+    ;;
+ reset)
+    # Explicit reinstall cancels an abandoned removal, not user data.
+    [ -e "$MARK" ] || exit 0
+    private_dir "$MARK" && private_file "$MARK/finish" 700 || exit 1
+    [ -x "$MANAGER" ] && [ -x "$INIT" ] || exit 1
+    lock_exclusive || exit 75
+    rm -f "$MARK/finish"; rmdir "$MARK"
+    ;;
+ finish)
+    private_dir "$MARK" && private_file "$MARK/finish" 700 || exit 1
+    # Do not finalize until package files are actually absent.
+    [ ! -e "$MANAGER" ] && [ ! -e "$INIT" ] || exit 75
+    lock_exclusive || exit 75
+    [ ! -e "$MANAGER" ] && [ ! -e "$INIT" ] || exit 75
+    service=$(ubus -S call service list '{"name":"sponsorblocktv"}') || exit 75
+    [ "$(printf '%s' "$service" | tr -d '[:space:]')" = '{}' ] || exit 75
+    # Also respect the existing operation locks when present.
+    if private_dir "$RUNTIME" && [ -f "$RUNTIME/lock" ]; then
+        private_file "$RUNTIME/lock" 600 || exit 1
+        exec 8>>"$RUNTIME/lock"; flock -n 8 || exit 75
+    fi
+    if private_dir "$INSTALLER" && [ -f "$INSTALLER/lock" ]; then
+        private_file "$INSTALLER/lock" 600 || exit 1
+        exec 9>>"$INSTALLER/lock"; flock -n 9 || exit 75
+    fi
+    data=$(uci -q get sponsorblocktv.main.data_dir || :)
+    [ -n "$data" ] || data=/etc/sponsorblocktv/data
+    case "$data" in /*) ;; *) exit 1;; esac
+    # Fail closed for unresolved aliases or protected data.
+    data_real=$(readlink -f "$data") || exit 1
+    safe_path() {
+        real=$(readlink -f "$1") || return 1
+        case "$data_real/" in "$real/"*) return 1;; esac
+        case "$real/" in "$data_real/"*) return 1;; esac
+        # Refuse mount points or nested mounts in removal paths.
+        [ -r "$MOUNTS" ] || return 1
+        awk -v p="$real" '$5==p || index($5,p"/")==1 {found=1} END {exit found?1:0}' "$MOUNTS"
+    }
+    remove_owned_dir() {
+        p=$1
+        if [ ! -e "$p" ] && [ ! -L "$p" ]; then return 0; fi
+        private_dir "$p" && safe_path "$p" || { echo 'SponsorBlockTV: protected runtime path retained'; return 1; }
+        rm -rf -- "$p"
+    }
+    rc=0
+    for directory in "$CORE" "$RUNTIME" "$INSTALLER" "$ENGINE"; do
+        remove_owned_dir "$directory" || rc=1
+    done
+    if private_file "$WAS" 600 && safe_path "$WAS"; then rm -f "$WAS"; fi
+    # Scratch names are random. Remove only expired, private directories with
+    # recognized files. Active scan/pair locks and arbitrary paths stay intact.
+    now=$(date +%s)
+    for p in "$TEMP"/sbtv-scan-* "$TEMP"/sbtv-channel-*; do
+        private_dir "$p" || continue
+        base=${p##*/}
+        printf '%s\n' "$base" | grep -Eq '^sbtv-(scan|channel)-[a-f0-9]{32}$' || continue
+        modified=$(stat -c %Y "$p") || continue
+        [ "$((now-modified))" -ge 300 ] || continue
+        safe_path "$p" || continue
+        for f in "$p"/*; do
+            [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %u "$f")" = 0 ] || continue
+            case "$base:${f##*/}" in
+                sbtv-channel-*:page|sbtv-scan-*:result.json|sbtv-scan-*:result.tmp|sbtv-scan-*:cast.json|sbtv-scan-*:cast.tmp) rm -f "$f";;
+                sbtv-scan-*:probe-*) printf '%s\n' "${f##*/}" | grep -Eq '^probe-[a-f0-9-]{36}\.(json|tmp)$' && rm -f "$f" || :;;
+            esac
+        done
+        rmdir "$p" 2>/dev/null || :
+    done
+    # Keep the zero-byte volatile lock inode until reboot: removing a held
+    # flock allows a second lock on a different inode at the same pathname.
+    [ "$rc" = 0 ] || exit 1
+    rm -f "$MARK/finish"; rmdir "$MARK"
+    ;;
+ *) exit 2;;
+esac

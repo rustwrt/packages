@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=10
+PKG_RELEASE:=11
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -89,6 +89,7 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/core/sponsorblocktvctl $(1)/usr/sbin/sponsorblocktvctl
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-debug-events $(1)/usr/sbin/sponsorblocktv-debug-events
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-core $(1)/usr/sbin/sponsorblocktv-core
+	$(INSTALL_BIN) ./files/core/sponsorblocktv-uninstall $(1)/usr/sbin/sponsorblocktv-uninstall
 	$(INSTALL_DATA) ./files/core/architectures.json $(1)/usr/share/sponsorblocktv/core-architectures.json
 	$(INSTALL_DATA) ./files/core/core-manifest-coverage.uc $(1)/usr/share/sponsorblocktv/core-manifest-coverage.uc
 	# Dedicated release public key (fingerprint dd28862a9cffb53e), verified
@@ -144,6 +145,7 @@ endef
 define Package/sponsorblocktv/postinst
 #!/bin/sh
 [ -n "$$IPKG_INSTROOT" ] && exit 0
+/usr/sbin/sponsorblocktv-uninstall reset || exit 1
 /usr/sbin/sponsorblocktv-ensure-config || exit 1
 # The legacy top-level private module alias is not needed. Remove only
 # this exact symlink; the package manager removes its old owned files.
@@ -165,9 +167,24 @@ define Package/sponsorblocktv/prerm
 # Record running state before OpenWrt default_prerm stops the service.
 # It also disables on uninstall; never issue a duplicate stop/delete.
 rm -f /var/run/sponsorblocktv-was-running
-if { [ "$$1" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; } && /etc/init.d/sponsorblocktv running; then
-    (umask 077; touch /var/run/sponsorblocktv-was-running)
+if [ "$$1" = upgrade ] || [ "$$2" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; then
+    if /etc/init.d/sponsorblocktv running; then (umask 077; touch /var/run/sponsorblocktv-was-running); fi
+elif [ "$$1" = remove ] || [ "$$2" = remove ] || [ "$${pkgname:-}" = sponsorblocktv ]; then
+    /usr/sbin/sponsorblocktv-uninstall stage || { echo 'SponsorBlockTV: cannot prepare safe cleanup; data retained'; exit 1; }
 fi
+exit 0
+endef
+
+define Package/sponsorblocktv/postrm
+#!/bin/sh
+[ -n "$$IPKG_INSTROOT" ] && exit 0
+[ "$$1" != upgrade ] && [ "$$2" != upgrade ] && [ "$${PKG_UPGRADE:-0}" != 1 ] || exit 0
+worker=/var/run/sponsorblocktv-uninstall/finish
+if [ -d /var/run/sponsorblocktv-uninstall ] && [ ! -L /var/run/sponsorblocktv-uninstall ] && [ "$$(stat -c '%u:%a' /var/run/sponsorblocktv-uninstall)" = 0:700 ] &&
+   [ -f "$$worker" ] && [ ! -L "$$worker" ] && [ "$$(stat -c '%u:%a' "$$worker")" = 0:700 ]; then
+    "$$worker" finish || echo 'SponsorBlockTV: cleanup deferred or protected data retained'
+fi
+[ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload >/dev/null 2>&1 || :
 exit 0
 endef
 

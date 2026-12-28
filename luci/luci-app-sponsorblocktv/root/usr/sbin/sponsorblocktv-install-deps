@@ -2,7 +2,31 @@
 set -eu
 umask 077
 dir=/var/run/sponsorblocktv-installer
-mkdir -p "$dir"
+LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock
+REMOVING=/var/run/sponsorblocktv-uninstall
+lifecycle_enter() {
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] && [ ! -L "$LIFECYCLE" ] || return 75
+    if [ ! -e "$LIFECYCLE" ]; then (set -C; : > "$LIFECYCLE") 2>/dev/null || :; fi
+    [ -f "$LIFECYCLE" ] && [ ! -L "$LIFECYCLE" ] && [ "$(stat -c '%u:%a' "$LIFECYCLE")" = 0:600 ] || return 1
+    exec 7>>"$LIFECYCLE"
+    flock -s -n 7 || return 75
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || return 75
+}
+lifecycle_leave() {
+    # Release our own descriptors before trying the staged finalizer.
+    exec 9>&- 7>&-
+    worker="$REMOVING/finish"
+    if [ -d "$REMOVING" ] && [ ! -L "$REMOVING" ] && [ "$(stat -c '%u:%a' "$REMOVING")" = 0:700 ] &&
+       [ -f "$worker" ] && [ ! -L "$worker" ] && [ "$(stat -c '%u:%a' "$worker")" = 0:700 ]; then
+        "$worker" finish >/dev/null 2>&1 || :
+    fi
+}
+[ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || { echo 'FAIL Backend removal in progress'; exit 75; }
+if [ "${1:-}" = status ] && [ ! -d "$dir" ]; then echo IDLE; exit 0; fi
+lifecycle_enter || exit $?
+trap lifecycle_leave EXIT
+mkdir -m 700 -p "$dir"
+[ -d "$dir" ] && [ ! -L "$dir" ] && [ "$(stat -c '%u:%a' "$dir")" = 0:700 ] || exit 1
 stage() { echo "$*" > "$dir/state.new"; mv "$dir/state.new" "$dir/state"; }
 manager() {
     attempts=0
@@ -39,6 +63,7 @@ install() {
     stage 'RUN Verifying installation'
     remaining=$(/usr/sbin/sponsorblocktv-deps) || return 1
     [ -z "$remaining" ] || { echo "$remaining"; return 1; }
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || return 75
     stage 'RUN Downloading SponsorBlockTV Core'
     /usr/sbin/sponsorblocktv-core ensure || { /usr/sbin/sponsorblocktv-core status; return 1; }
 }
@@ -57,7 +82,8 @@ case "${1:-}" in
         exit 75
     fi
     stage 'RUN Preparing SponsorBlockTV Core'
-    (if [ "$action" = core ]; then
+    (trap lifecycle_leave EXIT
+     if [ "$action" = core ]; then
         if install; then stage DONE; else stage FAIL; fi
      else
         if /usr/sbin/sponsorblocktv-core "$action"; then stage DONE; else /usr/sbin/sponsorblocktv-core status; stage FAIL; fi

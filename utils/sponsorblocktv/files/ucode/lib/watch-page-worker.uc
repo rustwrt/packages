@@ -23,7 +23,7 @@ function main() {
         if (!output) return 1;
         created = fs.lstat(request.path);
         if (!policy.safe_output(created) || !policy.parent_matches(request))
-            throw 'unsafe output';
+            die('unsafe output');
         // No redirects or local .curlrc, no credentials or user-supplied URL.
         // The three-byte status trailer is held back from the body. Explicit
         // byte accounting also bounds older curl versions and chunked bodies.
@@ -36,15 +36,15 @@ function main() {
         // Existing supported ucode releases accept a quoted command string.
         // Quote every argument, and exec curl so no intermediate shell remains.
         child = fs.popen('exec ' + join(' ', map(argv, arg => "'" + replace('' + arg, "'", "'\\''") + "'")), 'r');
-        if (!child) throw 'curl unavailable';
+        if (!child) die('curl unavailable');
         let chunk;
         while ((chunk = child.read(4096)) != null && length(chunk)) {
             let part = tail + chunk;
             let n = length(part) - 3;
             if (n <= 0) { tail = part; continue; }
-            if (received + n > policy.MAX_BODY_BYTES) throw 'body limit';
+            if (received + n > policy.MAX_BODY_BYTES) die('body limit');
             let body = substr(part, 0, n);
-            if (output.write(body) != n) throw 'write failed';
+            if (output.write(body) != n) die('write failed');
             received += n;
             tail = substr(part, n);
         }

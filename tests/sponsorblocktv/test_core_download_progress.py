@@ -28,7 +28,7 @@ class DownloadProgress(unittest.TestCase):
         (self.run/"state").write_text("downloading\n")
         (self.run/"operation").write_text("ensure\n")
         release=d/"openwrt_release";release.write_text("DISTRIB_ARCH='x86_64'\n")
-        text=SCRIPT.read_text().replace("ROOT=/usr/lib/sponsorblocktv-core","ROOT="+str(self.root)).replace("RUNTIME=/var/run/sponsorblocktv-core","RUNTIME="+str(self.run)).replace("/etc/openwrt_release",str(release)).replace("= 0:700","= "+str(os.getuid())+":700")
+        text=SCRIPT.read_text().replace("ROOT=/usr/lib/sponsorblocktv-core","ROOT="+str(self.root)).replace("RUNTIME=/var/run/sponsorblocktv-core","RUNTIME="+str(self.run)).replace("LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock","LIFECYCLE="+str(d/"lifecycle.lock")).replace("REMOVING=/var/run/sponsorblocktv-uninstall","REMOVING="+str(d/"removing")).replace("= 0:600","= "+str(os.getuid())+":600").replace("/etc/openwrt_release",str(release)).replace("= 0:700","= "+str(os.getuid())+":700")
         self.manager=d/"manager";self.manager.write_text(text)
         self.lock=(self.run/"lock").open("w")
         self.addCleanup(self.lock.close)
