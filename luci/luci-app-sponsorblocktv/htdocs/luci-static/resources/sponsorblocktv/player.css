@@ -206,7 +206,6 @@
     .sbtv-policy-mode select { max-width:100% !important; }
 }
 
-.sbtv-developer-credit { margin:20px 0 8px; padding:12px 0; border-top:1px solid rgba(128,128,128,.22); text-align:center; font-size:.85em; opacity:.8; overflow-wrap:anywhere; }
 
 /* One seek rail: align segment ranges to the native slider thumb's travel. */
 .sbtv-seek-wrap { position:relative; height:28px; display:flex; align-items:center; --sbtv-skip:#16a34a; }

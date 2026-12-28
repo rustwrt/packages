@@ -224,6 +224,54 @@ int main(int n,char **a){
         self.assertEqual(result["available_revision"],2)
         self.assertEqual((self.core/"current").readlink(),old)
         self.assertEqual(len(list((self.core/"releases").iterdir())),1)
+    def test_signed_archive_reports_actual_inflight_bytes(self):
+        half=self.archive.stat().st_size//2
+        total=self.archive.stat().st_size
+        gate=self.d/"complete-download"
+        marker=self.d/"partial-download"
+        # Pause the mocked transport midway through the real signed fixture.
+        original=(self.bin/"curl").read_text()
+        copy="cp '"+str(self.assets)+"/'${1##*/} \"$out\""
+        self.assertIn(copy,original)
+        replacement=f"""case "${{1##*/}}" in
+  *.tar.gz)
+    dd if='{self.archive}' of="$out" bs=1 count={half} status=none || exit 1
+    touch '{marker}'
+    i=0
+    while [ ! -e '{gate}' ] && [ "$i" -lt 100 ]; do sleep .1; i=$((i+1)); done
+    [ -e '{gate}' ] || exit 1 ;;
+esac
+{copy}"""
+        self.shell("curl",original.replace(copy,replacement))
+        proc=subprocess.Popen([str(self.script),"ensure"],env=self.env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        try:
+            for _ in range(100):
+                if marker.exists() or proc.poll() is not None:break
+                time.sleep(.1)
+            self.assertTrue(marker.exists(),"partial download was not reached")
+            report=json.loads(self.invoke("status").stdout)
+            self.assertEqual((report["download_bytes"],report["download_total"]),(half,total))
+            self.assertEqual(report["operation_state"],"downloading")
+            self.assertFalse((self.core/"current").exists())
+        finally:
+            gate.touch()
+            stdout,stderr=proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode,0,stderr)
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["state"],"ready")
+        self.assertNotIn("download_bytes",report)
+        self.assertFalse((self.run/"download-progress").exists())
+    def test_manual_check_bypasses_cache_without_activation(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        self.assertEqual(self.invoke("check").returncode,0)
+        self.assertEqual(json.loads(self.invoke("status").stdout)["available_version"],"")
+        self.assertEqual(self.invoke("check-now").returncode,0)
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["available_revision"],2)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertFalse((self.run/"download-progress").exists())
     def test_running_service_keeps_current_core(self):
         r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr)
         old=(self.core/"current").readlink()

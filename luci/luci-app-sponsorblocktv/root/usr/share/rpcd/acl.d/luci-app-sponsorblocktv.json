@@ -75,6 +75,9 @@
         "/usr/sbin/sponsorblocktv-install-deps check": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-install-deps check-now": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-install-deps update": [
           "exec"
         ],

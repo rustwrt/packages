@@ -349,5 +349,15 @@
   "Verifying signature and files": "Đang xác minh chữ ký và tệp",
   "Compatible Core release required; keeping installed Core": "Cần bản Core tương thích; giữ Core hiện tại",
   "Core signature verification failed; keeping installed Core": "Chữ ký Core không hợp lệ; giữ Core hiện tại",
-  "LuCI App not compatible with Backend": "LuCI App không tương thích Backend"
+  "LuCI App not compatible with Backend": "LuCI App không tương thích Backend",
+  "Time remaining:": "Thời gian còn lại:",
+  "Events observed:": "Sự kiện ghi nhận:",
+  "Sending command...": "Đang gửi lệnh...",
+  "Waiting for TV response...": "Đang chờ TV phản hồi...",
+  "Core update check failed; keeping installed Core": "Không thể kiểm tra bản cập nhật Core; giữ Core hiện tại",
+  "Core is up to date": "Core đã ở phiên bản mới nhất",
+  "Core updated successfully": "Cập nhật Core thành công",
+  "Core update failed or not confirmed; keeping installed Core": "Cập nhật Core thất bại hoặc chưa được xác nhận; giữ Core hiện tại",
+  "Backend 0.2.0-r10 or newer required": "Yêu cầu Backend 0.2.0-r10 hoặc mới hơn",
+  "LuCI App 0.2.0-r15 or newer required": "Yêu cầu LuCI App 0.2.0-r15 hoặc mới hơn"
 }

@@ -86,8 +86,29 @@ verify_elf() {
     else flags=$(( $4 | ($3 << 8) | ($2 << 16) | ($1 << 24) )); fi
     [ "$(( flags & mask ))" = "$(( value & mask ))" ]
 }
+# The byte count is display-only; it cannot authorize an archive.
+# Read only the root-owned private stage's fixed filename while the lock
+# is held. The denominator comes from the already authenticated manifest.
+download_progress() {
+    local stage total extra suffix file count=0
+    [ -f "$RUNTIME/download-progress" ] && [ ! -L "$RUNTIME/download-progress" ] || return 0
+    read -r stage total extra < "$RUNTIME/download-progress" || return 0
+    case "$stage" in .stage.??????) ;; *) return 0;; esac
+    suffix=${stage#.stage.}
+    case "$suffix" in *[!a-zA-Z0-9]*) return 0;; esac
+    case "$total" in 0*) return 0;; esac
+    [ -z "$extra" ] && is_uint "$total" && [ "$total" -gt 0 ] && [ "$total" -le 67108864 ] || return 0
+    private_dir "$ROOT/$stage" || return 0
+    file="$ROOT/$stage/core.tar.gz"
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        [ -f "$file" ] && [ ! -L "$file" ] || return 0
+        count=$(stat -c %s "$file" 2>/dev/null) || return 0
+        is_uint "$count" && [ "$count" -le "$total" ] || return 0
+    fi
+    printf ',"download_bytes":%s,"download_total":%s' "$count" "$total"
+}
 status() {
-    local result=not_installed operation="" kind="" manifest api=0
+    local result=not_installed operation="" kind="" manifest api=0 progress=""
     if [ -f "$RUNTIME/state" ] && [ ! -L "$RUNTIME/state" ]; then
         result=$(cat "$RUNTIME/state")
         case "$result" in downloading|verifying|installing|unsupported_arch|incompatible_core|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
@@ -98,6 +119,9 @@ status() {
     if [ -n "$operation" ] && [ -f "$RUNTIME/operation" ] && [ ! -L "$RUNTIME/operation" ]; then
         kind=$(cat "$RUNTIME/operation")
         case "$kind" in ensure|update|check) ;; *) kind="";; esac
+    fi
+    if [ "$operation" = downloading ]; then
+        case "$kind" in ensure|update) progress=$(download_progress);; esac
     fi
     if installed; then
         version=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.core_version' || :)
@@ -115,11 +139,11 @@ status() {
         is_uint "$api" || api=0
         local ready_state=ready
         manifest_compatible "$manifest" || ready_state=incompatible_core
-        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s"}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result"
+        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s"%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$progress"
     elif [ -f "$RUNTIME/state" ]; then
         [ "$result" != ready ] || result=failed
         if [ "$result" = trust_key_missing ] && trusted_key; then result=not_installed; fi
-        printf '{"schema":1,"state":"%s","arch":"%s","operation_state":"%s","operation_kind":"%s"}\n' "$result" "$ARCH" "$operation" "$kind"
+        printf '{"schema":1,"state":"%s","arch":"%s","operation_state":"%s","operation_kind":"%s"%s}\n' "$result" "$ARCH" "$operation" "$kind" "$progress"
     elif ! trusted_key; then
         printf '{"schema":1,"state":"trust_key_missing","arch":"%s"}\n' "$ARCH"
     else
@@ -144,11 +168,12 @@ install_core() {
     exec 9>"$RUNTIME/lock"
     flock -n 9 || return 75
     if [ "${1:-}" = ensure ] && installed_compatible; then return 0; fi
+    rm -f "$RUNTIME/download-progress" "$RUNTIME/download-progress.new"
     printf '%s\n' "$1" > "$RUNTIME/operation"
     if [ "${1:-}" != check ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
         state update_required; return 1
     fi
-    if [ "${1:-}" = check ] && [ -f "$RUNTIME/last-check" ]; then
+    if [ "${1:-}" = check ] && [ "${2:-}" != force ] && [ -f "$RUNTIME/last-check" ]; then
         last=$(cat "$RUNTIME/last-check")
         now=$(date +%s)
         case "$last" in ''|*[!0-9]*) last=0;; esac
@@ -157,7 +182,7 @@ install_core() {
     if ! trusted_key; then state trust_key_missing; return 1; fi
     state downloading
     TMP=$(mktemp -d "$ROOT/.stage.XXXXXX")
-    cleanup() { rm -rf -- "$TMP"; rm -f "$ROOT/current.new"; }
+    cleanup() { rm -f "$RUNTIME/download-progress" "$RUNTIME/download-progress.new"; rm -rf -- "$TMP"; rm -f "$ROOT/current.new"; }
     trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
     # Stable is the single mutable release tag. A replacement may briefly
@@ -273,11 +298,14 @@ install_core() {
         if installed_compatible; then state ready; else state not_installed; fi
         return 0
     fi
+    printf '%s %s\n' "${TMP##*/}" "$size" > "$RUNTIME/download-progress.new"
+    mv -f "$RUNTIME/download-progress.new" "$RUNTIME/download-progress"
     state downloading
     if ! download "$REPO/$archive" "$TMP/core.tar.gz" "$size" ||
        [ "$(bytes "$TMP/core.tar.gz")" != "$size" ] || [ "$(hash "$TMP/core.tar.gz")" != "$sum" ]; then
         state failed; return 1
     fi
+    rm -f "$RUNTIME/download-progress"
     state verifying
     mkdir -m 700 "$TMP/payload"
     # Never unpack arbitrary archive paths. Extract exactly the three expected
@@ -365,6 +393,7 @@ case "${1:-}" in
     status) [ "$#" = 1 ] && status;;
     ready) [ "$#" = 1 ] && installed_compatible;;
     ensure|update|check) [ "$#" = 1 ] && install_core "$1";;
+    check-now) [ "$#" = 1 ] && install_core check force;;
     rollback) [ "$#" = 1 ] && rollback_core;;
-    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|rollback" >&2; exit 2;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback" >&2; exit 2;;
 esac

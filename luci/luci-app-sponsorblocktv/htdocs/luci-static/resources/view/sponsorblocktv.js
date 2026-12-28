@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=135',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=136',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -70,7 +70,7 @@ function debugEventSnapshot(data) {
 }
 function showDebugEvents(id,name){
     if(!/^[a-f0-9]{32}$/.test(id))return;
-    var owned=false,busy=false,closed=false,timer=null;
+    var owned=false,busy=false,closed=false,timer=null,captureEnd=0,observed=0;
     var status=E('div',{'role':'status','aria-live':'polite'});
     var rows=E('div',{'style':'max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere'});
     var panel=E('div',{},[status,rows]);
@@ -94,22 +94,24 @@ function showDebugEvents(id,name){
         if(closed||!owned||!panel.isConnected){await stop();return;}
         try{
             var snapshot=debugEventSnapshot(await request('read'));
-            rows.replaceChildren(...snapshot.records.map(function(r){
+            observed=Math.max(observed,...snapshot.records.map(r=>r.ordinal));
+            if(snapshot.records.length||snapshot.active)rows.replaceChildren(...snapshot.records.map(function(r){
                 return E('div',{},[String(r.ordinal)+'. '+r.event+(r.fields.length?' · '+r.fields.map(function(f){return f.name+': '+f.type;}).join(', '):'')]);
             }));
-            status.textContent=snapshot.active?tr('Capturing event types…'):tr('Capture ended');
+            var remaining=Math.max(0,Math.min(60,Math.ceil((captureEnd-Date.now())/1000)));
+            status.textContent=(snapshot.active?tr('Capturing event types…')+' '+tr('Time remaining:')+' '+remaining+'s':tr('Capture ended'))+' · '+tr('Events observed:')+' '+observed;
             if(snapshot.active && panel.isConnected)timer=window.setTimeout(read,2000);
             else {await stop();buttons();}
         }catch(e){status.textContent=e.message;await stop();buttons();}
     }
     var start=E('button',{type:'button',class:'btn cbi-button-action',click:async function(){
         if(busy||owned||closed)return;busy=true;buttons();
-        try{await request('start');owned=true;rows.replaceChildren();await read();}
+        try{captureEnd=Date.now()+60000;observed=0;await request('start');owned=true;rows.replaceChildren();await read();}
         catch(e){status.textContent=e.message;}
         finally{busy=false;buttons();}
     }},[tr('Capture for 60 seconds')]);
     var stopBtn=E('button',{type:'button',class:'btn cbi-button',disabled:true,click:async function(){
-        if(busy)return;busy=true;buttons();await stop();status.textContent=tr('Capture ended');busy=false;buttons();
+        if(busy)return;busy=true;buttons();await stop();status.textContent=tr('Capture ended')+' · '+tr('Events observed:')+' '+observed;busy=false;buttons();
     }},[tr('Stop capture')]);
     var done=E('button',{type:'button',class:'btn cbi-button',click:async function(){
         closed=true;buttons();await stop();ui.hideModal();
@@ -301,12 +303,13 @@ function createLivePlayer(openAdd) {
 		async function send(action, value, button, payload) {
 			if (busy || current.connection !== 'connected' || current.command_pending) return;
 			busy = true; activeButton = button || null;
-            clearFeedback(feedback);
+            actionFeedback(feedback,tr('Sending command...'),'busy',true);
             if (button) button.setAttribute('aria-busy', 'true');
 			updateControls();
 			try {
                 var result = await sendLiveCommand(id, action, Math.round(value || 0), payload || '');
                 if (!result || !result.accepted) throw new Error(result && result.error || tr('Command rejected'));
+                actionFeedback(feedback,tr('Waiting for TV response...'),'busy',true);
                 var started = Date.now(), deadline = started + 15000;
                 do {
                     var snapshot = await getLiveStatus();
@@ -852,7 +855,7 @@ function execOutput(path, args) {
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
 var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false;
-var componentVersions={luci:'unknown',backend:'unknown'}, versionReadAt=0, lastCoreResult='';
+var componentVersions={luci:'unknown',backend:'unknown'}, versionReadAt=0, lastCoreResult='', lastCoreStatus={}, coreBlockReason='SponsorBlockTV Core status unavailable';
 function versionParts(version){
     var m=/^([0-9]{1,6})[.]([0-9]{1,6})[.]([0-9]{1,6})-r([0-9]{1,9})$/.exec(version||'');
     return m?m.slice(1).map(Number):null;
@@ -882,8 +885,8 @@ async function readComponentVersions(){
 function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
-    if(!versionAtLeast(versions.luci,'0.2.0-r14'))return 'luci';
-    if(!versionAtLeast(versions.backend,'0.2.0-r8'))return 'backend';
+    if(!versionAtLeast(versions.luci,'0.2.0-r15'))return 'luci';
+    if(!versionAtLeast(versions.backend,'0.2.0-r10'))return 'backend';
     return 'compatible';
 }
 var coreStates={
@@ -929,13 +932,18 @@ async function checkCoreUpdate(manual){
     if(manual)actionFeedback(feedback,tr('Checking for Core updates'),'busy',true);
     var failed=false;
     try{
-        await execOutput(installer,['check']);
+        await execOutput(installer,[manual?'check-now':'check']);
         await waitCoreInstaller();
     }catch(e){failed=true;}
     finally{
         coreCheckBusy=false;
         var ready=await coreReadiness(true);
-        if(manual&&ready&&!['incompatible_core','update_required','signature_invalid','failed'].includes(lastCoreResult))actionFeedback(feedback,tr(failed?'Core update check failed':'Core update check completed'),failed?'error':'success',failed);
+        if(manual&&ready&&failed&&lastCoreResult==='failed')
+            actionFeedback(feedback,tr('Core update check failed; keeping installed Core'),'error',true);
+        else if(manual&&ready&&!['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
+            var label=failed?'Core update check failed; keeping installed Core':lastCoreStatus.available_version?'Core update available':'Core is up to date';
+            actionFeedback(feedback,tr(label),failed?'error':'success',failed);
+        }
     }
 }
 function versionDisplay(v){return v==='missing'?tr('Not installed'):v==='unknown'||!v?'\u2014':v;}
@@ -960,20 +968,35 @@ function renderComponentSummary(summary,value,buttonMode){
     summary.replaceChildren(E('div',{class:'sbtv-core-row'},cells));
     return check;
 }
-function progressCore(node,label){
-    actionFeedback(node,tr(label),'busy',true);
-    if(node)node.appendChild(E('progress',{class:'sbtv-core-progress','aria-label':tr(label)}));
+function coreDownloadBytes(value){
+    var done=value?.download_bytes,total=value?.download_total;
+    return Number.isInteger(done)&&Number.isInteger(total)&&done>=0&&total>0&&total<=67108864&&done<=total ? {done:done,total:total}:null;
+}
+function downloadLabel(progress){
+    return (progress.done/1048576).toFixed(2)+' / '+(progress.total/1048576).toFixed(2)+' MiB ('+Math.floor(progress.done*100/progress.total)+'%)';
+}
+function progressCore(node,label,value){
+    var progress=label===coreStates.downloading?coreDownloadBytes(value):null;
+    actionFeedback(node,tr(label)+(progress?' · '+downloadLabel(progress):''),'busy',true);
+    if(node){
+        var attrs={class:'sbtv-core-progress','aria-label':tr(label)};
+        if(progress){attrs.max=progress.total;attrs.value=progress.done;}
+        node.appendChild(E('progress',attrs));
+    }
 }
 function renderReadyCore(summary,value){
     var check=renderComponentSummary(summary,value,'enabled');
     if(!check)return;
     setCoreBadge('ready','Ready');
-    if(value.available_version){
+    if(value.available_version&&!['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
         var update=E('button',{type:'button',id:'sbtv-core-update',class:'btn cbi-button cbi-button-action',click:async function(){
             if(coreUpdateBusy||coreCheckBusy)return;
             var feedback=document.getElementById('sbtv-core-feedback');
-            var service=await fs.exec('/etc/init.d/sponsorblocktv',['running']);
+            var service;
+            try{service=await fs.exec('/etc/init.d/sponsorblocktv',['running']);}catch(e){actionFeedback(feedback,tr('Service status unavailable'),'error',true);return;}
             if(service.code===0){actionFeedback(feedback,tr('Stop SponsorBlockTV before updating Core'),'error',true);return;}
+            if(service.code!==1){actionFeedback(feedback,tr('Service status unavailable'),'error',true);return;}
+            var expected=String(value.available_version)+'-r'+String(value.available_revision||0), previous=coreVersion(value);
             coreUpdateBusy=true;check.disabled=true;update.disabled=true;
             actionFeedback(feedback,tr('Downloading SponsorBlockTV Core'),'busy',true);
             var failed=false;
@@ -982,7 +1005,14 @@ function renderReadyCore(summary,value){
             finally{
                 coreUpdateBusy=false;lastHealthyCheck=0;lastCoreCheckAt=Date.now();
                 await checkCoreDeps();
-                if(failed)actionFeedback(feedback,tr('SponsorBlockTV Core installation failed'),'error',true);
+                await coreReadiness(true);
+                var actual=coreVersion(lastCoreStatus);
+                if(lastCoreStatus.state==='ready'&&lastCoreResult==='ready'&&!failed&&actual!==previous&&versionAtLeast(actual,expected))
+                    actionFeedback(feedback,tr('Core updated successfully')+' · '+actual,'success',true);
+                else {
+                    if(lastCoreStatus.state==='ready')actionFeedback(feedback,tr('Core update failed or not confirmed; keeping installed Core'),'error',true);
+                    else actionFeedback(feedback,tr('SponsorBlockTV Core installation failed'),'error',true);
+                }
             }
         }},[tr('Update Core')]);
         update.disabled=coreUpdateBusy||coreCheckBusy;
@@ -999,12 +1029,14 @@ async function coreReadiness(skipAuto,allowOperations=true){
         try{value=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status']));}
         catch(e){value={state:'unavailable'};}
     }
+    lastCoreStatus=value;
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r8 or newer required',luci:'LuCI App 0.2.0-r14 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 0.2.0-r10 or newer required',luci:'LuCI App 0.2.0-r15 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
         renderComponentSummary(summary,value,'disabled');
-        actionFeedback(node,tr(messages[compatibility]||'Required packages are missing'),'error',true);
+        actionFeedback(node,tr(coreBlockReason),'error',true);
         return false;
     }
     var state=value?.state||'failed';
@@ -1017,14 +1049,14 @@ async function coreReadiness(skipAuto,allowOperations=true){
         if(activeStage){
             setCoreBadge('busy',{downloading:'Downloading',verifying:'Verifying',installing:'Installing'}[activeStage]);
             renderComponentSummary(summary,value,'disabled');
-            progressCore(node,coreStates[activeStage]);
+            progressCore(node,coreStates[activeStage],value);
             return true;
         }
         if(summary&&!coreUpdateBusy&&!coreCheckBusy){
             clearFeedback(node);
             renderReadyCore(summary,value);
-            if(['incompatible_core','update_required','signature_invalid','failed'].includes(lastCoreResult)){
-                actionFeedback(node,tr({incompatible_core:'Latest Core release is incompatible; keeping installed Core',update_required:'Compatible Core release required; keeping installed Core',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core'}[lastCoreResult]),'error',true);
+            if(['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
+                actionFeedback(node,tr({incompatible_core:'Latest Core release is incompatible; keeping installed Core',update_required:'Compatible Core release required; keeping installed Core',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core',trust_key_missing:'Waiting for a signed SponsorBlockTV Core release',unsupported_arch:'Latest Core release is incompatible; keeping installed Core'}[lastCoreResult]),'error',true);
             }
         }
         if(!skipAuto && Date.now()-lastCoreCheckAt>=300000 && !coreCheckBusy && !coreUpdateBusy){
@@ -1037,7 +1069,8 @@ async function coreReadiness(skipAuto,allowOperations=true){
     var badgeLabel=busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='incompatible_backend'||state==='update_required'?'Incompatible':'Unavailable';
     setCoreBadge(busy?'busy':'error',badgeLabel);
     renderComponentSummary(summary,value,state==='unsupported_arch'?'hidden':'disabled');
-    if(busy)progressCore(node,label);else actionFeedback(node,tr(label),'error',true);
+    coreBlockReason=label;
+    if(busy)progressCore(node,label,value);else actionFeedback(node,tr(label),'error',true);
     if(state==='not_installed'&&!coreInstallStarted){
         coreInstallStarted=true;
         try{await execOutput(installer,['core']);}catch(e){actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
@@ -1108,6 +1141,7 @@ function checkCoreDeps() {
 }
 
 function showDependencyCheckError(message) {
+    coreBlockReason='Dependency check failed';
     var status = document.getElementById('sbtv-dependency-feedback');
     if (modal && modal.isConnected) {
         modal.textContent = tr('Package check failed: ') + message;
@@ -1149,7 +1183,17 @@ function showDependencies(message) {
 				var state = await execOutput(installer, [ 'status' ]);
 				if (state === 'DONE') break;
 				if (!state.startsWith('RUN ')) throw new Error(state);
-				stage.textContent = state.slice(4);
+				stage.textContent = tr(state.slice(4));
+                bar.removeAttribute('value');bar.removeAttribute('max');
+                if(state==='RUN Downloading SponsorBlockTV Core'){
+                    try{
+                        var currentCore=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status']));
+                        var active=currentCore.operation_state||currentCore.state;
+                        if(['downloading','verifying','installing'].includes(active))stage.textContent=tr(coreStates[active]);
+                        var received=active==='downloading'?coreDownloadBytes(currentCore):null;
+                        if(received){bar.max=received.total;bar.value=received.done;stage.textContent+=' · '+downloadLabel(received);}
+                    }catch(e){}
+                }
 				await wait();
 			}
 			stage.textContent = tr('Verifying installed packages');
@@ -1276,7 +1320,7 @@ async function updateControlButtons() {
     if (controlBusy || request !== controlRequest || !status.isConnected) return;
     if (!sbtvCoreReady) {
         refreshEnableButton();
-        status.textContent = tr('Required packages are missing');
+        status.textContent = tr(coreBlockReason);
         controlTimer = window.setTimeout(updateControlButtons, 5000);
         return;
     }
@@ -2309,7 +2353,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=186'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=187'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
@@ -2320,7 +2364,6 @@ return view.extend({
                     window.clearTimeout(initialTimer);
                     loading.remove();
                     pageBody.style.display='';
-                    wrapper.appendChild(E('footer',{'class':'sbtv-developer-credit'},[ tr('Author')+': '+ 'Khải Phan' ]));
 					node.style.display = '';
                     node.setAttribute('data-sbtv-loaded','true');
 					poll.add(livePlayer.refresh, 1);

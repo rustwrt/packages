@@ -23,7 +23,7 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
     app.showDebugEvents(id,'TV');assert.deepEqual(calls,[]); // explicit start only
     await find(modal,'Capture for 60 seconds').attrs.click();
     assert.deepEqual(calls,['start','read']);
-    assert(timer);assert(!JSON.stringify(modal).includes('PRIVATE RAW'));assert(!JSON.stringify(modal).includes('question'));
+    assert(timer);assert(JSON.stringify(modal).includes('Time remaining:'));assert(JSON.stringify(modal).includes('Events observed: 1'));assert(!JSON.stringify(modal).includes('PRIVATE RAW'));assert(!JSON.stringify(modal).includes('question'));
     assert(JSON.stringify(modal).includes('onPremiumOfferStateChange'));
     await find(modal,'Stop capture').attrs.click();assert.deepEqual(calls,['start','read','stop']);assert.equal(timer,null);
     await find(modal,'Done').attrs.click();assert.equal(modal,null);assert.equal(calls.length,3);
