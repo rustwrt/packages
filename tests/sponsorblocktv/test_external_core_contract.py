@@ -114,6 +114,63 @@ int main(int n,char **a){
         self.assertNotEqual((self.core/"current").readlink(),old)
         self.assertEqual(json.loads(self.invoke("status").stdout)["revision"],2)
         self.assertFalse(json.loads(self.invoke("status").stdout)["auto_update_waiting"])
+    def test_auto_startup_lock_defers_activation(self):
+        import fcntl
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        lock=self.run/"activation.lock";lock.touch(mode=0o600)
+        with lock.open("r+") as f:
+            fcntl.flock(f,fcntl.LOCK_SH)
+            r=self.invoke("auto");self.assertEqual(r.returncode,76,r.stderr)
+            self.assertEqual((self.core/"current").readlink(),old)
+        self.archive.unlink()
+        r=self.invoke("auto-apply");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertNotEqual((self.core/"current").readlink(),old)
+
+    def test_auto_same_digest_freshness_does_not_activate(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        self.manifest["sequence"]=2
+        self.manifest["issued_at"]=int(time.time())-5
+        self.manifest["expires_at"]=int(time.time())+4200
+        self.sign();self.archive.unlink()
+        self.service.write_text('{"sponsorblocktv":{}}')
+        r=self.invoke("auto");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertEqual((self.core/"highwater").read_text().split()[0],"2")
+        self.assertFalse(json.loads(self.invoke("status").stdout)["auto_update_waiting"])
+
+    def test_optout_during_download_prevents_switch(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        gate=self.d/"optout-gate";marker=self.d/"optout-marker"
+        original=(self.bin/"curl").read_text()
+        copy="cp '"+str(self.assets)+"/'${1##*/} \"$out\""
+        self.assertIn(copy,original)
+        replacement=f"""case "${{1##*/}}" in
+  *.tar.gz)
+    touch '{marker}'
+    i=0
+    while [ ! -e '{gate}' ] && [ "$i" -lt 100 ]; do sleep .1; i=$((i+1)); done
+    [ -e '{gate}' ] || exit 1 ;;
+esac
+{copy}"""
+        self.shell("curl",original.replace(copy,replacement))
+        proc=subprocess.Popen([str(self.script),"auto"],env=self.env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        try:
+            for _ in range(100):
+                if marker.exists() or proc.poll() is not None:break
+                time.sleep(.1)
+            self.assertTrue(marker.exists())
+            self.assertEqual(self.invoke("auto-off").returncode,0)
+        finally:
+            gate.touch()
+            stdout,stderr=proc.communicate(timeout=20)
+        self.assertEqual(proc.returncode,76,stderr)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertFalse(json.loads(self.invoke("status").stdout)["auto_update"])
     def test_auto_cached_tamper_refused(self):
         self.assertEqual(self.invoke("ensure").returncode,0)
         old=(self.core/"current").readlink()
