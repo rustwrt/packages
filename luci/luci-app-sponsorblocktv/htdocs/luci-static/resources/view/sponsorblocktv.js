@@ -70,20 +70,38 @@ function debugEventSnapshot(data) {
 }
 function showDebugEvents(id,name){
     if(!/^[a-f0-9]{32}$/.test(id))return;
-    var owned=false,busy=false,closed=false,timer=null,captureEnd=0,observed=0,records=[];
+    var owned=false,busy=false,closed=false,timer=null,clockTimer=null,captureEnd=0,observed=0,records=[],generation=0;
     var status=E('div',{'class':'sbtv-debug-status','role':'status','aria-live':'polite'});
     var progress=E('progress',{'class':'sbtv-debug-progress','max':60,'value':0,'hidden':true,'aria-label':tr('Time remaining:')});
     var rows=E('div',{'class':'sbtv-debug-rows','tabindex':'0'},[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]);
     var copied=E('p',{'class':'sbtv-debug-copy-feedback','role':'status','aria-live':'polite'});
     var panel=E('div',{class:'sbtv-debug-panel'},[status,progress,rows,copied]);
-    function rowText(r){return String(r.ordinal)+'. '+r.event+(r.fields.length?' ? '+r.fields.map(function(f){return f.name+': '+f.type;}).join(', '):'');}
+    function rowText(r){return String(r.ordinal)+'. '+r.event+(r.fields.length?' \u00b7 '+r.fields.map(function(f){return f.name+': '+f.type;}).join(', '):'');}
     function captureStatus(kind,text,remaining){
         status.setAttribute('data-kind',kind);
+        // Do not announce a new countdown value to screen readers every second.
+        status.setAttribute('aria-live',remaining==null?'polite':'off');
         status.textContent=text;
         progress.hidden=kind!=='busy'||remaining==null;
         if(remaining!=null)progress.value=Math.max(0,Math.min(60,60-remaining));
     }
-    function ended(){captureStatus('ended',tr('Capture ended')+' ? '+tr('Events observed:')+' '+observed);}
+    function ended(){captureStatus('ended',tr('Capture ended')+' \u00b7 '+tr('Events observed:')+' '+observed);}
+    // The display clock is local and monotonic; fetching event snapshots
+    // may be delayed by a slow router without pausing the countdown.
+    function clockNow(){return window.performance?.now?window.performance.now():Date.now();}
+    function remainingSeconds(){return Math.max(0,Math.min(60,Math.ceil((captureEnd-clockNow())/1000)));}
+    function renderClock(){
+        var remaining=remainingSeconds();
+        captureStatus('busy',tr('Capturing event types\u2026')+' '+tr('Time remaining:')+' '+remaining+'s \u00b7 '+tr('Events observed:')+' '+observed,remaining);
+    }
+    function tickClock(){
+        window.clearTimeout(clockTimer);clockTimer=null;
+        if(closed||!owned)return;
+        if(!panel.isConnected){void stop();return;}
+        renderClock();
+        var left=captureEnd-clockNow();
+        if(left>0)clockTimer=window.setTimeout(tickClock,Math.max(1,Math.min(1000,left%1000||1000)));
+    }
     async function request(op){
         var r=await fs.exec('/usr/sbin/sponsorblocktv-debug-events',[op,id]),v;
         try{v=JSON.parse(r.stdout||'{}');}catch(e){throw new Error(tr('Debug events unavailable'));}
@@ -95,6 +113,8 @@ function showDebugEvents(id,name){
     }
     async function stop(){
         window.clearTimeout(timer);timer=null;
+        window.clearTimeout(clockTimer);clockTimer=null;
+        ++generation;
         if(!owned)return;
         owned=false;
         try{await request('stop');}catch(e){} // Core expires automatically after 60 seconds.
@@ -108,21 +128,28 @@ function showDebugEvents(id,name){
     }
     async function read(){
         if(closed||!owned||!panel.isConnected){await stop();return;}
+        var currentGeneration=generation;
         try{
             var snapshot=debugEventSnapshot(await request('read'));
-            if(closed||!owned||!panel.isConnected)return;
+            if(closed||!owned||!panel.isConnected||currentGeneration!==generation)return;
             observed=Math.max(observed,...snapshot.records.map(r=>r.ordinal));
             if(snapshot.records.length||snapshot.active){
                 records=snapshot.records;
                 rows.replaceChildren(...(records.length?records.map(r=>E('div',{},[rowText(r)])):[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]));
             }
-            var remaining=Math.max(0,Math.min(60,Math.ceil((captureEnd-Date.now())/1000)));
             if(snapshot.active && panel.isConnected){
-                captureStatus('busy',tr('Capturing event types?')+' '+tr('Time remaining:')+' '+remaining+'s ? '+tr('Events observed:')+' '+observed,remaining);
+                renderClock();
                 timer=window.setTimeout(read,2000);
-            }else {ended();await stop();}
+            }else {
+                busy=true;buttons();ended();
+                try{await stop();}finally{busy=false;}
+            }
             buttons();
-        }catch(e){captureStatus('error',e.message);await stop();buttons();}
+        }catch(e){
+            if(closed||!owned||currentGeneration!==generation)return;
+            busy=true;buttons();captureStatus('error',e.message);
+            try{await stop();}finally{busy=false;buttons();}
+        }
     }
     var capture=E('button',{type:'button',class:'btn cbi-button-action',click:async function(){
         if(busy||closed)return;
@@ -133,9 +160,9 @@ function showDebugEvents(id,name){
                 await stop();ended();
             }else{
                 captureStatus('busy',tr('Starting...'));
-                captureEnd=Date.now()+60000;observed=0;records=[];copied.textContent='';
+                captureEnd=clockNow()+60000;observed=0;records=[];copied.textContent='';
                 rows.replaceChildren(E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')]));
-                await request('start');owned=true;await read();
+                await request('start');owned=true;++generation;tickClock();await read();
             }
         }catch(e){captureStatus('error',e.message);}
         finally{busy=false;buttons();}
@@ -717,7 +744,7 @@ function createLivePlayer(openAdd) {
         function updateControllers(d){
             var known=d.connection==='connected' && Array.isArray(d.controllers) && Number.isInteger(d.controller_count);
             controllerDetails.style.display=d.connection==='connected'?'':'none';
-            stableText(controllerLabel,known?tr('Controllers')+' ('+d.controller_count+')':tr('Controllers')+' ? '+tr('Not reported'));
+            stableText(controllerLabel,known?tr('Controllers')+' ('+d.controller_count+')':tr('Controllers')+' \u00b7 '+tr('Not reported'));
             var list=known?d.controllers:[], changes=known&&Array.isArray(d.controller_changes)?d.controller_changes:[];
             var key=JSON.stringify([known,list,changes.map(function(r){return [r.kind,r.name,r.self];})]);
             if(key!==controllersKey){
