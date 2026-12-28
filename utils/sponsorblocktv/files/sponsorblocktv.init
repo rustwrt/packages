@@ -22,6 +22,7 @@ is_enabled() {
 # The standard start/restart commands are explicit user actions.
 # Only boot and automatic reload consult the UCI autostart setting.
 boot() {
+    /usr/sbin/sponsorblocktv-ensure-config || return 1
     config_load sponsorblocktv
     if is_enabled; then
         start "$@"

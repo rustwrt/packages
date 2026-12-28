@@ -1,0 +1,33 @@
+#!/bin/sh
+# Restore a migration snapshot or create initial defaults, without replacing UCI.
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+umask 077
+root=${1:-}
+cfg="$root/etc/config/sponsorblocktv"
+saved="$root/etc/sponsorblocktv/.uci-upgrade-backup"
+template="$root/usr/share/sponsorblocktv/default.config"
+[ ! -L "$root/etc/config" ] && [ ! -L "$root/etc/sponsorblocktv" ] || exit 1
+mkdir -p "$root/etc/config"
+if [ -e "$saved" ] || [ -L "$saved" ]; then
+    [ -f "$saved" ] && [ ! -L "$saved" ] || exit 1
+fi
+if [ -e "$cfg" ] || [ -L "$cfg" ]; then
+    [ -f "$cfg" ] && [ ! -L "$cfg" ] || exit 1
+else
+    source="$template"
+    [ ! -f "$saved" ] || source="$saved"
+    [ -f "$source" ] && [ ! -L "$source" ] || exit 1
+    tmp=$(mktemp "$root/etc/config/.sponsorblocktv.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    cp "$source" "$tmp"
+    chmod 600 "$tmp"
+    cmp -s "$source" "$tmp"
+    # Same-directory hard link: atomic publish and no-clobber.
+    ln "$tmp" "$cfg" || exit 1
+fi
+chmod 600 "$cfg"
+if [ -f "$saved" ] && cmp -s "$saved" "$cfg"; then
+    rm -f "$saved"
+fi

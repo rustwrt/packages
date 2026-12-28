@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -53,10 +53,6 @@ define Package/sponsorblocktv/description
   Author (OpenWrt edition): Khải Phan.
 endef
 
-define Package/sponsorblocktv/conffiles
-/etc/config/sponsorblocktv
-endef
-
 define Build/Prepare
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)
 	$(CP) ./LICENSE.md ./NOTICE.md $(PKG_BUILD_DIR)/
@@ -70,14 +66,16 @@ define Package/sponsorblocktv/install
 	$(INSTALL_DIR) $(1)/usr/lib/sponsorblocktv $(1)/usr/share/sponsorblocktv
 	$(CP) ./files/ucode/lib/. $(1)/usr/lib/sponsorblocktv/
 
-	$(INSTALL_DIR) $(1)/etc/config
-	$(INSTALL_CONF) ./files/sponsorblocktv.config $(1)/etc/config/sponsorblocktv
-	chmod 0600 $(1)/etc/config/sponsorblocktv
+	# Runtime-owned UCI configuration; never overwrite it with a package conffile.
+	$(INSTALL_DATA) ./files/sponsorblocktv.config $(1)/usr/share/sponsorblocktv/default.config
+	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
+	printf '%s\n' /etc/config/sponsorblocktv /etc/sponsorblocktv/.uci-upgrade-backup > $(1)/lib/upgrade/keep.d/sponsorblocktv-config
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/sponsorblocktv.init $(1)/etc/init.d/sponsorblocktv
 
 	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/sponsorblocktv-ensure-config $(1)/usr/sbin/sponsorblocktv-ensure-config
 	$(INSTALL_BIN) ./files/sponsorblocktv-merge-config $(1)/usr/sbin/sponsorblocktv-merge-config
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-run $(1)/usr/sbin/sponsorblocktv-run
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-write-config $(1)/usr/sbin/sponsorblocktv-write-config
@@ -104,15 +102,49 @@ define Package/sponsorblocktv/install
 	# Normalize archive permissions even when source comes from a Windows mount.
 	find $(1) -type d -exec chmod 0755 {} +
 	find $(1) -type f -exec chmod 0644 {} +
-	chmod 0600 $(1)/etc/config/sponsorblocktv
 	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/sbin/sponsorblocktvctl $(1)/usr/libexec/rpcd/sponsorblocktv.live
 	python3 "$(SPONSORBLOCKTV_PACKAGE_DIR)/check-portable-payload.py" "$(1)"
+endef
+
+# Executed BEFORE the old package-owned configuration can be pruned.
+# Inline: legacy installations do not have the new helper yet.
+define Package/sponsorblocktv/preinst
+#!/bin/sh
+[ -n "$$IPKG_INSTROOT" ] && exit 0
+umask 077
+cfg=/etc/config/sponsorblocktv
+saved=/etc/sponsorblocktv/.uci-upgrade-backup
+[ ! -L /etc/config ] || exit 1
+if [ -e "$$cfg" ] || [ -L "$$cfg" ]; then
+    [ -f "$$cfg" ] && [ ! -L "$$cfg" ] || exit 1
+    [ ! -L /etc/sponsorblocktv ] || exit 1
+    mkdir -p /etc/sponsorblocktv || exit 1
+    if [ -e "$$saved" ] || [ -L "$$saved" ]; then
+        [ -f "$$saved" ] && [ ! -L "$$saved" ] || exit 1
+        # Do not overwrite an earlier recovery copy if it differs.
+        if ! cmp -s "$$cfg" "$$saved"; then
+            echo 'SponsorBlockTV: previous configuration backup differs; upgrade stopped to protect both copies' >&2
+            exit 1
+        fi
+    else
+        tmp=$$(mktemp /etc/sponsorblocktv/.uci-upgrade.XXXXXX) || exit 1
+        if ! cp "$$cfg" "$$tmp" || ! chmod 600 "$$tmp" || ! cmp -s "$$cfg" "$$tmp" || ! ln "$$tmp" "$$saved"; then
+            rm -f "$$tmp"
+            echo 'SponsorBlockTV: configuration backup failed; upgrade stopped' >&2
+            exit 1
+        fi
+        rm -f "$$tmp"
+        # Flush the recovery copy before opkg may remove the original.
+        sync || exit 1
+    fi
+fi
+exit 0
 endef
 
 define Package/sponsorblocktv/postinst
 #!/bin/sh
 [ -n "$$IPKG_INSTROOT" ] && exit 0
-chmod 600 /etc/config/sponsorblocktv 2>/dev/null || :
+/usr/sbin/sponsorblocktv-ensure-config || exit 1
 # The legacy top-level private module alias is not needed. Remove only
 # this exact symlink; the package manager removes its old owned files.
 [ ! -L /usr/lib/sponsorblocktv/sponsorblocktv_uclient.so ] ||

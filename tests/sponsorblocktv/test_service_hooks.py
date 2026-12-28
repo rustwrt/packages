@@ -62,4 +62,6 @@ class PackageHooks(unittest.TestCase):
             hook=s.split("define Package/sponsorblocktv/"+block+"\n",1)[1].split("endef",1)[0]
             self.assertNotIn("/etc/init.d/sponsorblocktv stop",hook)
             self.assertNotIn("/etc/init.d/sponsorblocktv start",hook)
-        self.assertIn("define Package/sponsorblocktv/conffiles\n/etc/config/sponsorblocktv",s)
+        self.assertNotIn("define Package/sponsorblocktv/conffiles",s)
+        self.assertIn("/usr/share/sponsorblocktv/default.config",s)
+        self.assertIn("/lib/upgrade/keep.d/sponsorblocktv-config",s)
