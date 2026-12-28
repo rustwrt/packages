@@ -1,5 +1,7 @@
 """Deterministic release rotation and rollback; no GitHub network/mutation."""
+import contextlib
 import hashlib
+import io
 import pathlib
 import sys
 import tempfile
@@ -67,6 +69,10 @@ class Fake:
 
 class RotationTests(unittest.TestCase):
     def setUp(self):
+        # Failure injection emits production workflow commands. Capture them
+        # inside the fixture so GitHub does not turn mock failures into annotations.
+        self.output = io.StringIO()
+        self.enterContext(contextlib.redirect_stdout(self.output))
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.p=pathlib.Path(self.tmp.name)
@@ -110,6 +116,7 @@ class RotationTests(unittest.TestCase):
         f=Fake(self.p,"patch:1:stable-rollback-10-20")
         with self.assertRaises(RuntimeError): self.execute(f)
         self.restored(f)
+        self.assertIn('::warning::Stable switch failed; restoring previous verified collection', self.output.getvalue())
 
     def test_tag_creation_failure_restores(self):
         f=Fake(self.p,"create:stable")
@@ -126,6 +133,7 @@ class RotationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): self.execute(f)
         self.assertEqual(f.by_tag("stable")["id"],2)
         self.assertEqual(f.ref("stable"),NEW)
+        self.assertIn('::error::New stable verified; temporary cleanup incomplete', self.output.getvalue())
         verify_inventory(f,2,self.p)
 
     def test_missing_hash_fails_closed_before_staging(self):
