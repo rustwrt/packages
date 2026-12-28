@@ -52,6 +52,7 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  await nodes.get('sbtv-core-check').attrs.click();
  assert(calls.some(([p,c])=>p.endsWith('install-deps')&&c==='check-now'));
  assert(summary.textContent.includes('0.2.0-r2'));assert(!nodes.get('sbtv-core-check').disabled);assert(feedback.textContent.includes('Core update available'));
+ assert(summary.textContent.includes('0.2.0-r1\u21920.2.0-r2'));assert.equal(badge.children.length,1);assert(nodes.get('sbtv-core-update').attrs.class.includes('sbtv-core-update'));
  await nodes.get('sbtv-core-update').attrs.click();
  assert(feedback.textContent.includes('Stop SponsorBlockTV before updating Core'));
  assert(!calls.some(([p,c])=>p.endsWith('install-deps')&&c==='update'));

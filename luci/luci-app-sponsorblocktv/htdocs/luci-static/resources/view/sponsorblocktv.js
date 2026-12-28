@@ -71,9 +71,9 @@ function debugEventSnapshot(data) {
 function showDebugEvents(id,name){
     if(!/^[a-f0-9]{32}$/.test(id))return;
     var owned=false,busy=false,closed=false,timer=null,captureEnd=0,observed=0;
-    var status=E('div',{'role':'status','aria-live':'polite'});
-    var rows=E('div',{'style':'max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere'});
-    var panel=E('div',{},[status,rows]);
+    var status=E('div',{'class':'sbtv-debug-status','role':'status','aria-live':'polite'});
+    var rows=E('div',{'class':'sbtv-debug-rows','style':'max-height:280px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere'});
+    var panel=E('div',{class:'sbtv-debug-panel'},[status,rows]);
     async function request(op){
         var r=await fs.exec('/usr/sbin/sponsorblocktv-debug-events',[op,id]),v;
         try{v=JSON.parse(r.stdout||'{}');}catch(e){throw new Error(tr('Debug events unavailable'));}
@@ -144,12 +144,14 @@ function clearFeedback(node) {
     node.style.display='none';
     node.replaceChildren();
     node.setAttribute('aria-busy','false');
+    node.setAttribute('data-sbtv-feedback','');
 }
 function actionFeedback(node, message, kind, persistent) {
     if (!node) return;
     clearFeedback(node);
     node.style.display = 'block';
-    node.style.color = kind === 'error' ? '#b42318' : kind === 'success' ? '#25803b' : '';
+    node.style.color = '';
+    node.setAttribute('data-sbtv-feedback',kind);
     node.setAttribute('aria-busy', kind === 'busy' ? 'true' : 'false');
     node.replaceChildren(kind === 'busy' ? E('span', { 'aria-hidden': 'true', 'class': 'sbtv-action-spinner' }) : E('span', { 'aria-hidden': 'true' }, [kind === 'success' ? '\u2713 ' : kind === 'error' ? '\u26a0 ' : '']), E('span', {}, [message]));
     if(kind==='success' && !persistent){
@@ -955,14 +957,14 @@ function setCoreBadge(kind,label){
     var badge=document.getElementById('sbtv-core-badge');
     if(!badge)return;
     badge.setAttribute('data-kind',kind);
-    badge.replaceChildren(E('span',{class:'sbtv-core-dot','aria-hidden':'true'}),E('span',{class:'label sbtv-core-ready-label'},[tr(label)]));
+    badge.replaceChildren(E('span',{class:'label sbtv-core-ready-label'},[tr(label)]));
 }
 function renderComponentSummary(summary,value,buttonMode){
     if(!summary)return null;
     var arch=/^[A-Za-z0-9_.-]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
     var rows=[['LuCI App',versionDisplay(componentVersions.luci)],['Backend',versionDisplay(componentVersions.backend)],['Core',coreVersion(value)],['Architecture',arch]];
     var cells=rows.map(function(item){return E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr(item[0])]),E('strong',{},[item[1]])]);});
-    var check=E('button',{type:'button',id:'sbtv-core-check',class:'btn cbi-button cbi-button-action sbtv-core-check',click:function(){return checkCoreUpdate(true);}},[liveIcon('rotate-cw'),E('span',{},[tr('Check for Core updates')])]);
+    var check=E('button',{type:'button',id:'sbtv-core-check',class:'btn cbi-button sbtv-core-check',click:function(){return checkCoreUpdate(true);}},[liveIcon('rotate-cw'),E('span',{},[tr('Check for Core updates')])]);
     check.disabled=buttonMode!=='enabled'||coreCheckBusy||coreUpdateBusy;
     if(buttonMode!=='hidden')cells.push(check);
     summary.replaceChildren(E('div',{class:'sbtv-core-row'},cells));
@@ -989,7 +991,7 @@ function renderReadyCore(summary,value){
     if(!check)return;
     setCoreBadge('ready','Ready');
     if(value.available_version&&!['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
-        var update=E('button',{type:'button',id:'sbtv-core-update',class:'btn cbi-button cbi-button-action',click:async function(){
+        var update=E('button',{type:'button',id:'sbtv-core-update',class:'btn cbi-button cbi-button-apply sbtv-core-update',click:async function(){
             if(coreUpdateBusy||coreCheckBusy)return;
             var feedback=document.getElementById('sbtv-core-feedback');
             var service;
@@ -1016,7 +1018,11 @@ function renderReadyCore(summary,value){
             }
         }},[tr('Update Core')]);
         update.disabled=coreUpdateBusy||coreCheckBusy;
-        summary.appendChild(E('div',{class:'sbtv-core-available'},[E('span',{},[tr('Core update available')+' \u00b7 '+String(value.available_version)+'-r'+String(value.available_revision||0)]),update]));
+        summary.appendChild(E('div',{class:'alert-message sbtv-core-available'},[
+            E('div',{class:'sbtv-update-copy'},[
+                E('strong',{},[liveIcon('arrow-up'),tr('Core update available')]),
+                E('div',{class:'sbtv-update-versions'},[coreVersion(value),E('span',{'aria-hidden':'true'},['\u2192']),E('strong',{},[String(value.available_version)+'-r'+String(value.available_revision||0)])])
+            ]),update]));
     }
 }
 async function coreReadiness(skipAuto,allowOperations=true){
@@ -1281,14 +1287,14 @@ async function serviceAction(action) {
     }
     if (button) button.setAttribute('aria-busy', 'true');
     actionFeedback(document.getElementById('sbtv-action-feedback'), labels[action], 'busy');
-    if (status) status.textContent = labels[action];
+    if (status) { status.textContent = labels[action]; status.setAttribute('data-kind','busy'); }
     var failed = false;
     try {
         await execOutput('/etc/init.d/sponsorblocktv', [ action ]);
     } catch (err) {
         failed = true;
         actionFeedback(document.getElementById('sbtv-action-feedback'), err.message || tr('Action failed'), 'error');
-        if (status) status.textContent = tr('Action failed');
+        if (status) { status.textContent = tr('Action failed'); status.setAttribute('data-kind','error'); }
     } finally {
         if (button) {
             button.textContent = label;
@@ -1321,6 +1327,7 @@ async function updateControlButtons() {
     if (!sbtvCoreReady) {
         refreshEnableButton();
         status.textContent = tr(coreBlockReason);
+        status.setAttribute('data-kind','error');
         controlTimer = window.setTimeout(updateControlButtons, 5000);
         return;
     }
@@ -1339,6 +1346,7 @@ async function updateControlButtons() {
 		warning.textContent = hasDevices ? '' : tr('Add a TV before starting the service.');
 	}
 	status.textContent = !hasDevices ? tr('Waiting for TV configuration') : running === null ? tr('Service status unavailable') : running ? tr('Running') : tr('Stopped');
+    status.setAttribute('data-kind', !hasDevices ? 'waiting' : running === null ? 'error' : running ? 'running' : 'stopped');
 	['start', 'stop', 'restart'].forEach(function(action) {
 		var button = document.getElementById('sbtv-control-' + action);
 		if (!button) return;
@@ -2264,7 +2272,7 @@ return view.extend({
 		var controlBox = E('section', { 'class': 'cbi-section sbtv-panel sbtv-service-panel', 'aria-labelledby':'sbtv-service-title' }, [
 			E('h3', {'class':'sbtv-panel-title','id':'sbtv-service-title'}, [ tr('Service control') ]),
 
-			E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','role': 'status', 'aria-live': 'polite', 'style': 'display:block;margin:0 0 14px 0;font-weight:400' }, [ E('style', {}, [ '@keyframes sbtv-status-spin { to { transform:rotate(360deg); } }' ]), E('div', { 'style': 'display:flex;align-items:center;gap:10px;margin-bottom:10px' }, [ E('span', { 'aria-hidden': 'true', 'style': 'display:inline-block;width:16px;height:16px;flex-shrink:0;border:3px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-status-spin .8s linear infinite' }), E('span', {}, [ tr('Checking service status...') ]) ]), E('progress', { 'aria-label': tr('Checking service status'), 'style': 'display:block;width:100%;max-width:420px;height:8px' }) ]),
+			E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','data-kind':'busy','role': 'status', 'aria-live': 'polite', 'style': 'display:block;margin:0 0 14px 0;font-weight:400' }, [ E('style', {}, [ '@keyframes sbtv-status-spin { to { transform:rotate(360deg); } }' ]), E('div', { 'style': 'display:flex;align-items:center;gap:10px;margin-bottom:10px' }, [ E('span', { 'aria-hidden': 'true', 'style': 'display:inline-block;width:16px;height:16px;flex-shrink:0;border:3px solid #aaa;border-top-color:#1676c2;border-radius:50%;animation:sbtv-status-spin .8s linear infinite' }), E('span', {}, [ tr('Checking service status...') ]) ]), E('progress', { 'aria-label': tr('Checking service status'), 'style': 'display:block;width:100%;max-width:420px;height:8px' }) ]),
 			E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'min-height:1.5em;overflow-wrap:anywhere;margin-bottom:8px' }),
             E('p', { 'id': 'sbtv-control-warning', 'class': 'alert-message warning', 'hidden': true, 'role': 'alert', 'style': 'padding:10px 12px;margin:12px 0' }),
             E('style', {}, [ '@keyframes sbtv-control-pulse { 0%,100% { opacity:0.7; } 50% { opacity:0.4; } }' ]),
@@ -2353,7 +2361,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=187'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=188'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {
