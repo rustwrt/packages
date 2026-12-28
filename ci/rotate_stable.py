@@ -62,19 +62,31 @@ class Github:
             raise RuntimeError("invalid tag commit")
         return sha
 
+    def wait_ref(self, tag, wanted, transitional):
+        # GitHub can briefly return the previous ref after a successful write.
+        # Poll reads only; never repeat a POST/DELETE on an ambiguous result.
+        # Unexpected commits remain a hard conflict, not a retryable lag.
+        for attempt in range(10):
+            current = self.ref(tag)
+            if current == wanted:
+                return
+            if current != transitional:
+                raise RuntimeError("ref changed unexpectedly during verification")
+            if attempt < 9:
+                time.sleep(2)
+        raise RuntimeError("ref did not converge within verification deadline")
+
     def create_ref(self, tag, sha):
         if self.ref(tag) is not None:
             raise RuntimeError(f"tag {tag} already exists")
         self.api("git/refs", "POST", {"ref": f"refs/tags/{tag}", "sha": sha})
-        if self.ref(tag) != sha:
-            raise RuntimeError("created tag verification failed")
+        self.wait_ref(tag, sha, None)
 
     def delete_ref(self, tag, sha):
         if self.ref(tag) != sha:
             raise RuntimeError("ref changed before deletion")
         self.api(f"git/refs/tags/{tag}", "DELETE")
-        if self.ref(tag) is not None:
-            raise RuntimeError("deleted ref is still present")
+        self.wait_ref(tag, None, sha)
 
     def patch(self, release_id, fields):
         return self.api(f"releases/{release_id}", "PATCH", fields)

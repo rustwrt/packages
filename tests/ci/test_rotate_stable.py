@@ -6,9 +6,10 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "ci"))
-from rotate_stable import rotate, verify_inventory
+from rotate_stable import Github, REPO, rotate, verify_inventory
 
 OLD = "a" * 40
 NEW = "b" * 40
@@ -148,3 +149,43 @@ class RotationTests(unittest.TestCase):
         marker=f.by_tag("stable")
         self.assertFalse(rotate(f,self.p,marker,NEW,NEW,"10","21",lambda:None))
         self.assertEqual(set(f.releases),{2})
+
+
+class RefConvergenceTests(unittest.TestCase):
+    def test_delete_poll_does_not_repeat_mutation(self):
+        api = Github(REPO)
+        with patch.object(api, "ref", side_effect=[OLD, OLD, OLD, None]), patch.object(api, "api") as write, patch("rotate_stable.time.sleep") as sleep:
+            api.delete_ref("stable", OLD)
+        write.assert_called_once_with("git/refs/tags/stable", "DELETE")
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_create_poll_does_not_repeat_mutation(self):
+        api = Github(REPO)
+        with patch.object(api, "ref", side_effect=[None, None, NEW]), patch.object(api, "api") as write, patch("rotate_stable.time.sleep") as sleep:
+            api.create_ref("stable", NEW)
+        write.assert_called_once_with("git/refs", "POST", {"ref": "refs/tags/stable", "sha": NEW})
+        self.assertEqual(sleep.call_count, 1)
+
+    def test_delete_conflict_fails_without_second_mutation(self):
+        api = Github(REPO)
+        with patch.object(api, "ref", side_effect=[OLD, NEW]), patch.object(api, "api") as write, patch("rotate_stable.time.sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "unexpectedly"):
+                api.delete_ref("stable", OLD)
+        write.assert_called_once_with("git/refs/tags/stable", "DELETE")
+        sleep.assert_not_called()
+
+    def test_delete_timeout_fails_closed(self):
+        api = Github(REPO)
+        with patch.object(api, "ref", return_value=OLD), patch.object(api, "api") as write, patch("rotate_stable.time.sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "deadline"):
+                api.delete_ref("stable", OLD)
+        write.assert_called_once_with("git/refs/tags/stable", "DELETE")
+        self.assertEqual(sleep.call_count, 9)
+
+    def test_create_conflict_fails_without_second_mutation(self):
+        api = Github(REPO)
+        with patch.object(api, "ref", side_effect=[None, OLD]), patch.object(api, "api") as write, patch("rotate_stable.time.sleep") as sleep:
+            with self.assertRaisesRegex(RuntimeError, "unexpectedly"):
+                api.create_ref("stable", NEW)
+        write.assert_called_once()
+        sleep.assert_not_called()
