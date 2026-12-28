@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from candidate_count import candidate_evidence
 from common import sha256_file
+from direct_final import verify as verify_direct_final
 from final_catchup import coverage, exact_inventory, list_packages, stable_snapshot
 from publish_site_release import validate_staged
 from publication_freshness import current_head
@@ -248,19 +249,27 @@ def run(args):
     if args.repo != REPO or not SHA.fullmatch(args.source_sha) or not ID.fullmatch(args.source_run):
         raise ValueError("invalid rotation source")
     api = Github(args.repo)
-    for _ in range(18):
-        source = api.api(f"actions/runs/{args.source_run}")
-        if (source["head_sha"] != args.source_sha or source["head_branch"] != "main"
-                or source["event"] not in ("push", "workflow_dispatch")
-                or source["path"] != ".github/workflows/build-packages.yml"):
-            raise RuntimeError("rotation source is not the verified main build")
-        if source["status"] == "completed":
-            if source["conclusion"] != "success":
-                raise RuntimeError("source build did not succeed")
-            break
-        time.sleep(5)
+
+    direct = getattr(args, "direct_final", False)
+    if direct:
+        # This is a reusable job inside the source workflow, so that source
+        # cannot be terminal yet. Require exact own-run context, verified
+        # ownership/plan and every prerequisite and matrix job successful.
+        verify_direct_final(args.repo, args.source_run, args.source_sha)
     else:
-        raise RuntimeError("source build completion not confirmed")
+        for _ in range(18):
+            source = api.api(f"actions/runs/{args.source_run}")
+            if (source["head_sha"] != args.source_sha or source["head_branch"] != "main"
+                    or source["event"] not in ("push", "workflow_dispatch")
+                    or source["path"] != ".github/workflows/build-packages.yml"):
+                raise RuntimeError("rotation source is not the verified main build")
+            if source["status"] == "completed":
+                if source["conclusion"] != "success":
+                    raise RuntimeError("source build did not succeed")
+                break
+            time.sleep(5)
+        else:
+            raise RuntimeError("source build completion not confirmed")
     if current_head(args.repo) != args.source_sha:
         print("Skip stale rotation: newer main commit exists")
         return False
@@ -268,8 +277,13 @@ def run(args):
     if result is None:
         raise RuntimeError("could not prove complete source artifacts")
     plan, records, shards, seen = result
-    if not records or set(seen) != {"package-"+s for s in shards}:
+    if set(seen) != {"package-"+s for s in shards}:
         raise RuntimeError("rotation requires every completed planned shard")
+    if not records:
+        if direct:
+            print("Verified complete source contains no package binaries; no rotation")
+            return False
+        raise RuntimeError("rotation requires verified new package records")
     checked = list_packages(args.repo, args.source_run, args.source_sha)
     if exact_inventory(checked) != exact_inventory(seen):
         raise RuntimeError("source artifact inventory changed")
@@ -308,6 +322,7 @@ def main():
     parser.add_argument("--source-run", required=True)
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--direct-final", action="store_true", help="verify this runner is the source final job")
     parser.add_argument("--github-output", type=Path, required=True)
     args = parser.parse_args()
     rotated = run(args)

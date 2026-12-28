@@ -74,16 +74,20 @@ class ReconcileCompletedBuild(unittest.TestCase):
     def test_policy_only_no_package_rebuild(self):
         packages=discover_packages.discover(ROOT)
         result=detect_changes.resolve([".github/workflows/build-packages.yml",".github/workflows/reconcile-build.yml",
-                                        "ci/reconcile_completed_build.py","tests/ci/test_completed_build_reconciliation.py"],packages)
+                                        ".github/workflows/incremental-publish.yml","ci/direct_final.py",
+                                        "ci/rotate_stable.py","ci/reconcile_completed_build.py",
+                                        "tests/ci/test_direct_final.py","tests/ci/test_completed_build_reconciliation.py"],packages)
         self.assertEqual(result["packages"],[])
 
     def test_workflow_order(self):
         build=(ROOT/".github/workflows/build-packages.yml").read_text()
         rec=(ROOT/".github/workflows/reconcile-build.yml").read_text()
-        self.assertIn("github.event_name == 'push' && needs.build.result != 'success'",build)
+        self.assertIn("uses: ./.github/workflows/incremental-publish.yml",build)
+        self.assertIn("direct_final: true",build)
+        self.assertIn("rotate_stable: ${{ needs.build.result == 'success' }}",build)
         self.assertIn("types: [completed]",rec)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'",rec)
-        self.assertIn("ci/reconcile_completed_build.py",rec)
+        self.assertIn("github.event.workflow_run.conclusion != 'success'",rec)
+        self.assertNotIn("reconcile-final:",rec)
         self.assertIn("ci/build_ownership.py reconcile",rec)
 
 

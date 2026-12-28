@@ -56,6 +56,49 @@ on:
         type: string
         required: false
 
+  workflow_call:
+    inputs:
+      candidate_count:
+        type: number
+        default: 0
+      shard_index:
+        type: number
+        default: 0
+      shard_total:
+        type: number
+        default: 0
+      release_packages:
+        type: string
+        default: ''
+      catch_up:
+        type: boolean
+        default: true
+      rotate_stable:
+        type: boolean
+        default: false
+      direct_final:
+        description: Same source run, after its matrix build; not available to dispatch callers
+        type: boolean
+        default: false
+      trigger_artifact_id:
+        type: string
+        default: ''
+      trigger_artifact_digest:
+        type: string
+        default: ''
+      source_run_id:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+      publisher_sha:
+        type: string
+        default: ''
+    secrets:
+      BOOTSTRAP_TOKEN:
+        required: false
+
 permissions:
   contents: write
   actions: read
@@ -116,6 +159,13 @@ jobs:
           python ci/release_scope.py --plan "$RUNNER_TEMP/plan/plan.json" \
             --packages "$RUNNER_TEMP/plan/packages.json" --source-event "$source_event" \
             --authorized-packages="$RELEASE_PACKAGES"
+      - name: Reconcile successful source build in the final runner
+        if: inputs.direct_final && inputs.rotate_stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: python ci/direct_final.py --repo "$GITHUB_REPOSITORY" --run "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA"
       - name: Discover completed package artifacts
         id: inventory
         env:
@@ -262,9 +312,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           SOURCE_SHA: ${{ inputs.source_sha }}
+          DIRECT_FINAL: ${{ inputs.direct_final || false }}
         run: |
           python -m unittest discover -s tests/ci -p test_rotate_stable.py
-          python ci/rotate_stable.py --repo "$GITHUB_REPOSITORY" --source-run "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA" --work "$RUNNER_TEMP/rotation" --github-output "$GITHUB_OUTPUT"
+          direct=()
+          if [ "$DIRECT_FINAL" = true ]; then direct=(--direct-final); fi
+          python ci/rotate_stable.py --repo "$GITHUB_REPOSITORY" --source-run "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA" --work "$RUNNER_TEMP/rotation" --github-output "$GITHUB_OUTPUT" "${direct[@]}"
       - name: Notify rustwrt-site to rebuild and sign feeds
         if: always() && (steps.publish_staged.outcome == 'success' || steps.rotate.outputs.rotated == 'true')
         env:
