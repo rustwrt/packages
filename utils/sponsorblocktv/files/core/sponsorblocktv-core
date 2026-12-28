@@ -89,6 +89,69 @@ service_absent() {
     listed=$(ubus -S call service list '{"name":"sponsorblocktv"}' 2>/dev/null) || return 1
     [ "$(printf '%s' "$listed" | tr -d '[:space:]')" = '{}' ]
 }
+# Query the actual engine, not core-info from the executable on disk.
+hot_health() {
+    local old="$1"
+    OPENSSL_CONF=/dev/null timeout 5 "$ROOT/releases/$old/sponsorblocktv-engine" rpc '{"v":1,"id":"manager-health","method":"health","params":{}}' > "$TMP/health" 2>/dev/null &&
+        [ "$(field "$TMP/health" '@.ok')" = true ] &&
+        [ "$(field "$TMP/health" '@.result.service')" = running ]
+}
+valid_epoch() {
+    [ "${#1}" = 32 ] || return 1
+    case "$1" in *[!0-9a-f]*) return 1;; esac
+}
+live_matches() {
+    local manifest="$1" pid sum
+    pid=$(field "$TMP/health" '@.result.pid')
+    is_uint "$pid" && [ "$pid" -gt 1 ] || return 1
+    [ "$(field "$TMP/health" '@.result.core.protocol_api')" = 1 ] &&
+    [ "$(field "$TMP/health" '@.result.core.build_arch')" = "$ARCH" ] &&
+    [ "$(field "$TMP/health" '@.result.core.core_version')" = "$(field "$manifest" '@.core_version')" ] &&
+    [ "$(field "$TMP/health" '@.result.core.build_revision')" = "$(field "$manifest" '@.build_revision')" ] &&
+    [ "$(field "$TMP/health" '@.result.core.source_sha')" = "$(field "$manifest" '@.source_sha')" ] || return 1
+    sum=$(field "$manifest" "@.targets[\"$ARCH\"].binaries[\"sponsorblocktv-engine\"].sha256")
+    is_digest "$sum" && [ "$(hash "/proc/$pid/exe" 2>/dev/null || :)" = "$sum" ]
+}
+# Only the verified staged release may be activated. Never command an older
+# engine without the new contract; defer instead of stopping/restarting it.
+# A persistent transaction marker permits reconciliation after an interrupted
+# manager, but only when the same PID has actually entered a new engine epoch.
+hot_activate() {
+    local candidate="$1" old pid epoch live_pid live_epoch marker mid mp me n
+    old=$(current_id) || return 76
+    marker="$RUNTIME/handoff-inflight"
+    hot_health "$old" || return 76
+    [ "$(field "$TMP/health" '@.result.core.handoff_api')" = 1 ] || return 76
+    pid=$(field "$TMP/health" '@.result.pid')
+    epoch=$(field "$TMP/health" '@.result.epoch')
+    is_uint "$pid" && [ "$pid" -gt 1 ] && valid_epoch "$epoch" || return 76
+    if live_matches "$ROOT/releases/$candidate/manifest.json"; then
+        [ -f "$marker" ] && [ ! -L "$marker" ] &&
+          [ "$(stat -c '%u:%a' "$marker")" = 0:600 ] || return 1
+        read -r mid mp me < "$marker" || return 1
+        [ "$mid" = "$candidate" ] && [ "$mp" = "$pid" ] &&
+          valid_epoch "$me" && [ "$me" != "$epoch" ] || return 1
+        return 0
+    fi
+    live_matches "$ROOT/releases/$old/manifest.json" || return 76
+    printf '%s %s %s\n' "$candidate" "$pid" "$epoch" > "$marker.new"
+    mv -f "$marker.new" "$marker"
+    # One attempt only. Successful exec closes the old RPC stream; its exit
+    # status is not proof. Poll independent health and the running binary.
+    OPENSSL_CONF=/dev/null timeout 6 "$ROOT/releases/$old/sponsorblocktv-engine" rpc "{\"v\":1,\"id\":\"manager-upgrade\",\"method\":\"handoff.apply\",\"params\":{\"manifest\":\"$candidate\"}}" >/dev/null 2>&1 || :
+    for n in 1 2 3 4 5; do
+        if hot_health "$old"; then
+            live_pid=$(field "$TMP/health" '@.result.pid')
+            live_epoch=$(field "$TMP/health" '@.result.epoch')
+            if [ "$live_pid" = "$pid" ] && valid_epoch "$live_epoch" &&
+                [ "$live_epoch" != "$epoch" ] && live_matches "$ROOT/releases/$candidate/manifest.json"; then return 0; fi
+            # A changed PID is a failed same-process update, not success.
+            [ "$live_pid" = "$pid" ] || return 1
+        fi
+        sleep 1
+    done
+    return 76
+}
 pending_id() {
     [ -f "$RUNTIME/auto-pending" ] && [ ! -L "$RUNTIME/auto-pending" ] &&
         [ "$(stat -c '%u:%a' "$RUNTIME/auto-pending")" = 0:600 ] || return 1
@@ -253,7 +316,6 @@ install_core() {
     if [ "$1" = auto ]; then
         auto_enabled || return 0
         if [ "${2:-}" = staged ]; then
-            service_absent || return 76
             pending_id >/dev/null || return 0
         fi
     fi
@@ -482,11 +544,19 @@ install_core() {
         printf '%s\n' "$id" > "$RUNTIME/auto-pending.new"
         mv -f "$RUNTIME/auto-pending.new" "$RUNTIME/auto-pending"
         printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
-        # For r4, do not kill or restart a running service. True quiescent
-        # in-place activation requires a future Core handoff contract.
+        # Hold the preference/update locks until the confirmed transaction.
+        # An old or busy engine defers. Never restart a running engine here.
         auto_lock preference.lock && auto_lock activation.lock || { state failed; return 1; }
         exec 5>>"$RUNTIME/preference.lock" 6>>"$RUNTIME/activation.lock"
-        if ! flock -n 5 || ! flock -n 6 || ! auto_enabled || ! service_absent; then state ready; return 76; fi
+        if ! flock -n 5 || ! auto_enabled; then state ready; return 76; fi
+        if ! flock -n 6 || ! service_absent; then
+            exec 6>&-
+            if hot_activate "$id"; then :; else
+                rc=$?
+                if [ "$rc" = 76 ]; then state ready; else state failed; fi
+                return "$rc"
+            fi
+        fi
     fi
     old=$(current_id 2>/dev/null || :)
     if ! activate "$id" || ! installed_compatible; then
@@ -494,7 +564,7 @@ install_core() {
         state failed; return 1
     fi
     if [ -n "$old" ]; then printf '%s\n' "$old" > "$ROOT/previous"; fi
-    rm -f "$RUNTIME/available" "$RUNTIME/auto-pending"
+    rm -f "$RUNTIME/available" "$RUNTIME/auto-pending" "$RUNTIME/handoff-inflight"
     printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
     state ready
 }
