@@ -126,6 +126,15 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(!nodes.get('sbtv-core-auto').checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-off'));
  toggle=nodes.get('sbtv-core-auto');toggle.checked=true;await toggle.attrs.change({target:toggle});
  assert(nodes.get('sbtv-core-auto').checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-on'));
+ // An automatic download must not disable the user's opt-out control.
+ value={...value,operation_state:'downloading',operation_kind:'auto',download_bytes:10,download_total:100};
+ assert(await app.coreReadiness(true));
+ assert(nodes.get('sbtv-core-check').disabled);
+ assert(!nodes.get('sbtv-core-auto').disabled);
+ toggle=nodes.get('sbtv-core-auto');toggle.checked=false;await toggle.attrs.change({target:toggle});
+ assert(!nodes.get('sbtv-core-auto').checked);
+ assert(!nodes.get('sbtv-core-auto').disabled);
+
  assert(source.includes("[dashboardHeading,corePanel]), node"));
  assert(source.includes('dashboardHeading.replaceChildren(...headingNodes)'));
  assert(source.includes("class:'sbtv-page-content',style:'display:none'"));

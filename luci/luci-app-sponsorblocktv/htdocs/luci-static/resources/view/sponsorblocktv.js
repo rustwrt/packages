@@ -931,7 +931,7 @@ function execOutput(path, args) {
 
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
-var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false;
+var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false, coreAutoBusy=false;
 var componentVersions={luci:'unknown',backend:'unknown'}, versionReadAt=0, lastCoreResult='', lastCoreStatus={}, coreBlockReason='SponsorBlockTV Core status unavailable';
 function versionParts(version){
     var m=/^([0-9]{1,6})[.]([0-9]{1,6})[.]([0-9]{1,6})-r([0-9]{1,9})$/.exec(version||'');
@@ -1034,7 +1034,7 @@ function setCoreBadge(kind,label){
     badge.setAttribute('data-kind',kind);
     badge.replaceChildren(E('span',{class:'label sbtv-core-ready-label'},[tr(label)]));
 }
-function renderComponentSummary(summary,value,buttonMode){
+function renderComponentSummary(summary,value,buttonMode,allowAutoWhileBusy=false){
     if(!summary)return null;
     var arch=/^[A-Za-z0-9_.-]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
     var rows=[['LuCI App',versionDisplay(componentVersions.luci)],['Backend',versionDisplay(componentVersions.backend)],['Core',coreVersion(value)],['Architecture',arch]];
@@ -1048,17 +1048,20 @@ function renderComponentSummary(summary,value,buttonMode){
             checked:value.auto_update?'checked':null,
             change:async function(e){
                 var input=e.target, desired=input.checked, previous=value.auto_update;
-                input.disabled=true;
+                if(coreAutoBusy){input.checked=previous;return;}
+                coreAutoBusy=true;input.disabled=true;
                 try {
                     await execOutput('/usr/sbin/sponsorblocktv-core',[desired?'auto-on':'auto-off']);
+                    coreAutoBusy=false;
                     await coreReadiness(true);
                 } catch(err) {
-                    input.checked=previous;
+                    coreAutoBusy=false;
+                    await coreReadiness(true);
                     actionFeedback(document.getElementById('sbtv-core-feedback'),tr('Could not change automatic Core updates'),'error',true);
-                } finally { input.disabled=false; }
+                }
             }});
         toggle.checked=value.auto_update;
-        toggle.disabled=buttonMode!=='enabled';
+        toggle.disabled=coreAutoBusy||(buttonMode!=='enabled'&&!allowAutoWhileBusy);
         summary.appendChild(E('label',{class:'sbtv-core-auto',for:'sbtv-core-auto'},[
             toggle,E('span',{},[E('strong',{},[tr('Automatically update Core')]),
                 E('small',{},[tr('Download verified updates in the background; activate only when safe.')])])
@@ -1150,7 +1153,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
         lastCoreResult=value.last_result||'';
         if(activeStage){
             setCoreBadge('busy',{downloading:'Downloading',verifying:'Verifying',installing:'Installing'}[activeStage]);
-            renderComponentSummary(summary,value,'disabled');
+            renderComponentSummary(summary,value,'disabled',value.operation_kind==='auto');
             progressCore(node,coreStates[activeStage],value);
             return true;
         }
@@ -1173,7 +1176,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
     var label=Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:state==='unavailable'?'SponsorBlockTV Core status unavailable':coreStates.failed;
     var badgeLabel=busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='incompatible_backend'||state==='update_required'?'Incompatible':'Unavailable';
     setCoreBadge(busy?'busy':'error',badgeLabel);
-    renderComponentSummary(summary,value,state==='unsupported_arch'?'hidden':'disabled');
+    renderComponentSummary(summary,value,state==='unsupported_arch'?'hidden':'disabled',busy&&value.operation_kind==='auto');
     coreBlockReason=label;
     if(busy)progressCore(node,label,value);else actionFeedback(node,tr(label),'error',true);
     if(state==='not_installed'&&!coreInstallStarted){
