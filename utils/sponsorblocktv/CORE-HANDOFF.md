@@ -97,3 +97,25 @@ with the same sequence, so increment sequence for refreshed signed metadata.
 - Fixed sources: `https://github.com/rustwrt/sponsorblocktv-core/releases`;
   latest manifest is used only for discovery, verified archive comes from
   immutable signed tag. Never use a URL or path from LuCI to fetch/execute code.
+
+### r13/r19 automatic update trial (not a stable release)
+
+The independent procd worker checks the signed stable manifest every 30 minutes
+(default enabled, preference persisted outside package-owned config). Failed checks
+back off for five minutes. While the supervised engine exists, the worker can
+stage authenticated bytes and revalidate them later, but cannot activate them.
+Core r4's public disconnected state cannot prove that reconnect, mutation or audio
+ownership is quiescent. Unknown service state is also a deferral. The trial never
+stops, restarts or starts the existing engine.
+
+Before switching while the service is absent, the manager rechecks the preference,
+release signature/expiry/sequence, per-binary hashes/ABI/role, and takes the
+exclusive activation lock shared by the engine startup wrapper. A failed switch
+restores the old link. Same-digest renewal does not replace the running binary.
+No arbitrary release URLs, paths, unsigned assets or production-key changes.
+
+True no-restart activation of a running engine requires a separate Core contract
+with worker quiescence, replay-epoch safety and verified running identity. This
+trial does not establish that contract or TV/audio continuity. Device and procd
+qualification, runtime activation/rollback, and memory/storage checks are required
+before ever merging or releasing.

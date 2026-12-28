@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=137',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=138',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -963,7 +963,7 @@ function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
     if(!versionAtLeast(versions.luci,'0.2.0-r15'))return 'luci';
-    if(!versionAtLeast(versions.backend,'0.2.0-r10'))return 'backend';
+    if(!versionAtLeast(versions.backend,'0.2.0-r13'))return 'backend';
     return 'compatible';
 }
 var coreStates={
@@ -1043,6 +1043,27 @@ function renderComponentSummary(summary,value,buttonMode){
     check.disabled=buttonMode!=='enabled'||coreCheckBusy||coreUpdateBusy;
     if(buttonMode!=='hidden')cells.push(check);
     summary.replaceChildren(E('div',{class:'sbtv-core-row'},cells));
+    if (typeof value.auto_update === 'boolean') {
+        var toggle=E('input',{type:'checkbox',id:'sbtv-core-auto',
+            checked:value.auto_update?'checked':null,
+            change:async function(e){
+                var input=e.target, desired=input.checked, previous=value.auto_update;
+                input.disabled=true;
+                try {
+                    await execOutput('/usr/sbin/sponsorblocktv-core',[desired?'auto-on':'auto-off']);
+                    await coreReadiness(true);
+                } catch(err) {
+                    input.checked=previous;
+                    actionFeedback(document.getElementById('sbtv-core-feedback'),tr('Could not change automatic Core updates'),'error',true);
+                } finally { input.disabled=false; }
+            }});
+        toggle.checked=value.auto_update;
+        toggle.disabled=buttonMode!=='enabled';
+        summary.appendChild(E('label',{class:'sbtv-core-auto',for:'sbtv-core-auto'},[
+            toggle,E('span',{},[E('strong',{},[tr('Automatically update Core')]),
+                E('small',{},[tr('Download verified updates in the background; activate only when safe.')])])
+        ]));
+    }
     return check;
 }
 function coreDownloadBytes(value){
@@ -1112,7 +1133,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
     }
     lastCoreStatus=value;
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r10 or newer required',luci:'LuCI App 0.2.0-r15 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 0.2.0-r13 or newer required',luci:'LuCI App 0.2.0-r15 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
         coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
@@ -1136,6 +1157,9 @@ async function coreReadiness(skipAuto,allowOperations=true){
         if(summary&&!coreUpdateBusy&&!coreCheckBusy){
             clearFeedback(node);
             renderReadyCore(summary,value);
+            if(value.auto_update_waiting===true){
+                actionFeedback(node,tr('Core downloaded. Waiting for a safe activation window.'),'info',true);
+            }
             if(['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
                 actionFeedback(node,tr({incompatible_core:'Latest Core release is incompatible; keeping installed Core',update_required:'Compatible Core release required; keeping installed Core',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core',trust_key_missing:'Waiting for a signed SponsorBlockTV Core release',unsupported_arch:'Latest Core release is incompatible; keeping installed Core'}[lastCoreResult]),'error',true);
             }
@@ -2438,7 +2462,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=189'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=190'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

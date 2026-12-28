@@ -52,6 +52,8 @@ case "${1:-}" in
     [ ! -e "$MANAGER" ] && [ ! -e "$INIT" ] || exit 75
     service=$(ubus -S call service list '{"name":"sponsorblocktv"}') || exit 75
     [ "$(printf '%s' "$service" | tr -d '[:space:]')" = '{}' ] || exit 75
+    updater=$(ubus -S call service list '{"name":"sponsorblocktv-auto"}') || exit 75
+    [ "$(printf '%s' "$updater" | tr -d '[:space:]')" = '{}' ] || exit 75
     # Also respect the existing operation locks when present.
     if private_dir "$RUNTIME" && [ -f "$RUNTIME/lock" ]; then
         private_file "$RUNTIME/lock" 600 || exit 1

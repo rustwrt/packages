@@ -29,6 +29,10 @@ class CoreFixture(unittest.TestCase):
         # has no environment-based path/URL/trust overrides.
         s=(CORE/"sponsorblocktv-core").read_text()
         s=s.replace("ROOT=/usr/lib/sponsorblocktv-core",f"ROOT={self.core}").replace("KEY=/usr/share/sponsorblocktv/core-release.pub",f"KEY={self.pub}").replace("ARCHES=/usr/share/sponsorblocktv/core-architectures.json",f"ARCHES={self.arches}").replace("COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc",f"COVERAGE={self.coverage}").replace("RUNTIME=/var/run/sponsorblocktv-core",f"RUNTIME={self.run}").replace("LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock",f"LIFECYCLE={self.run.parent}/lifecycle.lock").replace("REMOVING=/var/run/sponsorblocktv-uninstall",f"REMOVING={self.run.parent}/removing").replace("= 0:600",f"= {os.getuid()}:600").replace("/etc/openwrt_release",str(self.release)).replace("/etc/init.d/sponsorblocktv",str(self.init)).replace("= 0:700",f"= {os.getuid()}:700").replace("= 0:644",f"= {os.getuid()}:644").replace("= 0:755",f"= {os.getuid()}:755")
+        self.pref=self.d/"auto-pref"; self.service=self.d/"service"
+        self.service.write_text("{}")
+        s=s.replace("/etc/sponsorblocktv-core-auto-update",str(self.pref)).replace("/etc/.sponsorblocktv-core-auto-update.XXXXXX",str(self.d/".pref.XXXXXX"))
+        self.shell("ubus",f'#!/bin/sh\ncat "{self.service}"\n')
         self.script=self.d/"manager";self.script.write_text(s);self.script.chmod(0o755)
         self.shell("usign",f"#!/bin/sh\nexec \"{USIGN}\" \"$@\"\n")
         self.shell("ucode",f'#!/bin/sh\nexec "{UCODE}" '+(f'-L "{UCODE_LIB}" ' if UCODE_LIB else '')+'"$@"\n')
@@ -92,6 +96,35 @@ int main(int n,char **a){
         subprocess.run([USIGN,"-S","-m",str(m),"-s",str(self.secret),"-x",str(self.assets/"manifest.sig")],check=True,capture_output=True)
     def invoke(self,cmd):return subprocess.run([str(self.script),cmd],env=self.env,capture_output=True,text=True,timeout=20)
     def status(self):return json.loads(self.invoke("status").stdout)["state"]
+    def test_auto_stage_optout_cached_apply(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        self.service.write_text('{"sponsorblocktv":{"instances":{"instance1":{"running":true}}}}')
+        r=self.invoke("auto"); self.assertEqual(r.returncode,76,r.stderr)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertTrue(json.loads(self.invoke("status").stdout)["auto_update_waiting"])
+        self.archive.unlink()  # cached, authenticated binary must suffice
+        r=self.invoke("auto-off"); self.assertEqual(r.returncode,0,r.stderr)
+        self.service.write_text("{}")
+        self.assertEqual(self.invoke("auto-apply").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertEqual(self.invoke("auto-on").returncode,0)
+        r=self.invoke("auto-apply");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertNotEqual((self.core/"current").readlink(),old)
+        self.assertEqual(json.loads(self.invoke("status").stdout)["revision"],2)
+        self.assertFalse(json.loads(self.invoke("status").stdout)["auto_update_waiting"])
+    def test_auto_cached_tamper_refused(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        self.service.write_text('{"sponsorblocktv":{}}')
+        self.assertEqual(self.invoke("auto").returncode,76)
+        staged=(self.run/"auto-pending").read_text().strip()
+        with (self.core/"releases"/staged/ROLE[0]).open("ab") as f: f.write(b"x")
+        self.service.write_text("{}")
+        self.assertNotEqual(self.invoke("auto-apply").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
     def test_install_and_noop(self):
         r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(self.status(),"ready")
         old=(self.core/"current").readlink()

@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=12
+PKG_RELEASE:=13
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -69,10 +69,11 @@ define Package/sponsorblocktv/install
 	# Runtime-owned UCI configuration; never overwrite it with a package conffile.
 	$(INSTALL_DATA) ./files/sponsorblocktv.config $(1)/usr/share/sponsorblocktv/default.config
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
-	printf '%s\n' /etc/config/sponsorblocktv /etc/sponsorblocktv/.uci-upgrade-backup > $(1)/lib/upgrade/keep.d/sponsorblocktv-config
+	printf '%s\n' /etc/config/sponsorblocktv /etc/sponsorblocktv/.uci-upgrade-backup /etc/sponsorblocktv-core-auto-update > $(1)/lib/upgrade/keep.d/sponsorblocktv-config
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/sponsorblocktv.init $(1)/etc/init.d/sponsorblocktv
+	$(INSTALL_BIN) ./files/sponsorblocktv-auto.init $(1)/etc/init.d/sponsorblocktv-auto
 
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/sponsorblocktv-ensure-config $(1)/usr/sbin/sponsorblocktv-ensure-config
@@ -89,6 +90,7 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/core/sponsorblocktvctl $(1)/usr/sbin/sponsorblocktvctl
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-debug-events $(1)/usr/sbin/sponsorblocktv-debug-events
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-core $(1)/usr/sbin/sponsorblocktv-core
+	$(INSTALL_BIN) ./files/core/sponsorblocktv-auto-worker $(1)/usr/sbin/sponsorblocktv-auto-worker
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-uninstall $(1)/usr/sbin/sponsorblocktv-uninstall
 	$(INSTALL_DATA) ./files/core/architectures.json $(1)/usr/share/sponsorblocktv/core-architectures.json
 	$(INSTALL_DATA) ./files/core/core-manifest-coverage.uc $(1)/usr/share/sponsorblocktv/core-manifest-coverage.uc
@@ -103,7 +105,7 @@ define Package/sponsorblocktv/install
 	# Normalize archive permissions even when source comes from a Windows mount.
 	find $(1) -type d -exec chmod 0755 {} +
 	find $(1) -type f -exec chmod 0644 {} +
-	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/sbin/sponsorblocktvctl $(1)/usr/libexec/rpcd/sponsorblocktv.live
+	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/etc/init.d/sponsorblocktv-auto $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/sbin/sponsorblocktvctl $(1)/usr/libexec/rpcd/sponsorblocktv.live
 	python3 "$(SPONSORBLOCKTV_PACKAGE_DIR)/check-portable-payload.py" "$(1)"
 endef
 
@@ -157,6 +159,7 @@ define Package/sponsorblocktv/postinst
 if [ -f /var/run/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
     /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
 fi
+/etc/init.d/sponsorblocktv-auto enable >/dev/null 2>&1 || :
 [ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload >/dev/null 2>&1 || :
 exit 0
 endef

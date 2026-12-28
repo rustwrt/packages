@@ -10,6 +10,7 @@ ARCHES=/usr/share/sponsorblocktv/core-architectures.json
 COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc
 REPO=https://github.com/rustwrt/sponsorblocktv-core/releases/download/stable
 RUNTIME=/var/run/sponsorblocktv-core
+AUTO_PREF=/etc/sponsorblocktv-core-auto-update
 BINS='sponsorblocktv-engine sponsorblocktv-cast-bridge sponsorblocktvctl'
 LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock
 REMOVING=/var/run/sponsorblocktv-uninstall
@@ -23,7 +24,7 @@ lifecycle_enter() {
 }
 lifecycle_leave() {
     # Release our own descriptors before trying the staged finalizer.
-    exec 9>&- 7>&-
+    exec 9>&- 7>&- 6>&- 5>&-
     worker="$REMOVING/finish"
     if [ -d "$REMOVING" ] && [ ! -L "$REMOVING" ] && [ "$(stat -c '%u:%a' "$REMOVING")" = 0:700 ] &&
        [ -f "$worker" ] && [ ! -L "$worker" ] && [ "$(stat -c '%u:%a' "$worker")" = 0:700 ]; then
@@ -49,6 +50,53 @@ init_dirs() {
     private_dir "$ROOT" && private_dir "$RUNTIME" && private_dir "$ROOT/releases"
 }
 state() { printf '%s\n' "$1" > "$RUNTIME/state.new"; mv -f "$RUNTIME/state.new" "$RUNTIME/state"; }
+# A missing preference means enabled for existing installations. Malformed or
+# symlinked data fails closed. Never source preference data as shell.
+auto_enabled() {
+    if [ ! -e "$AUTO_PREF" ] && [ ! -L "$AUTO_PREF" ]; then return 0; fi
+    [ -f "$AUTO_PREF" ] && [ ! -L "$AUTO_PREF" ] &&
+        [ "$(stat -c '%u:%a' "$AUTO_PREF")" = 0:600 ] &&
+        [ "$(cat "$AUTO_PREF")" = 1 ]
+}
+# Lock creation is private and no-follow; a separate preference lock allows
+# opt-out during a long download but serializes the final activation decision.
+auto_lock() {
+    init_dirs || return 1
+    local f="$RUNTIME/$1"
+    [ ! -L "$f" ] || return 1
+    if [ ! -e "$f" ]; then (set -C; : > "$f") 2>/dev/null || :; fi
+    [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c '%u:%a' "$f")" = 0:600 ]
+}
+auto_set() {
+    auto_lock preference.lock || return 1
+    exec 5>>"$RUNTIME/preference.lock"
+    flock -w 5 5 || return 75
+    [ "$1" = 0 ] || [ "$1" = 1 ] || return 2
+    if [ -e "$AUTO_PREF" ] || [ -L "$AUTO_PREF" ]; then
+        [ -f "$AUTO_PREF" ] && [ ! -L "$AUTO_PREF" ] &&
+            [ "$(stat -c '%u:%a' "$AUTO_PREF")" = 0:600 ] || return 1
+    fi
+    local temp
+    temp=$(mktemp /etc/.sponsorblocktv-core-auto-update.XXXXXX) || return 1
+    if ! printf '%s\n' "$1" > "$temp" || ! chmod 600 "$temp" ||
+       ! mv -Tf "$temp" "$AUTO_PREF"; then rm -f "$temp"; return 1; fi
+}
+# r4 exposes UI-level disconnected, not a worker-quiescence/audio-ownership
+# barrier. It is not safe to infer an idle engine from that state.
+# An empty successful procd list proves absence; any uncertain result defers.
+service_absent() {
+    local listed
+    listed=$(ubus -S call service list '{"name":"sponsorblocktv"}' 2>/dev/null) || return 1
+    [ "$(printf '%s' "$listed" | tr -d '[:space:]')" = '{}' ]
+}
+pending_id() {
+    [ -f "$RUNTIME/auto-pending" ] && [ ! -L "$RUNTIME/auto-pending" ] &&
+        [ "$(stat -c '%u:%a' "$RUNTIME/auto-pending")" = 0:600 ] || return 1
+    local candidate
+    candidate=$(cat "$RUNTIME/auto-pending") || return 1
+    is_digest "$candidate" && private_dir "$ROOT/releases/$candidate" || return 1
+    printf '%s\n' "$candidate"
+}
 trusted_key() {
     [ -f "$KEY" ] && [ ! -L "$KEY" ] && [ "$(stat -c '%u:%a' "$KEY")" = 0:644 ]
 }
@@ -129,7 +177,9 @@ download_progress() {
     printf ',"download_bytes":%s,"download_total":%s' "$count" "$total"
 }
 status() {
-    local result=not_installed operation="" kind="" manifest api=0 progress=""
+    local result=not_installed operation="" kind="" manifest api=0 progress="" auto=false waiting=false
+    auto_enabled && auto=true
+    if [ "$auto" = true ] && pending_id >/dev/null; then waiting=true; fi
     if [ -f "$RUNTIME/state" ] && [ ! -L "$RUNTIME/state" ]; then
         result=$(cat "$RUNTIME/state")
         case "$result" in downloading|verifying|installing|unsupported_arch|incompatible_core|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
@@ -139,10 +189,10 @@ status() {
     fi
     if [ -n "$operation" ] && [ -f "$RUNTIME/operation" ] && [ ! -L "$RUNTIME/operation" ]; then
         kind=$(cat "$RUNTIME/operation")
-        case "$kind" in ensure|update|check) ;; *) kind="";; esac
+        case "$kind" in ensure|update|check|auto) ;; *) kind="";; esac
     fi
     if [ "$operation" = downloading ]; then
-        case "$kind" in ensure|update) progress=$(download_progress);; esac
+        case "$kind" in ensure|update|auto) progress=$(download_progress);; esac
     fi
     if installed; then
         version=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.core_version' || :)
@@ -160,15 +210,15 @@ status() {
         is_uint "$api" || api=0
         local ready_state=ready
         manifest_compatible "$manifest" || ready_state=incompatible_core
-        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s"%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$progress"
+        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","auto_update":%s,"auto_update_waiting":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$auto" "$waiting" "$progress"
     elif [ -f "$RUNTIME/state" ]; then
         [ "$result" != ready ] || result=failed
         if [ "$result" = trust_key_missing ] && trusted_key; then result=not_installed; fi
-        printf '{"schema":1,"state":"%s","arch":"%s","operation_state":"%s","operation_kind":"%s"%s}\n' "$result" "$ARCH" "$operation" "$kind" "$progress"
+        printf '{"schema":1,"state":"%s","arch":"%s","operation_state":"%s","operation_kind":"%s","auto_update":%s,"auto_update_waiting":%s%s}\n' "$result" "$ARCH" "$operation" "$kind" "$auto" "$waiting" "$progress"
     elif ! trusted_key; then
-        printf '{"schema":1,"state":"trust_key_missing","arch":"%s"}\n' "$ARCH"
+        printf '{"schema":1,"state":"trust_key_missing","arch":"%s","auto_update":%s,"auto_update_waiting":%s}\n' "$ARCH" "$auto" "$waiting"
     else
-        printf '{"schema":1,"state":"not_installed","arch":"%s"}\n' "$ARCH"
+        printf '{"schema":1,"state":"not_installed","arch":"%s","auto_update":%s,"auto_update_waiting":%s}\n' "$ARCH" "$auto" "$waiting"
     fi
 }
 download() {
@@ -191,7 +241,7 @@ install_core() {
     if [ "${1:-}" = ensure ] && installed_compatible; then return 0; fi
     rm -f "$RUNTIME/download-progress" "$RUNTIME/download-progress.new"
     printf '%s\n' "$1" > "$RUNTIME/operation"
-    if [ "${1:-}" != check ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
+    if [ "${1:-}" != check ] && [ "${1:-}" != auto ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
         state update_required; return 1
     fi
     if [ "${1:-}" = check ] && [ "${2:-}" != force ] && [ -f "$RUNTIME/last-check" ]; then
@@ -199,6 +249,13 @@ install_core() {
         now=$(date +%s)
         case "$last" in ''|*[!0-9]*) last=0;; esac
         if [ "$now" -ge "$last" ] && [ "$((now-last))" -lt 1800 ]; then return 0; fi
+    fi
+    if [ "$1" = auto ]; then
+        auto_enabled || return 0
+        if [ "${2:-}" = staged ]; then
+            service_absent || return 76
+            pending_id >/dev/null || return 0
+        fi
     fi
     if ! trusted_key; then state trust_key_missing; return 1; fi
     state downloading
@@ -210,6 +267,16 @@ install_core() {
     # be absent or expose a mismatched manifest/signature. Retry the *pair*
     # without accepting unsigned data or disturbing an installed Core.
     signed=0 signature_bad=0
+    if [ "$1" = auto ] && [ "${2:-}" = staged ]; then
+        cached=$(pending_id) || return 1
+        for f in manifest.json manifest.sig; do
+            [ -f "$ROOT/releases/$cached/$f" ] && [ ! -L "$ROOT/releases/$cached/$f" ] || return 1
+            cp "$ROOT/releases/$cached/$f" "$TMP/$f" || return 1
+        done
+        if usign -V -m "$TMP/manifest.json" -x "$TMP/manifest.sig" -p "$KEY" >/dev/null 2>&1; then
+            signed=1
+        fi
+    else
     for delay in 0 2 4; do
         [ "$delay" = 0 ] || sleep "$delay"
         state downloading
@@ -223,6 +290,7 @@ install_core() {
             signature_bad=1
         fi
     done
+    fi
     if [ "$signed" != 1 ]; then
         if [ "$signature_bad" = 1 ]; then state signature_invalid; else state failed; fi
         return 1
@@ -255,6 +323,9 @@ install_core() {
     [ "$tag" = stable ] || { state failed; return 1; }
     [ "${#source}" = 40 ] && case "$source" in *[!0-9a-f]*) false;; *) true;; esac || { state failed; return 1; }
     id=$(hash "$m")
+    if [ "$1" = auto ] && [ "${2:-}" = staged ]; then
+        [ "$id" = "$cached" ] || { state failed; return 1; }
+    fi
     high="$ROOT/highwater"
     if [ -f "$high" ]; then
         read -r previous previous_id ov or < "$high" || return 1
@@ -304,7 +375,7 @@ install_core() {
             # sequence without redownloading them or modifying the current dir.
             printf '%s %s %s %s\n' "$sequence" "$id" "$version" "$revision" > "$ROOT/highwater.new"
             mv -f "$ROOT/highwater.new" "$high"
-            rm -f "$RUNTIME/available"
+            rm -f "$RUNTIME/available" "$RUNTIME/auto-pending"
             printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
             state ready
             return 0
@@ -319,6 +390,25 @@ install_core() {
         if installed_compatible; then state ready; else state not_installed; fi
         return 0
     fi
+    if [ -e "$ROOT/releases/$id" ] && [ "$1" = auto ]; then
+        # Verify immutable cached release bytes against the freshly verified
+        # signed manifest; no archive re-download after deferral.
+        private_dir "$ROOT/releases/$id" || { state failed; return 1; }
+        mkdir -m 700 "$TMP/payload"
+        for b in $BINS; do
+            f="$ROOT/releases/$id/$b"
+            [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c '%u:%a' "$f")" = 0:755 ] || { state failed; return 1; }
+            want_sum=$(field "$m" "$t.binaries[\"$b\"].sha256")
+            want_size=$(field "$m" "$t.binaries[\"$b\"].size")
+            is_digest "$want_sum" && is_uint "$want_size" && [ "$(bytes "$f")" = "$want_size" ] &&
+                [ "$(hash "$f")" = "$want_sum" ] && verify_elf "$f" || { state failed; return 1; }
+            cp "$f" "$TMP/payload/$b"
+        done
+        for f in manifest.json manifest.sig; do
+            [ -f "$ROOT/releases/$id/$f" ] && [ ! -L "$ROOT/releases/$id/$f" ] &&
+              [ "$(hash "$ROOT/releases/$id/$f")" = "$(hash "$TMP/$f")" ] || { state failed; return 1; }
+        done
+    else
     printf '%s %s\n' "${TMP##*/}" "$size" > "$RUNTIME/download-progress.new"
     mv -f "$RUNTIME/download-progress.new" "$RUNTIME/download-progress"
     state downloading
@@ -338,6 +428,7 @@ install_core() {
         tar -xOzf "$TMP/core.tar.gz" "$ARCH/$b" > "$TMP/payload/$b" || { state failed; return 1; }
         [ "$(bytes "$TMP/payload/$b")" = "$want_size" ] && [ "$(hash "$TMP/payload/$b")" = "$want_sum" ] && verify_elf "$TMP/payload/$b" || { state failed; return 1; }
     done
+    fi
     cp "$m" "$TMP/payload/manifest.json"
     cp "$TMP/manifest.sig" "$TMP/payload/manifest.sig"
     chmod 755 "$TMP/payload"/sponsorblocktv-*
@@ -368,7 +459,7 @@ install_core() {
     OPENSSL_CONF=/dev/null timeout 15 "$TMP/payload/sponsorblocktv-cast-bridge" self-test >/dev/null 2>&1 || { state failed; return 1; }
     [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || return 75
     # A service start that raced the download must not be disrupted.
-    if /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then state update_required; return 1; fi
+    if [ "$1" != auto ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then state update_required; return 1; fi
     state installing
     if [ -e "$ROOT/releases/$id" ]; then
         private_dir "$ROOT/releases/$id" || { state failed; return 1; }
@@ -385,13 +476,25 @@ install_core() {
     # retry the identical release but cannot silently downgrade.
     printf '%s %s %s %s\n' "$sequence" "$id" "$version" "$revision" > "$ROOT/highwater.new"
     mv -f "$ROOT/highwater.new" "$high"
+    if [ "$1" = auto ]; then
+        printf '%s %s\n' "$version" "$revision" > "$RUNTIME/available.new"
+        mv -f "$RUNTIME/available.new" "$RUNTIME/available"
+        printf '%s\n' "$id" > "$RUNTIME/auto-pending.new"
+        mv -f "$RUNTIME/auto-pending.new" "$RUNTIME/auto-pending"
+        printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
+        # For r4, do not kill or restart a running service. True quiescent
+        # in-place activation requires a future Core handoff contract.
+        auto_lock preference.lock && auto_lock activation.lock || { state failed; return 1; }
+        exec 5>>"$RUNTIME/preference.lock" 6>>"$RUNTIME/activation.lock"
+        if ! flock -n 5 || ! flock -n 6 || ! auto_enabled || ! service_absent; then state ready; return 76; fi
+    fi
     old=$(current_id 2>/dev/null || :)
     if ! activate "$id" || ! installed_compatible; then
         if [ -n "$old" ]; then activate "$old" || :; else rm -f "$ROOT/current"; fi
         state failed; return 1
     fi
     if [ -n "$old" ]; then printf '%s\n' "$old" > "$ROOT/previous"; fi
-    rm -f "$RUNTIME/available"
+    rm -f "$RUNTIME/available" "$RUNTIME/auto-pending"
     printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
     state ready
 }
@@ -418,6 +521,12 @@ case "${1:-}" in
     ready) [ "$#" = 1 ] && installed_compatible;;
     ensure|update|check) [ "$#" = 1 ] && install_core "$1";;
     check-now) [ "$#" = 1 ] && install_core check force;;
+    auto-enabled) [ "$#" = 1 ] && auto_enabled;;
+    auto-on|auto-off)
+        [ "$#" = 1 ] || exit 2
+        if [ "$1" = auto-on ]; then auto_set 1; else auto_set 0; fi;;
+    auto) [ "$#" = 1 ] && install_core auto;;
+    auto-apply) [ "$#" = 1 ] && install_core auto staged;;
     rollback) [ "$#" = 1 ] && rollback_core;;
-    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback" >&2; exit 2;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-apply" >&2; exit 2;;
 esac

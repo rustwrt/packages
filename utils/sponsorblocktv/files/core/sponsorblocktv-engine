@@ -1,5 +1,17 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Serialize native process startup with automatic activation; retain the
+# shared descriptor across exec for the lifetime of the supervised process.
+run=/var/run/sponsorblocktv-core
+umask 077
+[ ! -L "$run" ] && mkdir -m 700 -p "$run" &&
+    [ "$(stat -c '%u:%a' "$run")" = 0:700 ] || exit 1
+lock="$run/activation.lock"
+[ ! -L "$lock" ] || exit 1
+if [ ! -e "$lock" ]; then (set -C; : > "$lock") 2>/dev/null || :; fi
+[ -f "$lock" ] && [ ! -L "$lock" ] && [ "$(stat -c '%u:%a' "$lock")" = 0:600 ] || exit 1
+exec 6>>"$lock"
+flock -s -w 5 6 || exit 75
 /usr/sbin/sponsorblocktv-core ready || { echo 'SponsorBlockTV Core unavailable' >&2; exit 1; }
 export OPENSSL_CONF=/dev/null
 exec /usr/lib/sponsorblocktv-core/current/sponsorblocktv-engine "$@"

@@ -651,3 +651,8 @@
     .sbtv-debug-actions { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
     .sbtv-debug-actions button:first-child { grid-column:1/-1; }
 }
+
+.sbtv-core-auto { display:flex; align-items:flex-start; gap:10px; margin-block:12px 0; padding:10px; border:1px solid var(--sbtv-border); background:var(--sbtv-soft); cursor:pointer; }
+.sbtv-core-auto input { flex:none; margin-block-start:3px; }
+.sbtv-core-auto span { min-width:0; }
+.sbtv-core-auto small { display:block; margin-block-start:4px; white-space:normal; font-size:.88em; }

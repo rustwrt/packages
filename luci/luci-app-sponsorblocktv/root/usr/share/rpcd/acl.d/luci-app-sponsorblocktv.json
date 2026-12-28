@@ -89,6 +89,12 @@
         ],
         "/usr/sbin/sponsorblocktv-debug-events stop *": [
           "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-core auto-on": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-core auto-off": [
+          "exec"
         ]
       },
       "ubus": {

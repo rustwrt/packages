@@ -17,13 +17,16 @@ function E(tag,attrs={},children=[]){
   return n;
 }
 let value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}, checkFail=false, serviceRunning=true, offered=true, updateFail=false;
-let packages='luci-app-sponsorblocktv=0.2.0-r15\nsponsorblocktv=0.2.0-r10';
+let packages='luci-app-sponsorblocktv=0.2.0-r15\nsponsorblocktv=0.2.0-r13';
 let calls=[];
 const transport={exec:async (cmd,args)=>{
   calls.push([cmd,args[0]]);
   if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return {code:0,stdout:packages};
   if(cmd.endsWith('sponsorblocktv-deps'))return {code:0,stdout:''};
-  if(cmd.endsWith('sponsorblocktv-core'))return {code:0,stdout:JSON.stringify(value)};
+  if(cmd.endsWith('sponsorblocktv-core')){
+    if(args[0]==='auto-on'||args[0]==='auto-off')value={...value,auto_update:args[0]==='auto-on',auto_update_waiting:false};
+    return {code:0,stdout:JSON.stringify(value)};
+  }
   if(cmd.endsWith('sponsorblocktv-install-deps')){
     if(args[0]==='status')return {code:0,stdout:checkFail||updateFail?'FAIL':'DONE'};
     if(args[0]==='check-now'&&!checkFail)value={...value,available_version:offered?'0.2.0':'',available_revision:offered?2:0,last_result:'ready'};
@@ -39,15 +42,15 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
 (async()=>{
  const panel=app.createCorePanel();app.bindMap();
  assert.equal(panel.children[0].textContent,'SponsorBlockTV components');
- assert.deepEqual(app.parseComponentVersions(packages),{luci:'0.2.0-r15',backend:'0.2.0-r10'});
+ assert.deepEqual(app.parseComponentVersions(packages),{luci:'0.2.0-r15',backend:'0.2.0-r13'});
  assert.throws(()=>app.parseComponentVersions('bad=value'));
- assert.equal(app.componentCompatibility({luci:'0.2.0-r14',backend:'0.2.0-r10'}),'luci');
+ assert.equal(app.componentCompatibility({luci:'0.2.0-r14',backend:'0.2.0-r13'}),'luci');
  assert.equal(app.componentCompatibility({luci:'0.2.0-r15',backend:'0.2.0-r9'}),'backend');
- assert.equal(app.componentCompatibility({luci:'0.2.0-r15',backend:'0.2.0-r10'}),'compatible');
+ assert.equal(app.componentCompatibility({luci:'0.2.0-r15',backend:'0.2.0-r13'}),'compatible');
  assert(await app.coreReadiness(true));
  const summary=nodes.get('sbtv-core-summary'), feedback=nodes.get('sbtv-core-feedback'), badge=nodes.get('sbtv-core-badge');
  assert.equal(badge.textContent,'Ready');
- assert(summary.textContent.includes('LuCI App0.2.0-r15Backend0.2.0-r10Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
+ assert(summary.textContent.includes('LuCI App0.2.0-r15Backend0.2.0-r13Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
  assert(!nodes.has('sbtv-core-update'));
  await nodes.get('sbtv-core-check').attrs.click();
  assert(calls.some(([p,c])=>p.endsWith('install-deps')&&c==='check-now'));
@@ -83,8 +86,8 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  packages='luci-app-sponsorblocktv=0.2.0-r15\nsponsorblocktv=0.2.0-r9';app.resetVersions();
  assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,'Incompatible');
  assert(summary.textContent.includes('0.2.0-r9'));assert(nodes.get('sbtv-core-check').disabled);
- assert(feedback.textContent.includes('Backend 0.2.0-r10 or newer required'));
- packages='luci-app-sponsorblocktv=0.2.0-r15\nsponsorblocktv=0.2.0-r10';app.resetVersions();
+ assert(feedback.textContent.includes('Backend 0.2.0-r13 or newer required'));
+ packages='luci-app-sponsorblocktv=0.2.0-r15\nsponsorblocktv=0.2.0-r13';app.resetVersions();
  // Distinct verified manager states, no fabricated percentages and no actions.
  for(const [state,label] of [['downloading','Downloading'],['verifying','Verifying'],['installing','Installing']]){
    value={schema:1,state,arch:'mipsel_24kc',operation_state:state,operation_kind:'ensure'};
@@ -114,6 +117,15 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert.equal(badge.textContent,'Unsupported');assert(summary.textContent.includes('arm_fa526'));assert(!summary.textContent.includes('Check for Core updates'));assert(feedback.textContent.includes('Device architecture is not supported'));assert.equal(app.coreBlockReason(),'Device architecture is not supported by this Core release');
  doc.documentElement.lang='vi';await app.loadAppLanguage();value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1};
  assert(await app.coreReadiness(true));assert.equal(badge.textContent,vi['Ready']);assert(summary.textContent.includes(vi['Core']+'0.2.0-r1'));assert(summary.textContent.includes(vi['Architecture']+'mipsel_24kc'));assert(summary.textContent.includes(vi['Check for Core updates']));
+ value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1,auto_update:true,auto_update_waiting:true};
+ assert(await app.coreReadiness(true));assert(nodes.get('sbtv-core-auto').checked);
+ assert(summary.textContent.includes(vi['Automatically update Core']));
+ assert(feedback.textContent.includes(vi['Core downloaded. Waiting for a safe activation window.']));
+ let toggle=nodes.get('sbtv-core-auto');toggle.checked=false;
+ await toggle.attrs.change({target:toggle});
+ assert(!nodes.get('sbtv-core-auto').checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-off'));
+ toggle=nodes.get('sbtv-core-auto');toggle.checked=true;await toggle.attrs.change({target:toggle});
+ assert(nodes.get('sbtv-core-auto').checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-on'));
  assert(source.includes("[dashboardHeading,corePanel]), node"));
  assert(source.includes('dashboardHeading.replaceChildren(...headingNodes)'));
  assert(source.includes("class:'sbtv-page-content',style:'display:none'"));
