@@ -424,7 +424,10 @@ jobs:
             --release-packages="$RELEASE_PACKAGES"
   publish-final:
     needs: [plan, build]
-    if: always() && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || (inputs.publish_stable == true && inputs.build_packages == ''))
+    # Successful automatic pushes are finalized only after the completed
+    # source event reaches reconcile-build.yml. Preserve partial failed-build
+    # catch-up and explicitly authorized manual publication.
+    if: always() && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && ((github.event_name == 'push' && needs.build.result != 'success') || (github.event_name == 'workflow_dispatch' && inputs.publish_stable == true && inputs.build_packages == ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
