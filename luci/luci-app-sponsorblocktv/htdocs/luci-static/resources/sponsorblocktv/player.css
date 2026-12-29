@@ -768,3 +768,26 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-page .cbi-value-title,.sbtv-page .cbi-value-description {white-space:normal!important;overflow-wrap:anywhere;min-width:0;}
 .sbtv-page .cbi-value-field {min-width:0;}
 .sbtv-page .cbi-value-field > input:not([type=checkbox]),.sbtv-page .cbi-value-field > select {max-width:100%;box-sizing:border-box;}
+
+/* A missing first-install Core is intentionally separate from update controls.
+ * Keep native LuCI button geometry and theme foreground colors. */
+.sbtv-core-install-card {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+    min-width:0; gap:12px; padding:12px;
+    border:1px solid var(--sbtv-border); border-inline-start:3px solid var(--sbtv-info);
+    background:var(--sbtv-tint);
+}
+.sbtv-core-install-copy {flex:1 1 190px; min-width:0; overflow-wrap:anywhere;}
+.sbtv-core-install-copy > strong {display:block; font-size:1rem; line-height:1.4;}
+.sbtv-core-install-copy > p {font-size:.88em; line-height:1.5; margin:4px 0 0!important; white-space:normal!important; overflow-wrap:anywhere;}
+.sbtv-core-install-copy .sbtv-core-install-error {border-inline-start:3px solid var(--err,#b42318); padding-inline-start:8px;}
+.sbtv-core-install {
+    display:inline-flex!important; align-items:center; justify-content:center; gap:8px;
+    min-height:44px; max-width:100%; min-width:0; margin:0!important;
+    white-space:normal!important; overflow-wrap:anywhere;
+}
+.sbtv-core-install .sbtv-live-icon {width:18px!important;height:18px!important;flex:none;}
+.sbtv-page #sbtv-control-actions[hidden] {display:none!important;}
+@media(max-width:520px) {
+    .sbtv-core-install-copy,.sbtv-core-install {flex:1 1 100%;}
+}

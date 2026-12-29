@@ -494,5 +494,8 @@
   "Router time zone": "Múi giờ router",
   "Incomplete history": "Lịch sử chưa đầy đủ",
   "Recorded events only": "Chỉ các sự kiện đã ghi nhận",
-  "Back": "Quay lại"
+  "Back": "Quay lại",
+  "Core installation required": "Cần cài đặt Core",
+  "Download and verify the Core for this router to pair TVs and start the service.": "Tải xuống và xác minh Core phù hợp với router để ghép nối TV và khởi động dịch vụ.",
+  "Service controls available after Core is installed.": "Có thể điều khiển dịch vụ sau khi cài đặt Core."
 }
