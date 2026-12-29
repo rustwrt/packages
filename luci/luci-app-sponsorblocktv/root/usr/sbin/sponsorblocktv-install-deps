@@ -89,7 +89,7 @@ case "${1:-}" in
         # A manual click uses the same strictly verified, opted-in handoff.
         # Never change the user's preference or stop a running service.
         rc=0
-        /usr/sbin/sponsorblocktv-core auto || rc=$?
+        /usr/sbin/sponsorblocktv-core auto-request || rc=$?
         case "$rc" in
             0) stage DONE;;
             76) stage DEFERRED;;

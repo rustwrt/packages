@@ -394,12 +394,17 @@ install_core() {
     fi
     if [ "$1" = auto ]; then
         auto_enabled || return 0
-        if [ "${2:-}" = staged ]; then
-            pending_id >/dev/null || return 0
-        fi
+    fi
+    # Manual requests should consume the already staged signed release instead
+    # of fetching the mutable stable manifest again. Decide under lock.
+    if [ "${2:-}" = prefer-staged ]; then
+        if pending_id >/dev/null; then set -- "$1" staged; else set -- "$1"; fi
+    fi
+    if [ "${2:-}" = staged ]; then
+        pending_id >/dev/null || return 0
     fi
     if ! trusted_key; then state trust_key_missing; return 1; fi
-    state downloading
+    if [ "${2:-}" = staged ]; then state verifying; else state downloading; fi
     TMP=$(mktemp -d "$ROOT/.stage.XXXXXX")
     cleanup() { rm -f "$RUNTIME/download-progress" "$RUNTIME/download-progress.new"; rm -rf -- "$TMP"; rm -f "$ROOT/current.new"; }
     trap 'cleanup || :; lifecycle_leave' EXIT
@@ -408,7 +413,7 @@ install_core() {
     # be absent or expose a mismatched manifest/signature. Retry the *pair*
     # without accepting unsigned data or disturbing an installed Core.
     signed=0 signature_bad=0
-    if [ "$1" = auto ] && [ "${2:-}" = staged ]; then
+    if [ "${2:-}" = staged ]; then
         cached=$(pending_id) || return 1
         for f in manifest.json manifest.sig; do
             [ -f "$ROOT/releases/$cached/$f" ] && [ ! -L "$ROOT/releases/$cached/$f" ] || return 1
@@ -464,7 +469,7 @@ install_core() {
     [ "$tag" = stable ] || { state failed; return 1; }
     [ "${#source}" = 40 ] && case "$source" in *[!0-9a-f]*) false;; *) true;; esac || { state failed; return 1; }
     id=$(hash "$m")
-    if [ "$1" = auto ] && [ "${2:-}" = staged ]; then
+    if [ "${2:-}" = staged ]; then
         [ "$id" = "$cached" ] || { state failed; return 1; }
     fi
     high="$ROOT/highwater"
@@ -531,7 +536,7 @@ install_core() {
         if installed_compatible; then state ready; else state not_installed; fi
         return 0
     fi
-    if [ -e "$ROOT/releases/$id" ] && [ "$1" = auto ]; then
+    if [ -e "$ROOT/releases/$id" ] && { [ "$1" = auto ] || [ "${2:-}" = staged ]; }; then
         # Verify immutable cached release bytes against the freshly verified
         # signed manifest; no archive re-download after deferral.
         private_dir "$ROOT/releases/$id" || { state failed; return 1; }
@@ -704,14 +709,16 @@ trap lifecycle_leave EXIT
 case "${1:-}" in
     status) [ "$#" = 1 ] && status;;
     ready) [ "$#" = 1 ] && installed_compatible;;
-    ensure|update|check) [ "$#" = 1 ] && install_core "$1";;
+    ensure|check) [ "$#" = 1 ] && install_core "$1";;
+    update) [ "$#" = 1 ] && install_core update prefer-staged;;
     check-now) [ "$#" = 1 ] && install_core check force;;
     auto-enabled) [ "$#" = 1 ] && auto_enabled;;
     auto-on|auto-off)
         [ "$#" = 1 ] || exit 2
         if [ "$1" = auto-on ]; then auto_set 1; else auto_set 0; fi;;
     auto) [ "$#" = 1 ] && install_core auto;;
+    auto-request) [ "$#" = 1 ] && install_core auto prefer-staged;;
     auto-apply) [ "$#" = 1 ] && install_core auto staged;;
     rollback) [ "$#" = 1 ] && rollback_core;;
-    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-apply" >&2; exit 2;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-request|auto-apply" >&2; exit 2;;
 esac

@@ -373,6 +373,7 @@
   "Could not change automatic Core updates": "Không thể thay đổi cập nhật Core tự động",
   "Core downloaded. Waiting for a safe activation window.": "Đã tải Core. Đang chờ thời điểm kích hoạt an toàn.",
   "Backend 0.2.0-r13 or newer required": "Cần Backend 0.2.0-r13 trở lên",
+  "Backend 0.2.0-r17 or newer required": "Cần Backend 0.2.0-r17 trở lên",
   "Core update history": "Lịch sử cập nhật Core",
   "Last successful check": "Lần kiểm tra thành công gần nhất",
   "Not yet checked": "Chưa kiểm tra",

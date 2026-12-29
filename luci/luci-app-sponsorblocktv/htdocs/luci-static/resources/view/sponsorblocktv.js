@@ -1150,7 +1150,7 @@ function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
     if(!versionAtLeast(versions.luci,'0.2.0-r15'))return 'luci';
-    if(!versionAtLeast(versions.backend,'0.2.0-r13'))return 'backend';
+    if(!versionAtLeast(versions.backend,'0.2.0-r17'))return 'backend';
     return 'compatible';
 }
 var coreStates={
@@ -1364,7 +1364,7 @@ function renderReadyCore(summary,value){
             }
             var expected=String(value.available_version)+'-r'+String(value.available_revision||0), previous=coreVersion(value);
             coreUpdateBusy=true;check.disabled=true;update.disabled=true;
-            actionFeedback(feedback,tr('Downloading SponsorBlockTV Core'),'busy',true);
+            actionFeedback(feedback,tr(value.auto_update_waiting===true?'Verifying SponsorBlockTV Core':'Downloading SponsorBlockTV Core'),'busy',true);
             var failed=false, outcome='';
             try{await execOutput(installer,['update']);outcome=await waitCoreInstaller(true);}
             catch(e){failed=true;}
@@ -1406,7 +1406,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
     }
     lastCoreStatus=value;
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r13 or newer required',luci:'LuCI App 0.2.0-r15 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 0.2.0-r17 or newer required',luci:'LuCI App 0.2.0-r15 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
         coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
