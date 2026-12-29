@@ -596,8 +596,11 @@
 .sbtv-debug-panel { display:grid; gap:8px; min-width:0; }
 .sbtv-debug-status:not(:empty) { background:rgba(52,121,188,.09); border-inline-start:3px solid #3479bc; padding:10px; font-weight:600; }
 .sbtv-debug-rows:not(:empty) { border:1px solid rgba(128,128,128,.28); font-family:monospace; font-size:.85em; line-height:1.5; }
-.sbtv-debug-rows > div { padding:6px 8px; }
-.sbtv-debug-rows > div:nth-child(even) { background:rgba(128,128,128,.08); }
+.sbtv-debug-rows > details { padding:0 8px; }
+.sbtv-debug-rows > details:nth-child(even) { background:rgba(128,128,128,.08); }
+.sbtv-debug-event > summary { cursor:pointer; min-height:44px; padding:10px 0; box-sizing:border-box; overflow-wrap:anywhere; }
+.sbtv-debug-fields { list-style:none; padding:0 0 8px 18px; margin:0; }
+.sbtv-debug-fields li { padding:3px 0; overflow-wrap:anywhere; }
 [data-sbtv-feedback=busy],[data-sbtv-feedback=success],[data-sbtv-feedback=error] {
     padding:8px 10px!important; border-inline-start:3px solid rgba(128,128,128,.55);
     background:rgba(128,128,128,.07); overflow-wrap:anywhere; line-height:1.45;

@@ -213,32 +213,56 @@ function autoMuteMode(policies) {
     if(mode==='normal'||mode==='aggressive'||mode==='off')return mode;
     return policies?.mute_ads===true || policies?.mute_ads==='1'?'normal':'off';
 }
-// Only sanitized event names and allowlisted field TYPES can reach the UI.
+// Defense in depth: old Core provides shapes only; newer Core supplies
+// normalized primitives. Never render/copy arbitrary strings or nested values.
+function safeDebugValue(event,name,value){
+    var playback=['nowPlaying','onStateChange','adPlaying','onAdStateChange'].includes(event);
+    if(playback&&['state','adState'].includes(name))
+        return Number.isInteger(value)&&((value>=-2&&value<=5)||(value>=1080&&value<=1085))?value:undefined;
+    if((playback&&['isSkippable','isSkipEnabled'].includes(name))||(event==='onVolumeChanged'&&name==='muted'))
+        return typeof value==='boolean'?value:undefined;
+    if(event==='onVolumeChanged'&&name==='volume')
+        return Number.isInteger(value)&&value>=0&&value<=100?value:undefined;
+    if(playback&&['currentTime','duration','adCurrentTime','adDuration'].includes(name))
+        return Number.isFinite(value)&&value>=0&&value<=86400?Math.round(value*1000)/1000:undefined;
+}
 function debugEventSnapshot(data) {
     var events=['adPlaying','onAdStateChange','nowPlaying','onStateChange','onVolumeChanged','onSurveyStateChange','surveyPlaying','onAdSurveyStateChange','onOverlayStateChange','onAdOverlayStateChange','onVoteStateChange','onPremiumOfferStateChange','other'];
-    var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay'];
+    var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay','muted','volume','currentTime','duration','adCurrentTime','adDuration'];
     var types=['null','bool','number','string','array','object'];
     var records=(Array.isArray(data?.records)?data.records.slice(-32):[]).filter(function(r){
         return r && Number.isInteger(r.ordinal) && r.ordinal>=1 && r.ordinal<=256 &&
             typeof r.event==='string' && (events.includes(r.event)||/^unknown:[0-9a-f]{16}$/.test(r.event));
     }).map(function(r){
         var seen=new Set();
-        return {ordinal:r.ordinal,event:r.event,fields:(Array.isArray(r.fields)?r.fields.slice(0,13):[]).filter(function(f){
+        return {ordinal:r.ordinal,event:r.event,elapsed_ms:Number.isInteger(r.elapsed_ms)&&r.elapsed_ms>=0&&r.elapsed_ms<=60000?r.elapsed_ms:null,fields:(Array.isArray(r.fields)?r.fields.slice(0,19):[]).filter(function(f){
             if(!f||!names.includes(f.name)||!types.includes(f.type)||seen.has(f.name))return false;
             seen.add(f.name);return true;
-        }).map(function(f){return {name:f.name,type:f.type};})};
+        }).map(function(f){var field={name:f.name,type:f.type};var v=safeDebugValue(r.event,f.name,f.value);if(v!==undefined&&['string','number','bool'].includes(f.type))field.value=v;return field;})};
     });
     return {active:data?.active===true,records:records};
 }
 function showDebugEvents(id,name){
     if(!/^[a-f0-9]{32}$/.test(id))return;
-    var owned=false,busy=false,closed=false,timer=null,clockTimer=null,captureEnd=0,observed=0,records=[],generation=0;
+    var owned=false,busy=false,closed=false,timer=null,clockTimer=null,captureEnd=0,observed=0,records=[],generation=0,openRows=new Set();
     var status=E('div',{'class':'sbtv-debug-status','role':'status','aria-live':'polite'});
     var progress=E('progress',{'class':'sbtv-debug-progress','max':60,'value':0,'hidden':true,'aria-label':tr('Time remaining:')});
     var rows=E('div',{'class':'sbtv-debug-rows','tabindex':'0'},[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]);
     var copied=E('p',{'class':'sbtv-debug-copy-feedback','role':'status','aria-live':'polite'});
     var panel=E('div',{class:'sbtv-debug-panel'},[status,progress,rows,copied]);
-    function rowText(r){return String(r.ordinal)+'. '+r.event+(r.fields.length?' \u00b7 '+r.fields.map(function(f){return f.name+': '+f.type;}).join(', '):'');}
+    function eventTitle(r){return String(r.ordinal)+'. '+r.event+(r.elapsed_ms===null?'':' \u00b7 +'+(r.elapsed_ms/1000).toFixed(3)+'s');}
+    function fieldText(f){return f.name+': '+f.type+(Object.prototype.hasOwnProperty.call(f,'value')?' \u00b7 '+tr('Value')+': '+String(f.value):'');}
+    function rowText(r){return eventTitle(r)+(r.fields.length?' \u00b7 '+r.fields.map(fieldText).join(', '):'');}
+    function eventRow(r){
+        var attrs={class:'sbtv-debug-event',toggle:function(e){
+            if(!e.target.isConnected)return;
+            if(e.target.open)openRows.add(r.ordinal);else openRows.delete(r.ordinal);
+        }};
+        if(openRows.has(r.ordinal))attrs.open='';
+        return E('details',attrs,[E('summary',{},[eventTitle(r)]),
+            r.fields.length?E('ul',{class:'sbtv-debug-fields'},r.fields.map(f=>E('li',{},[fieldText(f)]))):
+                E('p',{class:'sbtv-debug-empty'},[tr('No field details available')])]);
+    }
     function captureStatus(kind,text,remaining){
         status.setAttribute('data-kind',kind);
         // Do not announce a new countdown value to screen readers every second.
@@ -297,7 +321,8 @@ function showDebugEvents(id,name){
             observed=Math.max(observed,...snapshot.records.map(r=>r.ordinal));
             if(snapshot.records.length||snapshot.active){
                 records=snapshot.records;
-                rows.replaceChildren(...(records.length?records.map(r=>E('div',{},[rowText(r)])):[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]));
+                var retained=new Set(records.map(r=>r.ordinal));openRows.forEach(i=>{if(!retained.has(i))openRows.delete(i);});
+                rows.replaceChildren(...(records.length?records.map(eventRow):[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]));
             }
             if(snapshot.active && panel.isConnected){
                 renderClock();
@@ -322,7 +347,7 @@ function showDebugEvents(id,name){
                 await stop();ended();
             }else{
                 captureStatus('busy',tr('Starting...'));
-                captureEnd=clockNow()+60000;observed=0;records=[];copied.textContent='';
+                captureEnd=clockNow()+60000;observed=0;records=[];openRows.clear();copied.textContent='';
                 rows.replaceChildren(E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')]));
                 await request('start');owned=true;++generation;tickClock();await read();
             }
@@ -353,7 +378,7 @@ function showDebugEvents(id,name){
         closed=true;buttons();await stop();ui.hideModal();
     }},[tr('Done')]);
     ui.showModal(tr('Debug events')+' - '+(name||tr('YouTube TV')),[
-        E('p',{class:'sbtv-dialog-intro'},[tr('Only event names and field types are captured for 60 seconds. No raw values are stored or uploaded.')]),
+        E('p',{class:'sbtv-dialog-intro'},[tr('Capture for 60 seconds. Expand events to view field types and safe playback, ad and audio values. No private data or raw strings are stored or uploaded.')]),
         panel,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[capture,copy,done])
     ]);
     buttons();
@@ -2749,7 +2774,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=250'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=260'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

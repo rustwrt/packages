@@ -3,13 +3,14 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {showDebugEvents};';
+const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {showDebugEvents,debugEventSnapshot};';
 let modal=null, calls=[], timers=new Map(), copied='', time=0, serial=0, resolveRead=null, holdRead=true;
 function E(tag,attrs={},children=[]){return {tag,attrs,children,isConnected:true,disabled:!!attrs.disabled,
  setAttribute(k,v){this.attrs[k]=v;},replaceChildren(...xs){this.children=xs;},
  get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('');},
  set textContent(v){this.children=[v];}
 };}
+function findDetails(node,txt){if(!node||typeof node==='string')return null;if(node.tag==='details'&&node.children[0].textContent.includes(txt))return node;for(const x of node.children||[]){const found=findDetails(x,txt);if(found)return found;}return null;}
 function find(node,txt){if(!node||typeof node==='string')return null;if(node.tag==='button'&&node.children.includes(txt))return node;for(const x of node.children||[]){const found=find(x,txt);if(found)return found;}return null;}
 const doc={documentElement:{lang:'en'}};
 const ui={showModal:(title,children)=>{modal=E('modal',{},children);},hideModal:()=>{modal.isConnected=false;modal=null;}};
@@ -25,10 +26,16 @@ async function advance(ms){
 }
 
 const id='a'.repeat(32);
+const events=[
+ {ordinal:1,event:'onPremiumOfferStateChange',fields:[{name:'state',type:'string',value:'PRIVATE RAW'},{name:'question',type:'string'}]},
+ {ordinal:2,event:'adPlaying',elapsed_ms:420,fields:[{name:'adState',type:'string',value:1081},{name:'isSkipEnabled',type:'string',value:true},{name:'currentTime',type:'string',value:12.346},{name:'duration',type:'number',value:999999},{name:'videoId',type:'string',value:'SECRET-ID'}]},
+ {ordinal:3,event:'onVolumeChanged',elapsed_ms:500,fields:[{name:'muted',type:'string',value:false},{name:'volume',type:'string',value:35},{name:'state',type:'string',value:1}]},
+ {ordinal:4,event:'unknown:abcde1234567890f',fields:[{name:'state',type:'string',value:1},{name:'volume',type:'string',value:10}]}
+];
 const mockFs={exec:async(cmd,args)=>{
     assert.equal(cmd,'/usr/sbin/sponsorblocktv-debug-events');assert.equal(args[1],id);
     calls.push(args[0]);
-    let result=args[0]==='start'?{started:true}:args[0]==='stop'?{stopped:true}:{active:true,records:[{ordinal:1,event:'onPremiumOfferStateChange',fields:[{name:'state',type:'string',value:'PRIVATE RAW'},{name:'question',type:'string'}]}]};
+    let result=args[0]==='start'?{started:true}:args[0]==='stop'?{stopped:true}:{active:true,records:events};
     const reply={code:0,stdout:JSON.stringify({ok:true,result})};
     if(args[0]==='read'&&holdRead){holdRead=false;return new Promise(resolve=>{resolveRead=()=>resolve(reply);});}
     return reply;
@@ -50,20 +57,33 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
     assert.equal(timers.size,2);
     assert(!modal.textContent.includes('Capturing event types?'));
     assert(modal.textContent.includes('\u00b7'));
-    assert(modal.textContent.includes('57s'));assert(JSON.stringify(modal).includes('Time remaining:'));assert(JSON.stringify(modal).includes('Events observed: 1'));assert(!JSON.stringify(modal).includes('PRIVATE RAW'));assert(!JSON.stringify(modal).includes('question'));
+    assert(modal.textContent.includes('57s'));assert(JSON.stringify(modal).includes('Time remaining:'));assert(JSON.stringify(modal).includes('Events observed: 4'));assert(!JSON.stringify(modal).includes('PRIVATE RAW'));assert(!JSON.stringify(modal).includes('question'));
     assert(JSON.stringify(modal).includes('onPremiumOfferStateChange'));
+    const ad=findDetails(modal,'adPlaying');
+    assert(ad&&ad.children[0].tag==='summary'&&!Object.prototype.hasOwnProperty.call(ad.attrs,'open'));
+    assert(ad.children[0].textContent.includes('+0.420s'));
+    assert(ad.children[1].textContent.includes('adState: string · Value: 1081'));
+    assert(ad.children[1].textContent.includes('isSkipEnabled: string · Value: true'));
+    assert(findDetails(modal,'onVolumeChanged').children[1].textContent.includes('muted: string · Value: false'));
+    assert(!JSON.stringify(modal).includes('SECRET-ID'));assert(!JSON.stringify(modal).includes('999999'));
+    const snapshot=app.debugEventSnapshot({records:events});
+    assert(!snapshot.records[3].fields.some(f=>Object.prototype.hasOwnProperty.call(f,'value')));
+    ad.open=true;ad.attrs.toggle({target:ad});
+    await advance(2000);for(let i=0;i<8;i++)await Promise.resolve();
+    assert(Object.prototype.hasOwnProperty.call(findDetails(modal,'adPlaying').attrs,'open'));
+
     assert.equal(find(modal,'Capture for 60 seconds'),null);
     await find(modal,'Copy events').attrs.click();
     assert(copied.includes('onPremiumOfferStateChange'));assert(copied.includes('state: string'));assert(!copied.includes('PRIVATE RAW'));assert(!copied.includes('question'));
     // A later read can still be in flight when the user stops capture.
     holdRead=true;resolveRead=null;await advance(2000);
     assert(resolveRead);
-    assert.deepEqual(calls,['start','read','read']);
-    await find(modal,'Stop capture').attrs.click();assert.deepEqual(calls,['start','read','read','stop']);assert.equal(timers.size,0);
+    assert.deepEqual(calls,['start','read','read','read']);
+    await find(modal,'Stop capture').attrs.click();assert.deepEqual(calls,['start','read','read','read','stop']);assert.equal(timers.size,0);
     resolveRead();for(let i=0;i<8;i++)await Promise.resolve();
     assert(modal.textContent.includes('Capture ended'));assert.equal(timers.size,0);
     assert(find(modal,'Capture for 60 seconds'));assert.equal(find(modal,'Stop capture'),null);
-    await find(modal,'Copy events').attrs.click();assert(copied.includes('Events observed: 1'));
-    await find(modal,'Done').attrs.click();assert.equal(modal,null);assert.equal(calls.length,4);
+    await find(modal,'Copy events').attrs.click();assert(copied.includes('Events observed: 4'));
+    await find(modal,'Done').attrs.click();assert.equal(modal,null);assert.equal(calls.length,5);
     console.log('PASS 1s clock during blocked RPC, sanitized events, stop and close');
 })().catch(e=>{console.error(e);process.exitCode=1});

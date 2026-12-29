@@ -481,5 +481,8 @@
   "This week": "Tuần này",
   "This month": "Tháng này",
   "UTC · Partial history": "UTC · Dữ liệu chưa đầy đủ",
-  "UTC · Recorded events only": "UTC · Chỉ tính sự kiện đã ghi nhận"
+  "UTC · Recorded events only": "UTC · Chỉ tính sự kiện đã ghi nhận",
+  "Capture for 60 seconds. Expand events to view field types and safe playback, ad and audio values. No private data or raw strings are stored or uploaded.": "Ghi trong 60 giây. Mở từng sự kiện để xem kiểu dữ liệu và giá trị phát, quảng cáo, âm thanh an toàn. Không lưu hoặc tải lên dữ liệu riêng tư hay chuỗi gốc.",
+  "No field details available": "Không có chi tiết trường",
+  "Value": "Giá trị"
 }
