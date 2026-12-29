@@ -85,6 +85,17 @@ case "${1:-}" in
     (trap lifecycle_leave EXIT
      if [ "$action" = core ]; then
         if install; then stage DONE; else stage FAIL; fi
+     elif [ "$action" = update ] && /usr/sbin/sponsorblocktv-core auto-enabled; then
+        # A manual click uses the same strictly verified, opted-in handoff.
+        # Never change the user's preference or stop a running service.
+        rc=0
+        /usr/sbin/sponsorblocktv-core auto || rc=$?
+        case "$rc" in
+            0) stage DONE;;
+            76) stage DEFERRED;;
+            75) stage BUSY;;
+            *) /usr/sbin/sponsorblocktv-core status; stage FAIL;;
+        esac
      else
         if /usr/sbin/sponsorblocktv-core "$action"; then stage DONE; else /usr/sbin/sponsorblocktv-core status; stage FAIL; fi
      fi) </dev/null >"$dir/log" 2>&1 & ;;

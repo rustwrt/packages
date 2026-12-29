@@ -990,7 +990,8 @@ function createCorePanel(){
 async function waitCoreInstaller(showProgress){
     for(var i=0;i<240;i++){
         var result=await execOutput(installer,['status']);
-        if(result==='DONE')return;
+        if(result==='DONE')return result;
+        if(showProgress&&['DEFERRED','BUSY'].includes(result))return result;
         if(!result.startsWith('RUN '))throw new Error(result);
         if(showProgress)await coreReadiness(true,true);
         await new Promise(resolve=>window.setTimeout(resolve,1000));
@@ -1027,6 +1028,12 @@ function versionDisplay(v){return v==='missing'?tr('Not installed'):v==='unknown
 function coreVersion(value){
     return /^[0-9]+[.][0-9]+[.][0-9]+$/.test(String(value.version||'')) && Number.isInteger(value.revision) && value.revision>0
         ? String(value.version)+'-r'+String(value.revision) : '\u2014';
+}
+function pendingCoreLabel(value){
+    var installed=coreVersion(value);
+    if(installed!=='\u2014'&&!versionAtLeast(installed,'0.2.0-r5'))
+        return 'Core downloaded. Stop the service once, apply the update, then start it.';
+    return 'Core downloaded. Waiting for a safe activation window.';
 }
 function setCoreBadge(kind,label){
     var badge=document.getElementById('sbtv-core-badge');
@@ -1093,15 +1100,17 @@ function renderReadyCore(summary,value){
         var update=E('button',{type:'button',id:'sbtv-core-update',class:'btn cbi-button cbi-button-apply sbtv-core-update',click:async function(){
             if(coreUpdateBusy||coreCheckBusy)return;
             var feedback=document.getElementById('sbtv-core-feedback');
-            var service;
-            try{service=await fs.exec('/etc/init.d/sponsorblocktv',['running']);}catch(e){actionFeedback(feedback,tr('Service status unavailable'),'error',true);return;}
-            if(service.code===0){actionFeedback(feedback,tr('Stop SponsorBlockTV before updating Core'),'error',true);return;}
-            if(service.code!==1){actionFeedback(feedback,tr('Service status unavailable'),'error',true);return;}
+            if(value.auto_update!==true){
+                var service;
+                try{service=await fs.exec('/etc/init.d/sponsorblocktv',['running']);}catch(e){actionFeedback(feedback,tr('Service status unavailable'),'error',true);return;}
+                if(service.code===0){actionFeedback(feedback,tr('Enable automatic Core updates to update while the service is running.'),'info',true);return;}
+                if(service.code!==1){actionFeedback(feedback,tr('Service status unavailable'),'error',true);return;}
+            }
             var expected=String(value.available_version)+'-r'+String(value.available_revision||0), previous=coreVersion(value);
             coreUpdateBusy=true;check.disabled=true;update.disabled=true;
             actionFeedback(feedback,tr('Downloading SponsorBlockTV Core'),'busy',true);
-            var failed=false;
-            try{await execOutput(installer,['update']);await waitCoreInstaller(true);}
+            var failed=false, outcome='';
+            try{await execOutput(installer,['update']);outcome=await waitCoreInstaller(true);}
             catch(e){failed=true;}
             finally{
                 coreUpdateBusy=false;lastHealthyCheck=0;lastCoreCheckAt=Date.now();
@@ -1110,6 +1119,10 @@ function renderReadyCore(summary,value){
                 var actual=coreVersion(lastCoreStatus);
                 if(lastCoreStatus.state==='ready'&&lastCoreResult==='ready'&&!failed&&actual!==previous&&versionAtLeast(actual,expected))
                     actionFeedback(feedback,tr('Core updated successfully')+' · '+actual,'success',true);
+                else if(lastCoreStatus.state==='ready'&&lastCoreResult==='ready'&&lastCoreStatus.auto_update_waiting===true&&!failed)
+                    actionFeedback(feedback,tr(pendingCoreLabel(lastCoreStatus)),'info',true);
+                else if(lastCoreStatus.state==='ready'&&outcome==='BUSY')
+                    actionFeedback(feedback,tr('Core update already in progress; checking status.'),'info',true);
                 else {
                     if(lastCoreStatus.state==='ready')actionFeedback(feedback,tr('Core update failed or not confirmed; keeping installed Core'),'error',true);
                     else actionFeedback(feedback,tr('SponsorBlockTV Core installation failed'),'error',true);
@@ -1161,7 +1174,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
             clearFeedback(node);
             renderReadyCore(summary,value);
             if(value.auto_update_waiting===true){
-                actionFeedback(node,tr('Core downloaded. Waiting for a safe activation window.'),'info',true);
+                actionFeedback(node,tr(pendingCoreLabel(value)),'info',true);
             }
             if(['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
                 actionFeedback(node,tr({incompatible_core:'Latest Core release is incompatible; keeping installed Core',update_required:'Compatible Core release required; keeping installed Core',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core',trust_key_missing:'Waiting for a signed SponsorBlockTV Core release',unsupported_arch:'Latest Core release is incompatible; keeping installed Core'}[lastCoreResult]),'error',true);

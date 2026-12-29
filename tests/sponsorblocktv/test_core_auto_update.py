@@ -68,14 +68,17 @@ class AutoUpdate(unittest.TestCase):
         self.assertEqual(self.run_manager("auto-off").returncode,0)
         self.assertEqual(self.run_manager("auto-apply").returncode,0)
         self.assertFalse((self.d/"network-called").exists())
-    def test_running_and_unknown_service_defers(self):
+    def test_no_pending_is_noop_even_if_service_is_running_or_unknown(self):
+        # No candidate exists: r5 exits before inspecting the service. A real
+        # signed pending candidate's refusal is covered by external_core_contract.
         for content in ['{"sponsorblocktv":{"instances":{"instance1":{"running":true}}}}','not json','']:
             self.service.write_text(content)
             r=self.run_manager("auto-apply")
-            self.assertEqual(r.returncode,76,r.stderr)
+            self.assertEqual(r.returncode,0,r.stderr)
             self.assertFalse((self.d/"network-called").exists())
         self.shell("ubus","#!/bin/sh\nexit 1\n")
-        self.assertEqual(self.run_manager("auto-apply").returncode,76)
+        self.assertEqual(self.run_manager("auto-apply").returncode,0)
+        self.assertFalse((self.d/"network-called").exists())
     def test_absent_service_no_pending_is_noop(self):
         self.assertEqual(self.run_manager("auto-apply").returncode,0)
         self.assertFalse((self.d/"network-called").exists())

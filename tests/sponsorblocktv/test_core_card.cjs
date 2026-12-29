@@ -16,7 +16,7 @@ function E(tag,attrs={},children=[]){
   if(attrs.id)nodes.set(attrs.id,n);
   return n;
 }
-let value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}, checkFail=false, serviceRunning=true, offered=true, updateFail=false;
+let value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}, checkFail=false, serviceRunning=true, offered=true, updateFail=false, updateOutcome='DONE';
 let packages='luci-app-sponsorblocktv=0.2.0-r15\nsponsorblocktv=0.2.0-r13';
 let calls=[];
 const transport={exec:async (cmd,args)=>{
@@ -28,9 +28,12 @@ const transport={exec:async (cmd,args)=>{
     return {code:0,stdout:JSON.stringify(value)};
   }
   if(cmd.endsWith('sponsorblocktv-install-deps')){
-    if(args[0]==='status')return {code:0,stdout:checkFail||updateFail?'FAIL':'DONE'};
+    if(args[0]==='status')return {code:0,stdout:checkFail||updateFail?'FAIL':updateOutcome};
     if(args[0]==='check-now'&&!checkFail)value={...value,available_version:offered?'0.2.0':'',available_revision:offered?2:0,last_result:'ready'};
-    if(args[0]==='update'&&!checkFail&&!updateFail)value={...value,revision:2,available_version:'',available_revision:0,last_result:'ready'};
+    if(args[0]==='update'&&!checkFail&&!updateFail){
+      if(updateOutcome==='DONE')value={...value,revision:value.available_revision,available_version:'',available_revision:0,last_result:'ready',auto_update_waiting:false};
+      else if(updateOutcome==='DEFERRED')value={...value,last_result:'ready',auto_update_waiting:true};
+    }
     return {code:0,stdout:''};
   }
   if(cmd==='/etc/init.d/sponsorblocktv')return {code:serviceRunning?0:1};
@@ -57,8 +60,22 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(summary.textContent.includes('0.2.0-r2'));assert(!nodes.get('sbtv-core-check').disabled);assert(feedback.textContent.includes('Core update available'));
  assert(summary.textContent.includes('0.2.0-r1\u21920.2.0-r2'));assert.equal(badge.children.length,1);assert(nodes.get('sbtv-core-update').attrs.class.includes('sbtv-core-update'));
  await nodes.get('sbtv-core-update').attrs.click();
- assert(feedback.textContent.includes('Stop SponsorBlockTV before updating Core'));
+ assert(feedback.textContent.includes('Enable automatic Core updates to update while the service is running.'));
  assert(!calls.some(([p,c])=>p.endsWith('install-deps')&&c==='update'));
+ // An opted-in running service uses the same installer action; a verified
+ // staged candidate is pending, not a failed or falsely completed update.
+ value={...value,revision:5,available_revision:6,auto_update:true}; await app.coreReadiness(true);
+ updateOutcome='DEFERRED'; await nodes.get('sbtv-core-update').attrs.click();
+ assert(feedback.textContent.includes('Core downloaded. Waiting for a safe activation window.'));
+ assert(!feedback.textContent.includes('Core updated successfully'));
+ assert(!calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-off'));
+ assert(calls.some(([p,c])=>p.endsWith('install-deps')&&c==='update'));
+ updateOutcome='BUSY'; await nodes.get('sbtv-core-update').attrs.click();
+ assert(!feedback.textContent.includes('Core updated successfully'));
+ updateOutcome='DONE'; await nodes.get('sbtv-core-update').attrs.click();
+ assert(feedback.textContent.includes('Core updated successfully'));
+ assert.equal(value.revision,6);
+ value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1,auto_update:false};
  checkFail=true;await nodes.get('sbtv-core-check').attrs.click();
  assert(feedback.textContent.includes('Core update check failed'));assert.equal(badge.textContent,'Ready');
  checkFail=false;serviceRunning=false;
@@ -120,6 +137,8 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1,auto_update:true,auto_update_waiting:true};
  assert(await app.coreReadiness(true));assert(nodes.get('sbtv-core-auto').checked);
  assert(summary.textContent.includes(vi['Automatically update Core']));
+ assert(feedback.textContent.includes(vi['Core downloaded. Stop the service once, apply the update, then start it.']));
+ value={...value,revision:5}; assert(await app.coreReadiness(true));
  assert(feedback.textContent.includes(vi['Core downloaded. Waiting for a safe activation window.']));
  let toggle=nodes.get('sbtv-core-auto');toggle.checked=false;
  await toggle.attrs.change({target:toggle});
