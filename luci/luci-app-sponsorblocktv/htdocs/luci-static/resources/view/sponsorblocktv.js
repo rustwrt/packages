@@ -931,7 +931,7 @@ function execOutput(path, args) {
 
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
-var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false, coreAutoBusy=false;
+var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false, coreAutoBusy=false, coreAutoAllowed=false;
 var componentVersions={luci:'unknown',backend:'unknown'}, versionReadAt=0, lastCoreResult='', lastCoreStatus={}, coreBlockReason='SponsorBlockTV Core status unavailable';
 function versionParts(version){
     var m=/^([0-9]{1,6})[.]([0-9]{1,6})[.]([0-9]{1,6})-r([0-9]{1,9})$/.exec(version||'');
@@ -1041,7 +1041,40 @@ function setCoreBadge(kind,label){
     badge.setAttribute('data-kind',kind);
     badge.replaceChildren(E('span',{class:'label sbtv-core-ready-label'},[tr(label)]));
 }
+function syncCoreAutoSetting(host,value){
+    if(!host||!host._sbtvAutoToggle)return;
+    var input=host._sbtvAutoToggle, known=typeof value.auto_update==='boolean';
+    if(!coreAutoBusy)input.checked=known&&value.auto_update;
+    input.disabled=coreAutoBusy||!known||!coreAutoAllowed;
+}
+function createCoreAutoSetting(){
+    var host=E('div',{id:'sbtv-core-auto-setting',class:'sbtv-core-auto-setting'});
+    var feedback=E('div',{class:'sbtv-core-feedback',role:'status','aria-live':'polite',style:'display:none'});
+    var toggle=E('input',{type:'checkbox',id:'sbtv-core-auto','aria-label':tr('Automatically update Core'),
+        change:async function(e){
+            var input=e.target, desired=input.checked, previous=lastCoreStatus.auto_update===true;
+            if(coreAutoBusy||!coreAutoAllowed||typeof lastCoreStatus.auto_update!=='boolean'){input.checked=previous;return;}
+            coreAutoBusy=true;input.disabled=true;clearFeedback(feedback);
+            var failed=false;
+            try{await execOutput('/usr/sbin/sponsorblocktv-core',[desired?'auto-on':'auto-off']);}
+            catch(err){failed=true;input.checked=previous;}
+            finally{
+                coreAutoBusy=false;
+                try{await coreReadiness(true);}
+                catch(err){failed=true;coreAutoAllowed=false;}
+                var current=document.getElementById('sbtv-core-auto-setting');
+                syncCoreAutoSetting(current,lastCoreStatus);
+                if(failed&&current)actionFeedback(current._sbtvAutoFeedback,tr('Could not change automatic Core updates'),'error',true);
+            }
+        }});
+    host._sbtvAutoToggle=toggle;host._sbtvAutoFeedback=feedback;
+    host.appendChild(toggle);host.appendChild(feedback);
+    syncCoreAutoSetting(host,lastCoreStatus);
+    return host;
+}
 function renderComponentSummary(summary,value,buttonMode,allowAutoWhileBusy=false){
+    coreAutoAllowed=buttonMode==='enabled'||allowAutoWhileBusy;
+    syncCoreAutoSetting(document.getElementById('sbtv-core-auto-setting'),value);
     if(!summary)return null;
     var arch=/^[A-Za-z0-9_.-]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
     var rows=[['LuCI App',versionDisplay(componentVersions.luci)],['Backend',versionDisplay(componentVersions.backend)],['Core',coreVersion(value)],['Architecture',arch]];
@@ -1050,30 +1083,6 @@ function renderComponentSummary(summary,value,buttonMode,allowAutoWhileBusy=fals
     check.disabled=buttonMode!=='enabled'||coreCheckBusy||coreUpdateBusy;
     if(buttonMode!=='hidden')cells.push(check);
     summary.replaceChildren(E('div',{class:'sbtv-core-row'},cells));
-    if (typeof value.auto_update === 'boolean') {
-        var toggle=E('input',{type:'checkbox',id:'sbtv-core-auto',
-            checked:value.auto_update?'checked':null,
-            change:async function(e){
-                var input=e.target, desired=input.checked, previous=value.auto_update;
-                if(coreAutoBusy){input.checked=previous;return;}
-                coreAutoBusy=true;input.disabled=true;
-                try {
-                    await execOutput('/usr/sbin/sponsorblocktv-core',[desired?'auto-on':'auto-off']);
-                    coreAutoBusy=false;
-                    await coreReadiness(true);
-                } catch(err) {
-                    coreAutoBusy=false;
-                    await coreReadiness(true);
-                    actionFeedback(document.getElementById('sbtv-core-feedback'),tr('Could not change automatic Core updates'),'error',true);
-                }
-            }});
-        toggle.checked=value.auto_update;
-        toggle.disabled=coreAutoBusy||(buttonMode!=='enabled'&&!allowAutoWhileBusy);
-        summary.appendChild(E('label',{class:'sbtv-core-auto',for:'sbtv-core-auto'},[
-            toggle,E('span',{},[E('strong',{},[tr('Automatically update Core')]),
-                E('small',{},[tr('Download verified updates in the background; activate only when safe.')])])
-        ]));
-    }
     return check;
 }
 function coreDownloadBytes(value){
@@ -1923,6 +1932,13 @@ return view.extend({
         s.tab('general',tr('General'));
         s.tab('advanced',tr('Advanced'));
 
+        // The Core preference is manager-owned, not a UCI setting. Render it
+        // inside Settings but save the one explicit toggle immediately.
+        o = s.taboption('general', form.DummyValue, '_core_auto_update', tr('Automatically update Core'),
+            tr('Download verified updates in the background; activate only when safe.')+' '+tr('Changes are saved immediately.'));
+        o.renderWidget = function() { return createCoreAutoSetting(); };
+        o.parse = function() { return Promise.resolve(); };
+
 
         o = s.taboption('advanced', form.Flag, 'debug', tr('Debug logging'),
 			tr('Enable detailed logs.'));
@@ -2478,7 +2494,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=190'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=210'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

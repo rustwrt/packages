@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), path=require(
 const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,coreReadiness,loadAppLanguage,parseComponentVersions,componentCompatibility,coreDownloadBytes,coreBlockReason:()=>coreBlockReason,resetVersions:()=>{versionReadAt=0},bindMap:()=>{mapNode={isConnected:true}}};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createCoreAutoSetting,coreReadiness,loadAppLanguage,parseComponentVersions,componentCompatibility,coreDownloadBytes,coreBlockReason:()=>coreBlockReason,resetVersions:()=>{versionReadAt=0},bindMap:()=>{mapNode={isConnected:true}}};';
 const nodes=new Map();
 function E(tag,attrs={},children=[]){
   const n={tag,attrs,style:{},children:[],isConnected:true,disabled:false,
@@ -18,13 +18,16 @@ function E(tag,attrs={},children=[]){
 }
 let value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}, checkFail=false, serviceRunning=true, offered=true, updateFail=false, updateOutcome='DONE';
 let packages='luci-app-sponsorblocktv=0.2.0-r15\nsponsorblocktv=0.2.0-r13';
-let calls=[];
+let calls=[], autoFail=false;
 const transport={exec:async (cmd,args)=>{
   calls.push([cmd,args[0]]);
   if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return {code:0,stdout:packages};
   if(cmd.endsWith('sponsorblocktv-deps'))return {code:0,stdout:''};
   if(cmd.endsWith('sponsorblocktv-core')){
-    if(args[0]==='auto-on'||args[0]==='auto-off')value={...value,auto_update:args[0]==='auto-on',auto_update_waiting:false};
+    if(args[0]==='auto-on'||args[0]==='auto-off'){
+      if(autoFail)return {code:1,stdout:'preference failed'};
+      value={...value,auto_update:args[0]==='auto-on',auto_update_waiting:false};
+    }
     return {code:0,stdout:JSON.stringify(value)};
   }
   if(cmd.endsWith('sponsorblocktv-install-deps')){
@@ -43,7 +46,8 @@ const doc={documentElement:{lang:'en'},getElementById:id=>nodes.get(id)};
 const win={fetch:async()=>({ok:true,json:async()=>vi}),setTimeout:()=>7,clearTimeout:()=>{}};
 const app=new Function('rpc','fs','L','E','document','window',factory)({declare:()=>()=>{}},transport,{resource:x=>x},E,doc,win);
 (async()=>{
- const panel=app.createCorePanel();app.bindMap();
+ const panel=app.createCorePanel(), setting=app.createCoreAutoSetting();app.bindMap();
+ assert(setting._sbtvAutoToggle.disabled);
  assert.equal(panel.children[0].textContent,'SponsorBlockTV components');
  assert.deepEqual(app.parseComponentVersions(packages),{luci:'0.2.0-r15',backend:'0.2.0-r13'});
  assert.throws(()=>app.parseComponentVersions('bad=value'));
@@ -136,7 +140,11 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(await app.coreReadiness(true));assert.equal(badge.textContent,vi['Ready']);assert(summary.textContent.includes(vi['Core']+'0.2.0-r1'));assert(summary.textContent.includes(vi['Architecture']+'mipsel_24kc'));assert(summary.textContent.includes(vi['Check for Core updates']));
  value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1,auto_update:true,auto_update_waiting:true};
  assert(await app.coreReadiness(true));assert(nodes.get('sbtv-core-auto').checked);
- assert(summary.textContent.includes(vi['Automatically update Core']));
+ assert(!summary.textContent.includes(vi['Automatically update Core']));
+ assert(!summary.children.some(n=>n===setting));
+ assert.equal(setting._sbtvAutoToggle,nodes.get('sbtv-core-auto'));
+ assert(source.includes("s.taboption('general', form.DummyValue, '_core_auto_update'"));
+ assert(source.includes('o.parse = function() { return Promise.resolve(); }'));
  assert(feedback.textContent.includes(vi['Core downloaded. Stop the service once, apply the update, then start it.']));
  value={...value,revision:5}; assert(await app.coreReadiness(true));
  assert(feedback.textContent.includes(vi['Core downloaded. Waiting for a safe activation window.']));
@@ -153,6 +161,19 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  toggle=nodes.get('sbtv-core-auto');toggle.checked=false;await toggle.attrs.change({target:toggle});
  assert(!nodes.get('sbtv-core-auto').checked);
  assert(!nodes.get('sbtv-core-auto').disabled);
+ // A settings re-render must retain the manager-owned state; a rejected
+ // write stays unchecked, and the error appears beside the settings control.
+ value={...value,operation_state:'',operation_kind:''};
+ await app.coreReadiness(true);
+ const remounted=app.createCoreAutoSetting();
+ assert(!remounted._sbtvAutoToggle.checked);
+ assert(!remounted._sbtvAutoToggle.disabled);
+ autoFail=true; remounted._sbtvAutoToggle.checked=true;
+ await remounted._sbtvAutoToggle.attrs.change({target:remounted._sbtvAutoToggle});
+ assert(!remounted._sbtvAutoToggle.checked);
+ assert(remounted._sbtvAutoFeedback.textContent.includes(vi['Could not change automatic Core updates']));
+ assert(!feedback.textContent.includes(vi['Could not change automatic Core updates']));
+ autoFail=false;
 
  assert(source.includes("[dashboardHeading,corePanel]), node"));
  assert(source.includes('dashboardHeading.replaceChildren(...headingNodes)'));
