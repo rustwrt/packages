@@ -438,3 +438,4 @@ jobs:
       rotate_stable: ${{ needs.build.result == 'success' }}
     secrets:
       BOOTSTRAP_TOKEN: ${{ secrets.BOOTSTRAP_TOKEN }}
+      STABLE_ROTATION_TOKEN: ${{ secrets.STABLE_ROTATION_TOKEN }}

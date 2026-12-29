@@ -29,17 +29,24 @@ ID = re.compile(r"[1-9][0-9]*")
 
 
 class Github:
-    def __init__(self, repo):
+    def __init__(self, repo, *, ref_token=None):
         if repo != REPO:
             raise ValueError("collection rotation is restricted to rustwrt/packages")
         self.repo = repo
+        self.ref_token = ref_token
 
     def api(self, endpoint, method="GET", fields=None, missing=False):
         cmd = ["gh", "api", "--method", method, f"repos/{self.repo}/{endpoint}"]
         for key, value in (fields or {}).items():
             cmd += ["-F" if isinstance(value, bool) else "-f",
                     f"{key}={str(value).lower() if isinstance(value, bool) else value}"]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        # Only ref mutations use the dedicated credential. Normal reads,
+        # release uploads and other operations retain the default GITHUB_TOKEN.
+        child_env = None
+        if self.ref_token and ((method == "POST" and endpoint == "git/refs")
+                               or (method == "DELETE" and endpoint.startswith("git/refs/tags/"))):
+            child_env = {**os.environ, "GH_TOKEN": self.ref_token}
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=child_env)
         if result.returncode:
             if missing and "HTTP 404" in result.stderr:
                 return None
@@ -248,7 +255,12 @@ def rotate(api, previous, old, old_sha, source_sha, run, epoch, verify_source, m
 def run(args):
     if args.repo != REPO or not SHA.fullmatch(args.source_sha) or not ID.fullmatch(args.source_run):
         raise ValueError("invalid rotation source")
-    api = Github(args.repo)
+    # Remove from the process environment before any child processes start;
+    # pass the credential only to the narrowly scoped ref-mutation API call.
+    ref_token = os.environ.pop("ROTATION_REF_TOKEN", None)
+    if os.environ.get("GITHUB_ACTIONS") == "true" and not ref_token:
+        raise RuntimeError("STABLE_ROTATION_TOKEN is required for automatic tag rotation; existing stable is unchanged")
+    api = Github(args.repo, ref_token=ref_token)
 
     direct = getattr(args, "direct_final", False)
     if direct:

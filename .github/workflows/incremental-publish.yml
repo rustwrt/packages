@@ -98,6 +98,9 @@ on:
     secrets:
       BOOTSTRAP_TOKEN:
         required: false
+      STABLE_ROTATION_TOKEN:
+        description: Repo-scoped credential for stable tag ref mutations only
+        required: false
 
 permissions:
   contents: write
@@ -305,16 +308,19 @@ jobs:
           PUBLISH_TITLE: ${{ steps.publish_count.outputs.title }}
         continue-on-error: true
         run: printf '## %s\n' "$PUBLISH_TITLE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Test stable collection rollback
+        if: inputs.rotate_stable && inputs.catch_up
+        run: python -m unittest discover -s tests/ci -p test_rotate_stable.py
       - name: Recreate complete stable collection after final coverage
         id: rotate
         if: inputs.rotate_stable && inputs.catch_up
         env:
           GH_TOKEN: ${{ github.token }}
+          ROTATION_REF_TOKEN: ${{ secrets.STABLE_ROTATION_TOKEN }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           DIRECT_FINAL: ${{ inputs.direct_final || false }}
         run: |
-          python -m unittest discover -s tests/ci -p test_rotate_stable.py
           direct=()
           if [ "$DIRECT_FINAL" = true ]; then direct=(--direct-final); fi
           python ci/rotate_stable.py --repo "$GITHUB_REPOSITORY" --source-run "$SOURCE_RUN_ID" --source-sha "$SOURCE_SHA" --work "$RUNNER_TEMP/rotation" --github-output "$GITHUB_OUTPUT" "${direct[@]}"

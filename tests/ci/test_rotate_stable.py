@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "ci"))
-from rotate_stable import Github, REPO, rotate, verify_inventory
+from rotate_stable import Github, REPO, rotate, verify_inventory, run
+from types import SimpleNamespace
 
 OLD = "a" * 40
 NEW = "b" * 40
@@ -189,3 +190,29 @@ class RefConvergenceTests(unittest.TestCase):
                 api.create_ref("stable", NEW)
         write.assert_called_once()
         sleep.assert_not_called()
+
+
+class RefCredentialTests(unittest.TestCase):
+    def test_dedicated_credential_only_for_ref_mutations(self):
+        api = Github(REPO, ref_token="fixture-ref-only")
+        ok = SimpleNamespace(returncode=0, stdout="{}", stderr="")
+        with patch.dict("os.environ", {"GH_TOKEN": "fixture-default"}, clear=True), \
+             patch("rotate_stable.subprocess.run", return_value=ok) as child:
+            api.api("git/ref/tags/stable")
+            api.api("git/refs", "POST", {"ref": "refs/tags/stable", "sha": NEW})
+            api.api("git/refs/tags/stable", "DELETE")
+            api.api("releases/123", "PATCH", {"name": "stable"})
+        calls = child.call_args_list
+        self.assertIsNone(calls[0].kwargs["env"])
+        self.assertEqual(calls[1].kwargs["env"]["GH_TOKEN"], "fixture-ref-only")
+        self.assertEqual(calls[2].kwargs["env"]["GH_TOKEN"], "fixture-ref-only")
+        self.assertIsNone(calls[3].kwargs["env"])
+        self.assertTrue(all("fixture-ref-only" not in str(call.args) for call in calls))
+
+    def test_no_automatic_ref_credential_fails_before_any_api_call(self):
+        args = SimpleNamespace(repo=REPO, source_sha=NEW, source_run="10")
+        with patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}, clear=True), \
+             patch("rotate_stable.Github") as github:
+            with self.assertRaisesRegex(RuntimeError, "STABLE_ROTATION_TOKEN"):
+                run(args)
+        github.assert_not_called()
