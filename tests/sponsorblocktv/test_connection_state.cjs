@@ -9,7 +9,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
 const document={documentElement:{lang:'en'}},window={fetch:async()=>({ok:true,json:async()=>vi})};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},document,window);
 const pending=['connecting','reconnecting','checking','pending','retrying','retry'];
-const failures={network_error:'Network error',offline:'Offline / YouTube unavailable',auth_error:'Authentication error',unavailable:'Live status unavailable',inactive:'Not loaded by runtime'};
+const failures={network_error:'Network error',offline:'Offline / Unavailable',auth_error:'Authentication error',unavailable:'Live status unavailable',inactive:'Not loaded by runtime'};
 const noProof=['unknown','Connected','',null,undefined];
 function check(connected,disconnected,localized){
     assert.deepEqual(app.connectionPresentation('connected'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
@@ -85,9 +85,9 @@ function checkAdSound(localized){
       {ordinal:4,event:'nowPlaying',fields:[{name:'state',type:'SECRET'}]}
     ]});
     assert.deepEqual(captured,{active:true,records:[
-      {ordinal:1,event:'onPremiumOfferStateChange',fields:[{name:'state',type:'number'},{name:'overlay',type:'object'}]},
-      {ordinal:2,event:'unknown:1234567890abcdef',fields:[]},
-      {ordinal:4,event:'nowPlaying',fields:[]}
+      {ordinal:1,event:'onPremiumOfferStateChange',elapsed_ms:null,fields:[{name:'state',type:'number'},{name:'overlay',type:'object'}]},
+      {ordinal:2,event:'unknown:1234567890abcdef',elapsed_ms:null,fields:[]},
+      {ordinal:4,event:'nowPlaying',elapsed_ms:null,fields:[]}
     ]});
     assert(!JSON.stringify(captured).includes('SECRET')&&!JSON.stringify(captured).includes('PRIVATE'));
     const capped=app.debugEventSnapshot({active:'true',records:Array.from({length:50},(_,i)=>({ordinal:i+1,event:'nowPlaying',fields:[]}))});

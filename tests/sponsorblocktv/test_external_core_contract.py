@@ -23,12 +23,14 @@ class CoreFixture(unittest.TestCase):
         self.pub.chmod(0o644)
         self.arches=self.d/"arches.json";shutil.copy(CORE/"architectures.json",self.arches)
         self.coverage=self.d/"coverage.uc";shutil.copy(CORE/"core-manifest-coverage.uc",self.coverage)
+        self.ready_script=self.d/"ready.uc"
+        self.ready_script.write_text((CORE/"core-ready.uc").read_text().replace("/usr/lib/sponsorblocktv-core",str(self.core)).replace("s.uid===0",f"s.uid==={os.getuid()}").replace("st.uid!==0",f"st.uid!=={os.getuid()}"))
         self.release=self.d/"openwrt_release";self.release.write_text("DISTRIB_ARCH='x86_64'\n")
         self.init=self.d/"init";self.init.write_text("#!/bin/sh\nexit 1\n");self.init.chmod(0o755)
         # Only the isolated test copy uses local paths; the production executable
         # has no environment-based path/URL/trust overrides.
         s=(CORE/"sponsorblocktv-core").read_text()
-        s=s.replace("ROOT=/usr/lib/sponsorblocktv-core",f"ROOT={self.core}").replace("KEY=/usr/share/sponsorblocktv/core-release.pub",f"KEY={self.pub}").replace("ARCHES=/usr/share/sponsorblocktv/core-architectures.json",f"ARCHES={self.arches}").replace("COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc",f"COVERAGE={self.coverage}").replace("RUNTIME=/var/run/sponsorblocktv-core",f"RUNTIME={self.run}").replace("LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock",f"LIFECYCLE={self.run.parent}/lifecycle.lock").replace("REMOVING=/var/run/sponsorblocktv-uninstall",f"REMOVING={self.run.parent}/removing").replace("= 0:600",f"= {os.getuid()}:600").replace("/etc/openwrt_release",str(self.release)).replace("/etc/init.d/sponsorblocktv",str(self.init)).replace("= 0:700",f"= {os.getuid()}:700").replace("= 0:644",f"= {os.getuid()}:644").replace("= 0:755",f"= {os.getuid()}:755")
+        s=s.replace("ROOT=/usr/lib/sponsorblocktv-core",f"ROOT={self.core}").replace("KEY=/usr/share/sponsorblocktv/core-release.pub",f"KEY={self.pub}").replace("ARCHES=/usr/share/sponsorblocktv/core-architectures.json",f"ARCHES={self.arches}").replace("COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc",f"COVERAGE={self.coverage}").replace("READY=/usr/share/sponsorblocktv/core-ready.uc",f"READY={self.ready_script}").replace("RUNTIME=/var/run/sponsorblocktv-core",f"RUNTIME={self.run}").replace("LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock",f"LIFECYCLE={self.run.parent}/lifecycle.lock").replace("REMOVING=/var/run/sponsorblocktv-uninstall",f"REMOVING={self.run.parent}/removing").replace("= 0:600",f"= {os.getuid()}:600").replace("/etc/openwrt_release",str(self.release)).replace("/etc/init.d/sponsorblocktv",str(self.init)).replace("= 0:700",f"= {os.getuid()}:700").replace("= 0:644",f"= {os.getuid()}:644").replace("= 0:755",f"= {os.getuid()}:755")
         self.pref=self.d/"auto-pref"; self.service=self.d/"service"
         self.service.write_text("{}")
         s=s.replace("/etc/sponsorblocktv-core-auto-update",str(self.pref)).replace("/etc/.sponsorblocktv-core-auto-update.XXXXXX",str(self.d/".pref.XXXXXX"))

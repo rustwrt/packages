@@ -8,6 +8,7 @@ ROOT=/usr/lib/sponsorblocktv-core
 KEY=/usr/share/sponsorblocktv/core-release.pub
 ARCHES=/usr/share/sponsorblocktv/core-architectures.json
 COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc
+READY=/usr/share/sponsorblocktv/core-ready.uc
 REPO=https://github.com/rustwrt/sponsorblocktv-core/releases/download/stable
 RUNTIME=/var/run/sponsorblocktv-core
 AUTO_PREF=/etc/sponsorblocktv-core-auto-update
@@ -33,7 +34,7 @@ lifecycle_leave() {
 }
 
 # Never read arbitrary config as shell commands.
-ARCH=$(sed -n "s/^DISTRIB_ARCH=['\"]\{0,1\}\([a-zA-Z0-9_.-]*\)['\"]\{0,1\}$/\1/p" /etc/openwrt_release 2>/dev/null | head -n1)
+ARCH=$(sed -n "/^DISTRIB_ARCH=['\"]\{0,1\}\([a-zA-Z0-9_.-]*\)['\"]\{0,1\}$/{s//\1/;p;q;}" /etc/openwrt_release 2>/dev/null || :)
 case "$ARCH" in ''|*[!a-zA-Z0-9_.-]*) ARCH=unknown;; esac
 # No executable is selected by environment variables, RPC input or user URLs.
 is_digest() { [ "${#1}" = 64 ] || return 1; case "$1" in *[!0-9a-f]*) return 1;; *) return 0;; esac; }
@@ -201,10 +202,26 @@ manifest_compatible() {
     [ "$(field "$manifest" '@.protocol_api')" = 1 ] &&
         [ -n "$(field "$manifest" "@.targets[\"$ARCH\"].archive.name" || :)" ]
 }
-installed_compatible() {
+ready_id() {
+    # Single native filesystem/JSON pass; no cross-request cache. The helper
+    # still checks all three roles, owner/mode, exact arch/API and no symlinks.
+    ucode "$READY" "$ARCH" 2>/dev/null
+}
+installed_compatible() { ready_id >/dev/null; }
+live_unavailable() {
+    case "${2:-}" in status) printf '%s\n' '{"devices":[]}';; *) printf '%s\n' '{"error":"SponsorBlockTV Core unavailable"}';; esac
+}
+live_rpc() {
     local id
-    id=$(installed_id) || return 1
-    manifest_compatible "$ROOT/releases/$id/manifest.json"
+    # This entry point only serves the three existing rpcd calls. The native
+    # CLI validates their request envelopes and peer credentials as before.
+    if [ "$#" != 2 ] || [ "$1" != call ]; then live_unavailable "$@"; return 0; fi
+    case "$2" in status|control|policy) ;; *) live_unavailable "$@"; return 0;; esac
+    if ! id=$(ready_id) || ! is_digest "$id"; then live_unavailable "$@"; return 0; fi
+    # Hold the lifecycle lock for the entire invocation. A handoff may move
+    # current meanwhile, but this immutable, checked release cannot change.
+    # Do not exec: the EXIT trap releases the lock and retries deferred cleanup.
+    OPENSSL_CONF=/dev/null "$ROOT/releases/$id/sponsorblocktv-engine" rpcd "$@"
 }
 verify_elf() {
     file=$1
@@ -315,7 +332,7 @@ history_json() {
         END { printf "]" }'
 }
 status() {
-    local result=not_installed operation="" kind="" manifest api=0 progress="" auto=false waiting=false
+    local result=not_installed operation="" kind="" manifest id api=0 progress="" auto=false waiting=false
     local last_check=0 previous_version='' previous_revision=0 previous manifest_previous
     if [ -f "$RUNTIME/last-check" ] && [ ! -L "$RUNTIME/last-check" ] &&
        [ "$(stat -c '%u:%a' "$RUNTIME/last-check")" = 0:600 ]; then
@@ -348,10 +365,12 @@ status() {
     if [ "$operation" = downloading ]; then
         case "$kind" in ensure|update|auto) progress=$(download_progress);; esac
     fi
-    if installed; then
-        version=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.core_version' || :)
+    if id=$(installed_id); then
+        # Keep metadata from one immutable generation even if current moves.
+        manifest="$ROOT/releases/$id/manifest.json"
+        version=$(field "$manifest" '@.core_version' || :)
         case "$version" in ''|*[!0-9.]*) version=unknown;; esac
-        revision=$(field "$ROOT/releases/$(current_id)/manifest.json" '@.build_revision' || :)
+        revision=$(field "$manifest" '@.build_revision' || :)
         is_uint "$revision" || revision=0
         available_version='' available_revision=0
         if [ -f "$RUNTIME/available" ] && [ ! -L "$RUNTIME/available" ]; then
@@ -359,11 +378,10 @@ status() {
             printf '%s\n' "$available_version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' || available_version=''
             is_uint "$available_revision" || available_revision=0
         fi
-        manifest="$ROOT/releases/$(current_id)/manifest.json"
         api=$(field "$manifest" '@.protocol_api' || :)
         is_uint "$api" || api=0
         local ready_state=ready
-        manifest_compatible "$manifest" || ready_state=incompatible_core
+        [ "$(ready_id || :)" = "$id" ] || ready_state=incompatible_core
         printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","auto_update":%s,"auto_update_waiting":%s,"last_checked_at":%s,"previous_version":"%s","previous_revision":%s,"update_history":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$auto" "$waiting" "$last_check" "$previous_version" "$previous_revision" "$(history_json)" "$progress"
     elif [ -f "$RUNTIME/state" ]; then
         [ "$result" != ready ] || result=failed
@@ -718,11 +736,16 @@ rollback_core() {
     rm -f "$RUNTIME/available" "$RUNTIME/auto-pending"
     state ready
 }
-lifecycle_enter || exit $?
+if lifecycle_enter; then :; else
+    rc=$?
+    if [ "${1:-}" = live-rpc ]; then shift; live_unavailable "$@"; exit 0; fi
+    exit "$rc"
+fi
 trap lifecycle_leave EXIT
 case "${1:-}" in
     status) [ "$#" = 1 ] && status;;
     ready) [ "$#" = 1 ] && installed_compatible;;
+    live-rpc) shift; live_rpc "$@";;
     ensure|check) [ "$#" = 1 ] && install_core "$1";;
     update) [ "$#" = 1 ] && install_core update prefer-staged;;
     check-now) [ "$#" = 1 ] && install_core check force;;
@@ -735,5 +758,5 @@ case "${1:-}" in
     auto-apply) [ "$#" = 1 ] && install_core auto staged;;
     auto-pending-status) [ "$#" = 1 ] && auto_pending_status;;
     rollback) [ "$#" = 1 ] && rollback_core;;
-    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-request|auto-apply|auto-pending-status" >&2; exit 2;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-request|auto-apply|auto-pending-status|live-rpc" >&2; exit 2;;
 esac

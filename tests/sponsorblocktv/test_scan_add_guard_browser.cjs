@@ -6,11 +6,12 @@ const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsor
 const start=source.indexOf('var scanButton, scanBusy = false;');
 const end=source.indexOf("var pairBox = E('section'",start);
 assert(start>=0&&end>start);
-const fixture=source.slice(start,end)+'\nreturn discoverBox;';
+const locks=source.slice(source.indexOf('var pairingBusy = false, manualBusy = false'),source.indexOf('// Validate only the active method'));
+const fixture=locks+'\n'+source.slice(start,end)+'\nreturn {discoverBox,startPair:()=>{pairingBusy=true;lockDeviceModal(true)},endPair:()=>{pairingBusy=false;lockDeviceModal(false)},mutationBusy:deviceActionBusy};';
 (async()=>{
  const browser=await chromium.launch({headless:!process.env.SBTV_HEADED,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
  try {
-  const page=await browser.newPage();await page.setContent('<main></main>');
+  const page=await browser.newPage();await page.setContent('<main><input id="sbtv-pair-code"><select id="sbtv-add-method"><option>Pair</option></select><button id="sbtv-close-device">Close</button></main>');
   await page.evaluate(fixture=>{
    const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
    let scanId,resolveScan,rejectScan,added=0,scans=0,recovery=false,recoveryReads=0;
@@ -21,14 +22,20 @@ const fixture=source.slice(start,end)+'\nreturn discoverBox;';
       if(recovery){recoveryReads++;if(recoveryReads===1)return Promise.reject(new Error('No related RPC reply'));if(recoveryReads>=3)return Promise.resolve(response(true,false));}
       return Promise.resolve(response(false,true));
      }if(args[0]==='--add'){added++;return Promise.resolve({code:0,stdout:JSON.stringify({added:true,changed:true,activation:'stopped'})});}throw Error('unexpected RPC');}};
-   const setup=new Function('E','fs','tr','lockDeviceModal','actionFeedback','refreshAddedTV', 'var pairingBusy=false,manualBusy=false,discoveryBusy=false,scanActive=false;function deviceActionBusy(){return pairingBusy||manualBusy||discoveryBusy||scanActive;}\n'+fixture);
-   document.querySelector('main').append(setup(E,os,x=>x,()=>{},(el,t)=>el.textContent=t,()=>Promise.resolve()));
-   window.test={finish:(c,a)=>resolveScan(response(c,false,a)),added:()=>added,scans:()=>scans,recoveryReads:()=>recoveryReads,loseReply:()=>{recovery=true;rejectScan(new Error('No related RPC reply'));},scan:()=>document.querySelector('#sbtv-scan-button').click(),button:()=>document.querySelector('.sbtv-discover-device button'),forceAdd:()=>window.test.button().dispatchEvent(new MouseEvent('click'))};
+   const setup=new Function('E','fs','tr','actionFeedback','refreshAddedTV',fixture);
+   const app=setup(E,os,x=>x,(el,t)=>el.textContent=t,()=>Promise.resolve());
+   document.querySelector('main').append(app.discoverBox);app.discoverBox.open=true;
+   window.test={startPair:app.startPair,endPair:app.endPair,mutationBusy:app.mutationBusy,finish:(c,a)=>resolveScan(response(c,false,a)),added:()=>added,scans:()=>scans,recoveryReads:()=>recoveryReads,loseReply:()=>{recovery=true;rejectScan(new Error('No related RPC reply'));},scan:()=>document.querySelector('#sbtv-scan-button').click(),button:()=>document.querySelector('.sbtv-discover-device button'),forceAdd:()=>window.test.button().dispatchEvent(new MouseEvent('click'))};
   },fixture);
   for(const scenario of [{complete:false,ambiguous:false},{complete:true,ambiguous:true},{complete:true,ambiguous:false}]){
    await page.evaluate(()=>window.test.scan());
    await page.waitForFunction(()=>!!window.test.button());
    assert(await page.evaluate(()=>window.test.button().disabled));
+   assert(await page.evaluate(()=>!document.querySelector('#sbtv-pair-code').disabled&&!window.test.mutationBusy()));
+   await page.evaluate(()=>window.test.startPair());
+   assert(await page.evaluate(()=>document.querySelector('#sbtv-pair-code').disabled&&window.test.mutationBusy()));
+   await page.evaluate(()=>window.test.endPair());
+   assert(await page.evaluate(()=>!document.querySelector('#sbtv-pair-code').disabled&&document.querySelector('#sbtv-scan-button').disabled));
    await page.evaluate(()=>window.test.forceAdd());assert.equal(await page.evaluate(()=>window.test.added()),0);
    await page.evaluate(s=>window.test.finish(s.complete,s.ambiguous),scenario);
    await page.waitForFunction(()=>!document.querySelector('#sbtv-scan-button').hasAttribute('aria-busy'));
@@ -47,6 +54,16 @@ const fixture=source.slice(start,end)+'\nreturn discoverBox;';
   assert((await page.evaluate(()=>window.test.recoveryReads()))>=3);
   assert((await page.locator('#sbtv-scan-status').textContent()).includes('Scan completed successfully.'));
   assert.equal(await page.evaluate(()=>window.test.button().disabled),false);
-  console.log('4/4 scan Add/recovery cases passed (real Chromium, mocked RPC)');
+  await page.evaluate(()=>window.test.startPair());
+  assert(await page.evaluate(()=>window.test.button().disabled));await page.evaluate(()=>window.test.forceAdd());
+  await page.evaluate(()=>window.test.endPair());
+  assert.equal(await page.evaluate(()=>window.test.button().disabled),false);
+  await page.clock.install();
+  await page.evaluate(()=>window.test.scan());
+  await page.clock.fastForward(46000);
+  assert(await page.evaluate(()=>!document.querySelector('#sbtv-scan-button').hasAttribute('aria-busy')));
+  await page.evaluate(()=>window.test.finish(true,false));
+  assert((await page.locator('#sbtv-scan-status').textContent()).includes('Scan incomplete'));
+  console.log('5/5 scan Add/recovery cases + independent pairing + timeout/stale reply (real Chromium, mocked RPC)');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

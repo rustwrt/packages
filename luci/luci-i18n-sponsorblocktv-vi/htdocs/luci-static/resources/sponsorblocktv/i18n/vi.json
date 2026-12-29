@@ -375,7 +375,7 @@
   "Waiting for safe activation": "Đang chờ an toàn",
   "Core downloaded. Waiting for safe activation. The update starts automatically when safe, or stop the service to update immediately.": "Đã tải Core. Đang chờ điều kiện an toàn. Core sẽ tự cập nhật khi an toàn, hoặc dừng dịch vụ để cập nhật ngay.",
   "Backend 0.2.0-r13 or newer required": "Cần Backend 0.2.0-r13 trở lên",
-  "Backend 0.2.0-r18 or newer required": "Cần Backend 0.2.0-r18 trở lên",
+  "Backend 0.2.0-r19 or newer required": "Cần Backend 0.2.0-r19 trở lên",
   "Core update history": "Lịch sử cập nhật Core",
   "Last successful check": "Lần kiểm tra thành công gần nhất",
   "Not yet checked": "Chưa kiểm tra",
@@ -486,5 +486,12 @@
   "UTC · Recorded events only": "UTC · Chỉ tính sự kiện đã ghi nhận",
   "Capture for 60 seconds. Expand events to view field types and safe playback, ad and audio values. No private data or raw strings are stored or uploaded.": "Ghi trong 60 giây. Mở từng sự kiện để xem kiểu dữ liệu và giá trị phát, quảng cáo, âm thanh an toàn. Không lưu hoặc tải lên dữ liệu riêng tư hay chuỗi gốc.",
   "No field details available": "Không có chi tiết trường",
-  "Value": "Giá trị"
+  "Value": "Giá trị",
+  "Offline / Unavailable": "Ngoại tuyến / Không khả dụng",
+  "Developer mode": "Chế độ nhà phát triển",
+  "Show advanced diagnostics and sanitized Debug events.": "Hiện chẩn đoán nâng cao và sự kiện gỡ lỗi đã lọc thông tin riêng tư.",
+  "Router time zone": "Múi giờ router",
+  "Incomplete history": "Lịch sử chưa đầy đủ",
+  "Recorded events only": "Chỉ các sự kiện đã ghi nhận",
+  "Back": "Quay lại"
 }

@@ -2,10 +2,13 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../..');
 const src=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const api=new Function('rpc',src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {safePeriodStats};')({declare:()=>()=>{}});
+const api=new Function('rpc','document',src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {safePeriodStats,formatPeriodNote};')({declare:()=>()=>{}},{documentElement:{lang:'en'}});
 const counts={skips:1,ad_skips:0,ad_mutes:2,seconds:10,ad_seconds:0,total_seconds:10,partial:false};
 const day={...counts,start_day:20816,end_day:20816},week={...counts,start_day:20815,end_day:20816},month={...counts,start_day:20788,end_day:20816,partial:true};
 const good={basis:'utc',day,week,month,private:'SECRET'};
 let parsed=api.safePeriodStats(good);assert(parsed);assert.equal(parsed.month.partial,true);assert.equal(parsed.day.total_seconds,10);assert(!JSON.stringify(parsed).includes('SECRET'));
-for(const v of [undefined,null,{...good,basis:'local'},{...good,day:{...day,skips:'1'}},{...good,day:{...day,seconds:Infinity}},{...good,week:{...week,start_day:20700}},{...good,month:{...month,partial:'true'}},{...good,day:{...day,end_day:20817}}])assert.equal(api.safePeriodStats(v),null);
-console.log('PASS: valid/invalid UTC period summaries, partial history, legacy absence, privacy');
+for(const v of [undefined,null,{...good,basis:'browser'},{...good,day:{...day,skips:'1'}},{...good,day:{...day,seconds:Infinity}},{...good,week:{...week,start_day:20700}},{...good,month:{...month,partial:'true'}},{...good,day:{...day,end_day:20817}}])assert.equal(api.safePeriodStats(v),null);
+let local=api.safePeriodStats({...good,basis:'local',utc_offset_minutes:420,week:{...week,range_end_day:20821}});
+assert(local);assert(local.week.range_end_day===20821);assert(local.week.basis==='local');assert(api.formatPeriodNote(local.week).includes('Router time zone (UTC+07:00)'));assert(api.formatPeriodNote(parsed.week).includes(' · UTC · '));assert(api.formatPeriodNote(local.month).includes('Incomplete history'));
+const invalidOffset=api.safePeriodStats({...good,basis:'local',utc_offset_minutes:'SECRET'});assert(!JSON.stringify(invalidOffset).includes('SECRET'));assert(!api.formatPeriodNote(invalidOffset.day).includes('UTC+'));
+console.log('PASS: valid/invalid UTC/local period summaries, date range, partial history, legacy absence, privacy');

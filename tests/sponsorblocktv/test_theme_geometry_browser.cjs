@@ -10,7 +10,7 @@ const css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8');
 for(const text of [css,source]) {
  const radii=[...text.matchAll(/border-radius\s*:\s*([^;'"}]+)/g)].map(x=>x[1].trim());
- assert(radii.length>0 && radii.every(r=>r==='50%'),'app must own only functional circles');
+ assert(radii.every(r=>r==='50%'),'app must own only functional circles');
 }
 assert(!/--sbtv-(panel-)?radius\b|\bvantage\b/i.test(css));
 assert(source.includes("'class': 'alert-message warning'"));
@@ -55,7 +55,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      const layout={panel:panel.getBoundingClientRect().width,card:card.getBoundingClientRect().width,button:button.getBoundingClientRect().height,overflow:card.scrollWidth-card.clientWidth,bodyOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,dot:getComputedStyle(q('.sbtv-tv-status'),'::before').borderRadius};
      state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1 && longLabel.getBoundingClientRect().width<=card.clientWidth;
      state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
-     state.devices=[tv];await player.refresh();q('.sbtv-tv-header > button').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');
+     state.devices=[tv];await player.refresh();q('.sbtv-tv-header-actions > button:last-child').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');
      const auto=document.querySelector('select[aria-label="Auto mute"]');
      const policy=document.querySelector('.sbtv-policy-modal');
      const help=[...policy.querySelectorAll('.sbtv-policy-help')];

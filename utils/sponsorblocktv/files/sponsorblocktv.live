@@ -3,10 +3,10 @@ if [ "${1:-}" = list ]; then
     printf '%s\n' '{"status":{},"control":{"id":"","action":"","text":"","value":0},"policy":{"id":"","key":"","value":""}}'
     exit 0
 fi
-if ! /usr/sbin/sponsorblocktv-core ready; then
+# Manager performs one fresh readiness check and keeps the lifecycle lock
+# through the release-bound native call. No second wrapper or mutable path.
+if [ ! -x /usr/sbin/sponsorblocktv-core ]; then
     case "${2:-}" in status) printf '%s\n' '{"devices":[]}';; *) printf '%s\n' '{"error":"SponsorBlockTV Core unavailable"}';; esac
     exit 0
 fi
-# Core readiness was checked above; avoid running the wrapper check twice.
-export OPENSSL_CONF=/dev/null
-exec /usr/lib/sponsorblocktv-core/current/sponsorblocktv-engine rpcd "$@"
+exec /usr/sbin/sponsorblocktv-core live-rpc "$@"

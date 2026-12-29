@@ -690,3 +690,91 @@
 .sbtv-stat-period-tabs button[aria-pressed=true] {font-weight:700;border-color:var(--sbtv-positive,#2e8540)!important;}
 .sbtv-stat-period-note {font-size:.8em;opacity:.78;margin:4px 0 8px;}
 @media(max-width:520px){.sbtv-stat-period-tabs{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* One icon/feedback geometry across all app panels AND detached modals.
+ * Functional circles only; buttons/cards continue to inherit the LuCI theme. */
+.sbtv-action-spinner {
+    display:inline-block; box-sizing:border-box; width:18px; height:18px;
+    flex:0 0 18px; margin:0!important; border:2px solid rgba(128,128,128,.4);
+    border-top-color:var(--sbtv-info,#3479bc); border-radius:50%;
+    vertical-align:middle; transform-origin:center; animation:sbtv-action-spin .8s linear infinite;
+}
+.sbtv-action-spinner.sbtv-spinner-large { width:24px; height:24px; flex-basis:24px; }
+@keyframes sbtv-action-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) {
+    .sbtv-action-spinner {animation:none!important;}
+    .sbtv-page button,.sbtv-policy-modal button,.sbtv-policy-modal select {transition:none!important;}
+}
+.sbtv-feedback-line {display:flex; align-items:center; gap:8px; min-width:0;}
+.sbtv-feedback-line > span {min-width:0; overflow-wrap:anywhere;}
+.sbtv-status-symbol,.sbtv-feedback-line > .sbtv-live-icon,.sbtv-scan-check {
+    display:inline-flex; align-items:center; justify-content:center;
+    box-sizing:border-box; width:18px; height:18px; flex:0 0 18px; margin:0!important; line-height:1;
+}
+.sbtv-page .sbtv-service-status:empty {display:none!important;}
+[data-sbtv-feedback=busy] .sbtv-core-progress {display:block; width:100%;}
+.sbtv-core-ready-label::before {box-sizing:border-box; transform-origin:center;}
+.sbtv-live-card .sbtv-tv-header-actions > button {
+    display:inline-flex!important; align-items:center; justify-content:center;
+    box-sizing:border-box; width:44px!important; height:44px!important; min-width:44px!important; min-height:44px!important;
+    padding:0!important; margin:0!important; line-height:1;
+}
+.sbtv-diagnostic-icon {box-sizing:border-box; line-height:1; margin:0!important; flex:none;}
+.sbtv-pending-icon {justify-content:center; max-width:100%; gap:2px;}
+.sbtv-pending-icon .sbtv-action-spinner {width:14px;height:14px;flex-basis:14px;}
+.sbtv-pending-icon .sbtv-live-icon {width:16px!important;height:16px!important;}
+.sbtv-live-icon,.sbtv-live-icon-detail {box-sizing:border-box; flex-shrink:0;}
+button[aria-busy=true] {cursor:wait;}
+
+/* Distinguish the current action and keep the autostart/restart secondary. */
+.sbtv-service-actions button[data-primary=true] {
+    border-color:var(--sbtv-info,#3479bc)!important;
+    background:var(--sbtv-tint,rgba(52,121,188,.09))!important; font-weight:700!important;
+}
+.sbtv-service-actions button:disabled {box-shadow:none!important;}
+.sbtv-add-modal > .sbtv-discover-panel > summary {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    list-style:none; cursor:pointer; margin:0!important; min-height:44px;
+}
+.sbtv-discover-panel > summary::-webkit-details-marker {display:none;}
+.sbtv-add-modal > .sbtv-discover-panel:not([open]) {border-block-start:1px solid var(--sbtv-border)!important;}
+.sbtv-discover-panel[open] > summary {margin-bottom:10px!important;}
+.sbtv-disclose-indicator {line-height:1; text-align:center; flex:0 0 18px;}
+details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
+
+/* Less repetition, more useful density. Native buttons keep shape and
+ * focus styles; don't paint a fake mobile theme. */
+.sbtv-stat-period-tabs {background:var(--sbtv-soft); padding:3px; gap:3px; margin:0 0 8px;}
+.sbtv-stat-period-tabs button {min-height:36px; font-size:.86em!important; line-height:1.25; margin:0!important;}
+.sbtv-stat-period-tabs button[aria-pressed=true] {
+    background:var(--sbtv-tint)!important; border-color:var(--sbtv-positive)!important;
+}
+.sbtv-stat-body {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:6px;}
+.sbtv-live-card .sbtv-stat-group {border:0; background:var(--sbtv-soft); padding:8px;}
+.sbtv-stat-total {grid-column:1/-1; margin-top:0;}
+.sbtv-stat-group + .sbtv-stat-group .sbtv-stat-grid {grid-template-columns:minmax(0,1fr);}
+.sbtv-stat-value {font-size:1.2em;line-height:1.3;}
+.sbtv-stat-period-note {font-size:.78em;line-height:1.4;}
+@media(max-width:340px) {.sbtv-stat-body {grid-template-columns:minmax(0,1fr);}}
+.sbtv-diagnostics .sbtv-diagnostic-group {padding:0 10px; min-width:0;}
+.sbtv-diagnostic-group > summary {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    cursor:pointer; min-height:44px; list-style:none; overflow-wrap:anywhere;
+}
+.sbtv-diagnostic-group > summary::-webkit-details-marker {display:none;}
+.sbtv-diagnostic-group > summary > .sbtv-live-icon {width:16px!important;height:16px!important;}
+.sbtv-diagnostic-group[open] > summary > .sbtv-live-icon {transform:rotate(180deg);}
+.sbtv-diagnostic-group dl {padding-bottom:8px;}
+.sbtv-diagnostic-badge {display:inline-block; justify-self:end; font-weight:700; padding:3px 8px; background:rgba(128,128,128,.12); border-inline-start:3px solid currentColor;}
+.sbtv-diagnostic-badge[data-positive=true] {background:rgba(46,125,50,.12);border-color:var(--ok,#2e8540);}
+.sbtv-performance-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+.sbtv-performance-grid .sbtv-diagnostic-row {display:flex;flex-direction:column;gap:3px;background:rgba(128,128,128,.07);padding:8px;border:0;}
+.sbtv-performance-grid .sbtv-diagnostic-row dt {font-size:.8em;}
+.sbtv-performance-grid .sbtv-diagnostic-row dd {font-size:1.1em;text-align:start;font-variant-numeric:tabular-nums;}
+.sbtv-diagnostics .sbtv-diagnostic-debug {display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; flex-wrap:wrap;}
+.sbtv-diagnostic-debug button {min-height:44px;}
+
+/* Wrap Settings text and native inputs without overriding LuCI control shape. */
+.sbtv-page .cbi-value-title,.sbtv-page .cbi-value-description {white-space:normal!important;overflow-wrap:anywhere;min-width:0;}
+.sbtv-page .cbi-value-field {min-width:0;}
+.sbtv-page .cbi-value-field > input:not([type=checkbox]),.sbtv-page .cbi-value-field > select {max-width:100%;box-sizing:border-box;}

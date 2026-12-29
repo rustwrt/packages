@@ -8,7 +8,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
 const doc={documentElement:{lang:'en'}};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},doc,{fetch:async()=>({ok:true,json:async()=>vi})});
 const core={state:'ready',last_result:'ready',version:'0.2.0',revision:5,protocol_api:1,auto_update:true};
-const versions={luci:'0.2.0-r23',backend:'0.2.0-r14'};
+const versions={luci:'0.2.0-r23',backend:'0.2.0-r19'};
 const d={connection:'connected',ad_active:true,ad_can_skip:true,ad_skip_pending:true,mute_known:true,muted:true,ad_mute_ms:0,ad_dispatch_ms:600,ad_restore_ms:123,ad_mute_attempts:2,ad_mute_reason:'confirmed',auto_seek_pending:true,segments:[{video:'PRIVATE_VIDEO'}],command_status:'sent',_diagnostic_rpc_ms:41,_diagnostic_configured:true,screen_id:'PRIVATE_ID',name:'PRIVATE_NAME',title:'PRIVATE_TITLE',token:'PRIVATE_TOKEN',volume:42};
 function rows(x){return app.deviceDiagnosticRows(x,'youtube',core,versions)}
 let r=rows(d),t=app.diagnosticText(r);

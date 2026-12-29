@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=18
+PKG_RELEASE:=19
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -94,6 +94,7 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-uninstall $(1)/usr/sbin/sponsorblocktv-uninstall
 	$(INSTALL_DATA) ./files/core/architectures.json $(1)/usr/share/sponsorblocktv/core-architectures.json
 	$(INSTALL_DATA) ./files/core/core-manifest-coverage.uc $(1)/usr/share/sponsorblocktv/core-manifest-coverage.uc
+	$(INSTALL_DATA) ./files/core/core-ready.uc $(1)/usr/share/sponsorblocktv/core-ready.uc
 	# Dedicated release public key (fingerprint dd28862a9cffb53e), verified
 	# against the signed MT7621 canary and the producer repository.
 	$(INSTALL_DATA) ./files/core/core-release.pub $(1)/usr/share/sponsorblocktv/core-release.pub

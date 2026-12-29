@@ -448,7 +448,20 @@ function save_stats(dir,id,s){
     if(fs.lstat(tmp))die('Statistics temporary file exists');
     let text=util.json_dumps(s)+'\n',f=fs.open(tmp,'w',0600),written=f?f.write(text):0;
     if(f)f.close();
-    if(written!=length(text) || !fs.chmod(tmp,0600) || !fs.rename(tmp,path)){
+    if(written!=length(text) || !fs.chmod(tmp,0600)){
+        fs.unlink(tmp);die('Cannot save TV statistics');
+    }
+    // A canonical restore/reset may contain byte-equivalent totals but no
+    // timestamped history. Invalidate the exact optional local sidecar before
+    // replacing canonical stats; a failed publish leaves only partial history,
+    // never stale timestamps. Caller must do this with the engine stopped.
+    let local_path=substr(path,0,length(path)-5)+'.local.json';
+    let local_stat=fs.lstat(local_path);
+    if(local_stat && (local_stat.type!='file' || local_stat.uid!=0 ||
+       (local_stat.mode & 63) || !fs.unlink(local_path))){
+        fs.unlink(tmp);die('Cannot invalidate TV local history');
+    }
+    if(!fs.rename(tmp,path)){
         fs.unlink(tmp);die('Cannot save TV statistics');
     }
 }
