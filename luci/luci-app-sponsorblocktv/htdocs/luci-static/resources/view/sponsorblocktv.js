@@ -1180,6 +1180,7 @@ function execOutput(path, args) {
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
 var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false, coreAutoBusy=false, coreAutoAllowed=false;
+var coreAutoSettingNode=null;
 var componentVersions={luci:'unknown',backend:'unknown'}, versionReadAt=0, lastCoreResult='', lastCoreStatus={}, coreBlockReason='SponsorBlockTV Core status unavailable';
 function versionParts(version){
     var m=/^([0-9]{1,6})[.]([0-9]{1,6})[.]([0-9]{1,6})-r([0-9]{1,9})$/.exec(version||'');
@@ -1293,42 +1294,42 @@ function syncCoreAutoSetting(host,value){
     if(!host||!host._sbtvAutoToggle)return;
     var input=host._sbtvAutoToggle, known=typeof value.auto_update==='boolean';
     if(!coreAutoBusy)input.checked=known&&value.auto_update;
-    input.disabled=coreAutoBusy||!known||!coreAutoAllowed;
+    input.disabled=host._sbtvAutoReadonly||coreAutoBusy||!known||!coreAutoAllowed;
 }
-function createCoreAutoSetting(){
-    var host=E('div',{id:'sbtv-core-auto-setting',class:'sbtv-core-auto-setting'});
+function createCoreAutoSetting(host,readonly){
+    // Keep the native form.Flag widget and its generated checkbox/label
+    // unchanged. The manager preference is not part of the UCI transaction.
+    var input=host.querySelector('input[type="checkbox"]');
     var feedback=E('div',{class:'sbtv-core-feedback',role:'status','aria-live':'polite',style:'display:none'});
-    var toggle=E('input',{type:'checkbox',id:'sbtv-core-auto','aria-labelledby':'sbtv-core-auto-label','aria-describedby':'sbtv-core-auto-description',
-        change:async function(e){
-            var input=e.target, desired=input.checked, previous=lastCoreStatus.auto_update===true;
-            if(coreAutoBusy||!coreAutoAllowed||typeof lastCoreStatus.auto_update!=='boolean'){input.checked=previous;return;}
-            coreAutoBusy=true;input.disabled=true;clearFeedback(feedback);
-            var failed=false;
-            try{await execOutput('/usr/sbin/sponsorblocktv-core',[desired?'auto-on':'auto-off']);}
-            catch(err){failed=true;input.checked=previous;}
-            finally{
-                coreAutoBusy=false;
-                try{await coreReadiness(true);}
-                catch(err){failed=true;coreAutoAllowed=false;}
-                var current=document.getElementById('sbtv-core-auto-setting');
-                syncCoreAutoSetting(current,lastCoreStatus);
-                if(failed&&current)actionFeedback(current._sbtvAutoFeedback,tr('Could not change automatic Core updates'),'error',true);
-            }
-        }});
-    host._sbtvAutoToggle=toggle;host._sbtvAutoFeedback=feedback;
-    host.appendChild(E('label',{class:'sbtv-core-auto-row','for':'sbtv-core-auto'},[
-        E('span',{id:'sbtv-core-auto-label',class:'sbtv-core-auto-label'},[tr('Automatically update Core')]),toggle
-    ]));
-    host.appendChild(E('p',{id:'sbtv-core-auto-description',class:'sbtv-core-auto-description'},[
-        tr('Download verified updates in the background; activate only when safe.')+' '+tr('Changes are saved immediately.')
-    ]));
+    host._sbtvAutoToggle=input;host._sbtvAutoFeedback=feedback;
+    host._sbtvAutoReadonly=!!readonly;
+    coreAutoSettingNode=host;
+    input.setAttribute('aria-label',tr('Automatically update Core'));
+    input.addEventListener('change',async function(e){
+        var toggle=e.target,desired=toggle.checked,previous=lastCoreStatus.auto_update===true;
+        if(host._sbtvAutoReadonly||coreAutoBusy||!coreAutoAllowed||typeof lastCoreStatus.auto_update!=='boolean'){
+            toggle.checked=previous;return;
+        }
+        coreAutoBusy=true;toggle.disabled=true;clearFeedback(feedback);
+        var failed=false;
+        try{await execOutput('/usr/sbin/sponsorblocktv-core',[desired?'auto-on':'auto-off']);}
+        catch(err){failed=true;toggle.checked=previous;}
+        finally{
+            try{await coreReadiness(true);}
+            catch(err){failed=true;coreAutoAllowed=false;}
+            coreAutoBusy=false;
+            var current=coreAutoSettingNode;
+            syncCoreAutoSetting(current,lastCoreStatus);
+            if(failed&&current)actionFeedback(current._sbtvAutoFeedback,tr('Could not change automatic Core updates'),'error',true);
+        }
+    });
     host.appendChild(feedback);
     syncCoreAutoSetting(host,lastCoreStatus);
     return host;
 }
 function renderComponentSummary(summary,value,buttonMode,allowAutoWhileBusy=false){
     coreAutoAllowed=buttonMode==='enabled'||allowAutoWhileBusy;
-    syncCoreAutoSetting(document.getElementById('sbtv-core-auto-setting'),value);
+    syncCoreAutoSetting(coreAutoSettingNode,value);
     if(!summary)return null;
     var arch=/^[A-Za-z0-9_.-]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
     var rows=[['LuCI App',versionDisplay(componentVersions.luci)],['Backend',versionDisplay(componentVersions.backend)],['Core',coreVersion(value)],['Architecture',arch]];
@@ -2267,10 +2268,17 @@ return view.extend({
         s.tab('general',tr('General'));
         s.tab('advanced',tr('Advanced'));
 
-        // The Core preference is manager-owned, not a UCI setting. Render it
-        // inside Settings but save the one explicit toggle immediately.
-        o = s.taboption('general', form.DummyValue, '_core_auto_update', '');
-        o.renderWidget = function() { return createCoreAutoSetting(); };
+        // Native LuCI Flag layout; the preference remains manager-owned.
+        // Only the explicit change handler persists it, never Save & Apply.
+        o = s.taboption('general', form.Flag, '_core_auto_update', tr('Automatically update Core'),
+            tr('Download verified updates in the background; activate only when safe.')+' '+tr('Changes are saved immediately.'));
+        o.default = '1';
+        o.cfgvalue = function() { return lastCoreStatus.auto_update===true?'1':'0'; };
+        var coreFlagRender = o.renderWidget;
+        o.renderWidget = function(section_id, option_index) {
+            var readonly=this.readonly!=null?this.readonly:this.map.readonly;
+            return createCoreAutoSetting(coreFlagRender.call(this,section_id,option_index,this.cfgvalue(section_id)),readonly);
+        };
         o.parse = function() { return Promise.resolve(); };
 
 
@@ -2846,7 +2854,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=280'}), loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=290'}), loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

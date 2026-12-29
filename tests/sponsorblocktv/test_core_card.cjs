@@ -23,6 +23,8 @@ function E(tag,attrs={},children=[]){
     replaceChildren(...items){this.children=items.flat(Infinity);},
     appendChild(item){this.children.push(item);},
     setAttribute(k,v){this.attrs[k]=v;},
+    addEventListener(k,v){this.attrs[k]=v;},
+    querySelector(sel){return sel==='input[type="checkbox"]'?this.children.find(x=>x.tag==='input'&&x.attrs.type==='checkbox'):null;},
     get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
   };
   n.replaceChildren(children);
@@ -57,16 +59,46 @@ const transport={exec:async (cmd,args)=>{
 }};
 const doc={documentElement:{lang:'en'},getElementById:id=>nodes.get(id)};
 const win={fetch:async()=>({ok:true,json:async()=>vi}),setTimeout:()=>7,clearTimeout:()=>{}};
+function nativeFlag(){
+  return E('div',{class:'cbi-checkbox'},[
+    E('input',{type:'checkbox',id:'native-checkbox'}),
+    E('label',{for:'native-checkbox'})
+  ]);
+}
+// Exercise the real option-configuration statements with a native Flag delegate.
+const optionStart=source.indexOf("o = s.taboption('general', form.Flag, '_core_auto_update'");
+const optionEnd=source.indexOf("o.parse = function() { return Promise.resolve(); };",optionStart);
+assert(optionStart>0&&optionEnd>optionStart);
+const flagBlock=source.slice(optionStart,optionEnd+'o.parse = function() { return Promise.resolve(); };'.length);
+const marker={kind:'native Flag'};
+let delegateArgs,tabArgs,configuredReadonly;
+const nativeOption={map:{readonly:false},renderWidget(section,index,cfg){
+  delegateArgs=[section,index,cfg];return marker;
+}};
+const configure=new Function('s','form','tr','lastCoreStatus','createCoreAutoSetting','o',flagBlock+'\nreturn o;');
+const FormFlag={};
+const statusFixture={auto_update:true};
+const configured=configure({taboption(...args){tabArgs=args;return nativeOption;}},{Flag:FormFlag},x=>x,statusFixture,(widget,readonly)=>{configuredReadonly=readonly;return widget;});
+assert.equal(tabArgs[1],FormFlag);assert.equal(tabArgs[2],'_core_auto_update');assert.equal(tabArgs[3],'Automatically update Core');
+assert(tabArgs[4].includes('Changes are saved immediately.'));
+assert.equal(configured.default,'1');
+assert.equal(configured.renderWidget('settings',0),marker);assert.deepEqual(delegateArgs,['settings',0,'1']);assert.equal(configuredReadonly,false);
+statusFixture.auto_update=false;configured.map.readonly=true;
+configured.renderWidget('settings',0);assert.deepEqual(delegateArgs,['settings',0,'0']);assert.equal(configuredReadonly,true);
+assert(configured.parse() instanceof Promise);
+const style=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
+assert(!style.includes('sbtv-core-auto-'));
 const app=new Function('rpc','fs','L','E','document','window',factory)({declare:()=>()=>{}},transport,{resource:x=>x},E,doc,win);
 (async()=>{
- const panel=app.createCorePanel(), setting=app.createCoreAutoSetting();app.bindMap();
+ const panel=app.createCorePanel(), setting=app.createCoreAutoSetting(nativeFlag(),false);app.bindMap();
  assert(setting._sbtvAutoToggle.disabled);
- assert.equal(setting.children[0].tag,'label');
- assert.equal(setting.children[0].attrs.for,'sbtv-core-auto');
- assert.equal(setting.children[0].children[1],setting._sbtvAutoToggle);
- assert.equal(setting.children[0].children[0].textContent,'Automatically update Core');
- assert(setting.children[1].textContent.includes('Changes are saved immediately.'));
- assert.equal(setting._sbtvAutoToggle.attrs['aria-describedby'],setting.children[1].attrs.id);
+ assert.equal(setting.attrs.class,'cbi-checkbox');
+ assert.equal(setting.children[0],setting._sbtvAutoToggle);
+ assert.equal(setting.children[1].tag,'label');
+ assert.equal(setting.children[1].attrs.for,setting._sbtvAutoToggle.attrs.id);
+ assert.equal(setting._sbtvAutoToggle.attrs['aria-label'],'Automatically update Core');
+ assert.equal(setting.children[2],setting._sbtvAutoFeedback);
+ assert(source.includes("tr('Changes are saved immediately.')"));
  assert.equal(panel.children[0].textContent,'SponsorBlockTV components');
  assert.deepEqual(app.parseComponentVersions(packages),{luci:'0.2.0-r15',backend:'0.2.0-r19'});
  assert.throws(()=>app.parseComponentVersions('bad=value'));
@@ -175,33 +207,34 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  doc.documentElement.lang='vi';await app.loadAppLanguage();value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1};
  assert(await app.coreReadiness(true));assert.equal(badge.textContent,vi['Ready']);assert(summary.textContent.includes(vi['Core']+'0.2.0-r1'));assert(summary.textContent.includes(vi['Architecture']+'mipsel_24kc'));assert(summary.textContent.includes(vi['Check for Core updates']));
  value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1,auto_update:true,auto_update_waiting:true};
- assert(await app.coreReadiness(true));assert(nodes.get('sbtv-core-auto').checked);
+ assert(await app.coreReadiness(true));assert(setting._sbtvAutoToggle.checked);
  assert(!summary.textContent.includes(vi['Automatically update Core']));
  assert(!summary.children.some(n=>n===setting));
- assert.equal(setting._sbtvAutoToggle,nodes.get('sbtv-core-auto'));
- assert(source.includes("s.taboption('general', form.DummyValue, '_core_auto_update', '')"));
+ assert.equal(setting._sbtvAutoToggle,setting.querySelector('input[type="checkbox"]'));
+ assert(source.includes("s.taboption('general', form.Flag, '_core_auto_update', tr('Automatically update Core')"));
+ assert(source.includes('coreFlagRender.call(this,section_id,option_index,this.cfgvalue(section_id))'));
  assert(source.includes('o.parse = function() { return Promise.resolve(); }'));
  assert(feedback.textContent.includes(vi['Core downloaded. Stop the service once, apply the update, then start it.']));
  value={...value,revision:5}; assert(await app.coreReadiness(true));
  assert(feedback.textContent.includes(vi['Core downloaded. Waiting for safe activation. The update starts automatically when safe, or stop the service to update immediately.']));
- let toggle=nodes.get('sbtv-core-auto');toggle.checked=false;
+ let toggle=setting._sbtvAutoToggle;toggle.checked=false;
  await toggle.attrs.change({target:toggle});
- assert(!nodes.get('sbtv-core-auto').checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-off'));
- toggle=nodes.get('sbtv-core-auto');toggle.checked=true;await toggle.attrs.change({target:toggle});
- assert(nodes.get('sbtv-core-auto').checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-on'));
+ assert(!setting._sbtvAutoToggle.checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-off'));
+ toggle=setting._sbtvAutoToggle;toggle.checked=true;await toggle.attrs.change({target:toggle});
+ assert(setting._sbtvAutoToggle.checked);assert(calls.some(([p,c])=>p.endsWith('sponsorblocktv-core')&&c==='auto-on'));
  // An automatic download must not disable the user's opt-out control.
  value={...value,operation_state:'downloading',operation_kind:'auto',download_bytes:10,download_total:100};
  assert(await app.coreReadiness(true));
  assert(nodes.get('sbtv-core-check').disabled);
- assert(!nodes.get('sbtv-core-auto').disabled);
- toggle=nodes.get('sbtv-core-auto');toggle.checked=false;await toggle.attrs.change({target:toggle});
- assert(!nodes.get('sbtv-core-auto').checked);
- assert(!nodes.get('sbtv-core-auto').disabled);
+ assert(!setting._sbtvAutoToggle.disabled);
+ toggle=setting._sbtvAutoToggle;toggle.checked=false;await toggle.attrs.change({target:toggle});
+ assert(!setting._sbtvAutoToggle.checked);
+ assert(!setting._sbtvAutoToggle.disabled);
  // A settings re-render must retain the manager-owned state; a rejected
  // write stays unchecked, and the error appears beside the settings control.
  value={...value,operation_state:'',operation_kind:''};
  await app.coreReadiness(true);
- const remounted=app.createCoreAutoSetting();
+ const remounted=app.createCoreAutoSetting(nativeFlag(),false);
  assert(!remounted._sbtvAutoToggle.checked);
  assert(!remounted._sbtvAutoToggle.disabled);
  autoFail=true; remounted._sbtvAutoToggle.checked=true;
@@ -210,6 +243,13 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(remounted._sbtvAutoFeedback.textContent.includes(vi['Could not change automatic Core updates']));
  assert(!feedback.textContent.includes(vi['Could not change automatic Core updates']));
  autoFail=false;
+ const readOnly=app.createCoreAutoSetting(nativeFlag(),true);
+ assert(readOnly._sbtvAutoToggle.disabled);
+ const writesBefore=calls.filter(([p,c])=>p.endsWith('sponsorblocktv-core')&&(c==='auto-on'||c==='auto-off')).length;
+ readOnly._sbtvAutoToggle.checked=true;
+ await readOnly._sbtvAutoToggle.attrs.change({target:readOnly._sbtvAutoToggle});
+ assert.equal(calls.filter(([p,c])=>p.endsWith('sponsorblocktv-core')&&(c==='auto-on'||c==='auto-off')).length,writesBefore);
+ assert(!readOnly._sbtvAutoToggle.checked);
 
  assert(source.includes("[dashboardHeading,corePanel]), node"));
  assert(source.includes('dashboardHeading.replaceChildren(...headingNodes)'));
