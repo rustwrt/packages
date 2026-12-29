@@ -1,17 +1,16 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Independent service: closing LuCI never stops update checks. No network or
-# activation when disabled. Do not consume a service restart or force a TV off.
+# Independent service. Read-only readiness polling does not authorize activation.
 set -u
 manager=/usr/sbin/sponsorblocktv-core
 next=0
 retry_apply=0
+legacy_retry=0
 while :; do
-    # Monotonic cadence is independent of NTP corrections.
     read -r up _ < /proc/uptime
     now=${up%%.*}
     if ! "$manager" auto-enabled; then
-        next=0; retry_apply=0; sleep 60; continue
+        next=0; retry_apply=0; legacy_retry=0; sleep 10; continue
     fi
     if [ "$now" -ge "$next" ]; then
         rc=0
@@ -20,15 +19,24 @@ while :; do
             0|76) next=$((now+1800));;
             *) next=$((now+300));;
         esac
+        legacy_retry=$((now+60))
     elif [ "$now" -ge "$retry_apply" ]; then
-        # Cached candidate is reverified before activation. Running or unknown
-        # service means return 76 immediately, without network access.
-        rc=0
-        "$manager" auto-apply || rc=$?
-        case "$rc" in
-            0|76|75) ;;
-            *) retry_apply=$((now+300));;
-        esac
+        hint=0
+        "$manager" auto-pending-status || hint=$?
+        # A stopped service or a new Core's positive scheduling hint can
+        # attempt activation promptly. Older running engines have no hint;
+        # retain the slower bounded retry for old/false hints so a transient
+        # missed window cannot leave a staged update indefinitely abandoned.
+        if [ "$hint" = 0 ] || { { [ "$hint" = 2 ] || [ "$hint" = 76 ]; } && [ "$now" -ge "$legacy_retry" ]; }; then
+            rc=0
+            "$manager" auto-apply || rc=$?
+            case "$rc" in
+                0|76|75) retry_apply=$((now+3));;
+                *) retry_apply=$((now+300));;
+            esac
+            legacy_retry=$((now+60))
+        fi
     fi
-    sleep 60
+    # Cheap pending check; no archive download/hash until actual apply.
+    sleep 3
 done

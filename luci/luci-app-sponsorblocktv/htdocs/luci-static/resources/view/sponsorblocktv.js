@@ -139,7 +139,7 @@ function deviceDiagnosticRows(d,source,core,versions){
     if(compatible==='compatible'&&core.protocol_api===1)status('Component compatibility','Compatible');
     else if(['backend','luci','missing'].includes(compatible)||(Number.isInteger(core.protocol_api)&&core.protocol_api!==1))status('Component compatibility','Incompatible');
     if(typeof core.auto_update==='boolean')status('Automatically update Core',core.auto_update?'On':'Off');
-    if(core.auto_update_waiting===true)status('Core activation','Core downloaded. Waiting for a safe activation window.');
+    if(core.auto_update_waiting===true)status('Core activation','Core downloaded. Waiting for safe activation. The update starts automatically when safe, or stop the service to update immediately.');
     group='Performance';
     num('_diagnostic_rpc_ms','LuCI status response time',120000,' ms');
     // Optional telemetry: render only finite, bounded values from Core; old
@@ -1175,7 +1175,7 @@ function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
     if(!versionAtLeast(versions.luci,'0.2.0-r15'))return 'luci';
-    if(!versionAtLeast(versions.backend,'0.2.0-r17'))return 'backend';
+    if(!versionAtLeast(versions.backend,'0.2.0-r18'))return 'backend';
     return 'compatible';
 }
 var coreStates={
@@ -1245,7 +1245,7 @@ function pendingCoreLabel(value){
     var installed=coreVersion(value);
     if(installed!=='\u2014'&&!versionAtLeast(installed,'0.2.0-r5'))
         return 'Core downloaded. Stop the service once, apply the update, then start it.';
-    return 'Core downloaded. Waiting for a safe activation window.';
+    return 'Core downloaded. Waiting for safe activation. The update starts automatically when safe, or stop the service to update immediately.';
 }
 function setCoreBadge(kind,label){
     var badge=document.getElementById('sbtv-core-badge');
@@ -1320,6 +1320,7 @@ function progressCore(node,label,value){
     }
 }
 var coreHistoryOpen=false;
+var coreAutoSuccessUntil=0,coreAutoSuccessVersion='';
 function historyDate(epoch){
     if(!Number.isInteger(epoch)||epoch<1577836800||epoch>9999999999)return '';
     return new Date(epoch*1000).toLocaleString();
@@ -1376,7 +1377,8 @@ function renderCoreHistory(summary,value){
 function renderReadyCore(summary,value){
     var check=renderComponentSummary(summary,value,'enabled');
     if(!check)return;
-    setCoreBadge('ready','Ready');
+    var waiting=value.auto_update_waiting===true&&versionAtLeast(coreVersion(value),'0.2.0-r5');
+    setCoreBadge(waiting?'waiting':'ready',waiting?'Waiting for safe activation':'Ready');
     if(value.available_version&&!['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
         var update=E('button',{type:'button',id:'sbtv-core-update',class:'btn cbi-button cbi-button-apply sbtv-core-update',click:async function(){
             if(coreUpdateBusy||coreCheckBusy)return;
@@ -1429,9 +1431,16 @@ async function coreReadiness(skipAuto,allowOperations=true){
         try{value=JSON.parse(await execOutput('/usr/sbin/sponsorblocktv-core',['status']));}
         catch(e){value={state:'unavailable'};}
     }
+    var precedingCore=lastCoreStatus;
     lastCoreStatus=value;
+    if(precedingCore.auto_update_waiting===true && value.state==='ready' &&
+       value.last_result==='ready' && value.auto_update_waiting!==true &&
+       coreVersion(precedingCore)!=='\u2014' && coreVersion(value)!==coreVersion(precedingCore) &&
+       versionAtLeast(coreVersion(value),coreVersion(precedingCore))){
+        coreAutoSuccessVersion=coreVersion(value);coreAutoSuccessUntil=Date.now()+10000;
+    }
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r17 or newer required',luci:'LuCI App 0.2.0-r15 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 0.2.0-r18 or newer required',luci:'LuCI App 0.2.0-r15 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
         coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
@@ -1442,10 +1451,16 @@ async function coreReadiness(skipAuto,allowOperations=true){
     var state=value?.state||'failed';
     if(value.schema!==1&&state!=='unavailable')state='incompatible_backend';
     var operation=value.operation_kind==='check'?'':value.operation_state;
-    var activeStage=['downloading','verifying','installing'].includes(operation)?operation:'';
+    var activeStage=['downloading','verifying','installing','awaiting_safe'].includes(operation)?operation:'';
     if(state==='ready'&&value.protocol_api!==1)state='incompatible_core';
     if(state==='ready'){
         lastCoreResult=value.last_result||'';
+        if(activeStage==='awaiting_safe'){
+            setCoreBadge('waiting','Waiting for safe activation');
+            renderComponentSummary(summary,value,'disabled',value.operation_kind==='auto');
+            actionFeedback(node,tr(pendingCoreLabel(value)),'info',true);
+            return true;
+        }
         if(activeStage){
             setCoreBadge('busy',{downloading:'Downloading',verifying:'Verifying',installing:'Installing'}[activeStage]);
             renderComponentSummary(summary,value,'disabled',value.operation_kind==='auto');
@@ -1457,6 +1472,8 @@ async function coreReadiness(skipAuto,allowOperations=true){
             renderReadyCore(summary,value);
             if(value.auto_update_waiting===true){
                 actionFeedback(node,tr(pendingCoreLabel(value)),'info',true);
+            }else if(coreAutoSuccessVersion===coreVersion(value)&&Date.now()<coreAutoSuccessUntil){
+                actionFeedback(node,tr('Core updated successfully')+' · '+coreAutoSuccessVersion,'success',true);
             }
             if(['incompatible_core','update_required','signature_invalid','failed','trust_key_missing','unsupported_arch'].includes(lastCoreResult)){
                 actionFeedback(node,tr({incompatible_core:'Latest Core release is incompatible; keeping installed Core',update_required:'Compatible Core release required; keeping installed Core',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core',trust_key_missing:'Waiting for a signed SponsorBlockTV Core release',unsupported_arch:'Latest Core release is incompatible; keeping installed Core'}[lastCoreResult]),'error',true);
@@ -2774,7 +2791,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=260'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=270'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

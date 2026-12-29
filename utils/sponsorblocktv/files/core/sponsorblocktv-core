@@ -160,6 +160,18 @@ pending_id() {
     is_digest "$candidate" && private_dir "$ROOT/releases/$candidate" || return 1
     printf '%s\n' "$candidate"
 }
+# Local scheduling only; the subsequent auto-apply repeats signature,
+# digest, ABI, candidate and real handoff verification under its locks.
+# 0: try now, 1: no pending, 2: old/unknown engine, 76: wait for hint.
+auto_pending_status() {
+    auto_enabled && pending_id >/dev/null || return 1
+    service_absent && return 0
+    local old hint
+    old=$(current_id) || return 2
+    hint=$(OPENSSL_CONF=/dev/null timeout 2 "$ROOT/releases/$old/sponsorblocktv-engine" rpc '{"v":1,"id":"manager-ready-hint","method":"health","params":{}}' 2>/dev/null |
+        jsonfilter -e '@.result.handoff_ready_hint' 2>/dev/null) || return 2
+    case "$hint" in true) return 0;; false) return 76;; *) return 2;; esac
+}
 trusted_key() {
     [ -f "$KEY" ] && [ ! -L "$KEY" ] && [ "$(stat -c '%u:%a' "$KEY")" = 0:644 ]
 }
@@ -324,8 +336,8 @@ status() {
     if [ "$auto" = true ] && pending_id >/dev/null; then waiting=true; fi
     if [ -f "$RUNTIME/state" ] && [ ! -L "$RUNTIME/state" ]; then
         result=$(cat "$RUNTIME/state")
-        case "$result" in downloading|verifying|installing|unsupported_arch|incompatible_core|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
-        case "$result" in downloading|verifying|installing)
+        case "$result" in downloading|verifying|installing|awaiting_safe|unsupported_arch|incompatible_core|update_required|signature_invalid|trust_key_missing|failed|ready|not_installed) ;; *) result=failed;; esac
+        case "$result" in downloading|verifying|installing|awaiting_safe)
             if (flock -n 8) 8>"$RUNTIME/lock"; then result=failed; else operation=$result; fi;;
         esac
     fi
@@ -635,6 +647,7 @@ install_core() {
         if ! flock -n 5 || ! auto_enabled; then state ready; return 76; fi
         if ! flock -n 6 || ! service_absent; then
             exec 6>&-
+            state awaiting_safe
             if hot_activate "$id"; then :; else
                 rc=$?
                 if [ "$rc" = 76 ]; then state ready; else state failed; fi
@@ -642,6 +655,7 @@ install_core() {
             fi
         fi
     fi
+    state installing
     old=$(current_id 2>/dev/null || :)
     if ! activate "$id" || ! installed_compatible; then
         if [ -n "$old" ]; then activate "$old" || :; else rm -f "$ROOT/current"; fi
@@ -719,6 +733,7 @@ case "${1:-}" in
     auto) [ "$#" = 1 ] && install_core auto;;
     auto-request) [ "$#" = 1 ] && install_core auto prefer-staged;;
     auto-apply) [ "$#" = 1 ] && install_core auto staged;;
+    auto-pending-status) [ "$#" = 1 ] && auto_pending_status;;
     rollback) [ "$#" = 1 ] && rollback_core;;
-    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-request|auto-apply" >&2; exit 2;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-request|auto-apply|auto-pending-status" >&2; exit 2;;
 esac

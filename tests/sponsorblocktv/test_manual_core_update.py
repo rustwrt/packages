@@ -22,7 +22,7 @@ class ManualCoreUpdate(unittest.TestCase):
             'printf "%s\\n" "$1" >> "$TEST_CALLS"\n'
             'case "$1" in\n'
             ' auto-enabled) exit "$TEST_PREF";;\n'
-            ' auto) exit "$TEST_RC";;\n'
+            ' auto-request) exit "$TEST_RC";;\n'
             ' update|check-now) exit "$TEST_RC";;\n'
             ' status) echo "{\\\"state\\\":\\\"ready\\\"}";;\n'
             ' *) exit 2;;\n'
@@ -57,16 +57,16 @@ class ManualCoreUpdate(unittest.TestCase):
         self.fail("Installer did not complete")
 
     def test_opted_in_manual_update_uses_existing_hot_handoff(self):
-        self.assertEqual(self.invoke(), ("DONE", ["auto-enabled", "auto"]))
+        self.assertEqual(self.invoke(), ("DONE", ["auto-enabled", "auto-request"]))
 
     def test_deferred_is_not_failure(self):
-        self.assertEqual(self.invoke(result=76), ("DEFERRED", ["auto-enabled", "auto"]))
+        self.assertEqual(self.invoke(result=76), ("DEFERRED", ["auto-enabled", "auto-request"]))
 
     def test_busy_is_not_failure(self):
-        self.assertEqual(self.invoke(result=75), ("BUSY", ["auto-enabled", "auto"]))
+        self.assertEqual(self.invoke(result=75), ("BUSY", ["auto-enabled", "auto-request"]))
 
     def test_verification_failure_reports_failure(self):
-        self.assertEqual(self.invoke(result=1), ("FAIL", ["auto-enabled", "auto", "status"]))
+        self.assertEqual(self.invoke(result=1), ("FAIL", ["auto-enabled", "auto-request", "status"]))
 
     def test_opt_out_is_never_changed(self):
         self.assertEqual(self.invoke(pref=1), ("DONE", ["auto-enabled", "update"]))

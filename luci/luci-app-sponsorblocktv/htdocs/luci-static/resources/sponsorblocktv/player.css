@@ -517,8 +517,8 @@
 .sbtv-core-available { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid var(--sbtv-border); }
 .sbtv-core-feedback { margin-top:8px; overflow-wrap:anywhere; }
 .sbtv-core-feedback:empty { display:none; }
-.sbtv-core-ready[data-kind=busy] { color:#9a6700; }
-.sbtv-core-ready[data-kind=busy] .sbtv-core-ready-label { background:rgba(225,161,0,.15)!important; }
+.sbtv-core-ready[data-kind=busy], .sbtv-core-ready[data-kind=waiting] { color:#9a6700; }
+.sbtv-core-ready[data-kind=busy] .sbtv-core-ready-label, .sbtv-core-ready[data-kind=waiting] .sbtv-core-ready-label { background:rgba(225,161,0,.15)!important; }
 .sbtv-core-ready[data-kind=error] { color:#b42318; }
 .sbtv-core-ready[data-kind=error] .sbtv-core-ready-label { background:rgba(180,35,24,.12)!important; }
 .sbtv-core-progress { display:block; width:100%; margin-top:8px; height:6px; }

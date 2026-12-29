@@ -91,6 +91,27 @@ class AutoUpdate(unittest.TestCase):
         self.assertTrue(self.status()["auto_update_waiting"])
         self.assertEqual(self.run_manager("auto-off").returncode,0)
         self.assertFalse(self.status()["auto_update_waiting"])
+    def test_pending_readiness_hint_is_advisory_no_download(self):
+        self.assertEqual(self.run_manager("auto-pending-status").returncode,1)
+        self.runtime.mkdir(mode=0o700);self.core.mkdir(mode=0o700)
+        rel=self.core/"releases";rel.mkdir(mode=0o700)
+        old=rel/("b"*64);old.mkdir(mode=0o700)
+        new=rel/("a"*64);new.mkdir(mode=0o700)
+        (self.core/"current").symlink_to("releases/"+old.name)
+        pending=self.runtime/"auto-pending";pending.write_text(new.name+"\n");pending.chmod(0o600)
+        self.assertEqual(self.run_manager("auto-pending-status").returncode,0) # stopped
+        self.service.write_text('{"sponsorblocktv":{}}')
+        self.shell("jsonfilter",'''#!/bin/sh
+python3 -c 'import json,sys; v=json.load(sys.stdin).get("result",{}).get("handoff_ready_hint"); print(str(v).lower() if v is not None else "")'
+''')
+        for hint,expected in [(False,76),(None,2),(True,0)]:
+            exe=old/"sponsorblocktv-engine"
+            exe.write_text("#!/bin/sh\nprintf '%s\\n' '"+json.dumps({"ok":True,"result":{"handoff_ready_hint":hint}})+"'\n")
+            exe.chmod(0o755)
+            self.assertEqual(self.run_manager("auto-pending-status").returncode,expected)
+        self.assertEqual(self.run_manager("auto-off").returncode,0)
+        self.assertEqual(self.run_manager("auto-pending-status").returncode,1)
+        self.assertFalse((self.d/"network-called").exists())
     def test_preference_lock_failure_is_not_saved(self):
         self.assertEqual(self.run_manager("auto-off").returncode,0)
         lock=self.runtime/"preference.lock"
