@@ -78,13 +78,17 @@ class DirectFinalTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_direct_final_has_one_reusable_publish_job_and_small_batches_skip_dispatch(self):
+    def test_direct_final_preserves_incremental_dispatch_for_all_batch_sizes(self):
         build = (ROOT / ".github/workflows/build-packages.yml").read_text()
         final = build.split("\n  publish-final:", 1)[1]
         self.assertIn("uses: ./.github/workflows/incremental-publish.yml", final)
         self.assertIn("direct_final: true", final)
         self.assertIn("rotate_stable: ${{ needs.build.result == 'success' }}", final)
-        self.assertIn("needs.plan.outputs.final_only != 'true'", build)
+        self.assertNotIn("final_only", build)
+        dispatch = build.split("- name: Dispatch incremental package publication", 1)[1].split("\n  publish-final:", 1)[0]
+        self.assertIn("if: success() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || (inputs.publish_stable == true && inputs.build_packages == ''))", dispatch)
+        self.assertIn("python ci/publisher_trigger.py dispatch", dispatch)
+        self.assertIn("needs: [plan, build]", final)
         self.assertNotIn("runs-on:", final)
         pub = (ROOT / ".github/workflows/incremental-publish.yml").read_text()
         self.assertIn("workflow_call:", pub)
