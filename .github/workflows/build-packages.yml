@@ -456,6 +456,7 @@ jobs:
         run: python3 ci/build_ownership.py reconcile-prerequisites --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --head "$GITHUB_SHA" --attempt "$GITHUB_RUN_ATTEMPT"
 
   publish-final:
+    name: Final
     needs: [plan, build, recovery]
     # Reconcile, publish and recreate on one serialized publisher runner.
     # Failed shards may still publish eligible partial outputs, never rotate.

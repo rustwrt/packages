@@ -31,7 +31,7 @@ class DirectFinalTests(unittest.TestCase):
         ]}}
         self.jobs = [{"name": name, "status": "completed", "conclusion": "success"}
                      for name in ("preflight", "plan", "Build APK (all)", "Build IPK (all)")]
-        self.jobs.append({"name": "publish-final / Publish stable", "status": "in_progress", "conclusion": None})
+        self.jobs.append({"name": "Final / Publish stable", "status": "in_progress", "conclusion": None})
 
     def verify(self):
         def read(repo, path, *_):
@@ -81,6 +81,7 @@ class WorkflowTests(unittest.TestCase):
     def test_direct_final_preserves_incremental_dispatch_for_all_batch_sizes(self):
         build = (ROOT / ".github/workflows/build-packages.yml").read_text()
         final = build.split("\n  publish-final:", 1)[1]
+        self.assertIn("name: Final", final)
         self.assertIn("uses: ./.github/workflows/incremental-publish.yml", final)
         self.assertIn("direct_final: true", final)
         self.assertIn("rotate_stable: ${{ needs.build.result == 'success' }}", final)
