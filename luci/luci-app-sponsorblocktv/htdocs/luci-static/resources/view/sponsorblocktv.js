@@ -455,6 +455,13 @@ function showDebugEvents(id,name,onBack){
     ]);
     buttons();
 }
+// Connection badge remains independent from playback and never adds speculative states.
+function renderConnectionState(node,presentation){
+    stableText(node,presentation.label);
+    var attrs={'data-connection':presentation.status,'data-connected':String(presentation.connected),'aria-label':presentation.aria};
+    for(var key of Object.keys(attrs))if(node.getAttribute(key)!==attrs[key])node.setAttribute(key,attrs[key]);
+    if(node.title!==presentation.reason)node.title=presentation.reason;
+}
 // Idle/unknown are internal playback states, not visible playback labels.
 function renderPlaybackState(node,connected,value){
     var playback = { '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
@@ -609,7 +616,7 @@ function animatedDetails(label,children,initialOpen) {
 }
 function createLivePlayer(openAdd) {
 	var cards = Object.create(null);
-	var summary = E('p', { 'role': 'status', 'aria-live': 'polite' }, [ tr('Waiting for live TV status...') ]);
+	var summary = E('p', { 'role': 'status', 'aria-live': 'polite' });
 	var content = E('div', {'class':'sbtv-live-grid'});
     var addAction=E('button',{type:'button','class':'btn cbi-button cbi-button-action','click':openAdd,'aria-label':tr('Add TV')},[liveIcon('plus'),E('span',{},[tr('Add TV')])]);
 	var panel = E('section', { 'class': 'cbi-section sbtv-panel sbtv-live-section', 'aria-labelledby':'sbtv-live-title' }, [
@@ -627,7 +634,7 @@ function createLivePlayer(openAdd) {
         return Math.floor(s/3600)+' '+tr('hr')+' '+String(Math.floor(s/60)%60).padStart(2,'0')+' '+tr('min')+' '+String(s%60).padStart(2,'0')+' '+tr('sec');
     }
 	function createCard(id) {
-		var title = E('strong', {'class':'sbtv-tv-name'}), state = E('span', {'class':'sbtv-tv-status'}), playbackState = E('span', {'class':'sbtv-tv-playback'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer' });
+		var title = E('strong', {'class':'sbtv-tv-name'}), state = E('span', {'class':'label sbtv-tv-status','role':'status','aria-live':'polite','aria-atomic':'true'}), playbackState = E('span', {'class':'sbtv-tv-playback'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer' });
 		var mediaQuality=E('span',{'class':'label sbtv-media-quality'});
 		var author = E('div', { 'class':'sbtv-author','style': 'opacity:.75;font-size:.9em' });
 		var image = E('img', { 'alt': tr('Video thumbnail'), 'referrerpolicy': 'no-referrer', 'style': 'width:clamp(88px,30%,140px);flex:0 0 auto;aspect-ratio:16/9;object-fit:cover;display:none' });
@@ -637,7 +644,6 @@ function createLivePlayer(openAdd) {
 		var volume = E('input', { 'type': 'range', 'min': 0, 'max': 100, 'step': 1, 'aria-label': tr('Volume'), 'style': 'width:100%;min-width:0;margin:0' });
 		var volText = E('span', {'class':'sbtv-volume-value'}), feedback = E('div', { 'role': 'status', 'aria-live': 'polite', 'style': 'display:none' });
 		var current = {}, busy = false, activeButton = null, seekEditing = false, volumeEditing = false, buttons = [];
-        var nameSource=E('small',{class:'sbtv-tv-name-source',style:'display:none'});
         var diagnosticBtn=E('button',{type:'button',class:'btn cbi-button sbtv-diagnostic-trigger',title:tr('TV diagnostics'),'aria-label':tr('TV diagnostics'),'aria-haspopup':'dialog',click:function(){showTVDiagnostics(function(){return node?.isConnected?current:{connection:'disconnected',connection_reason:'unavailable'};},id,currentTVName(current).name);}},[E('span',{'aria-hidden':'true',class:'sbtv-diagnostic-icon'},['i'])]);
 		async function send(action, value, button, payload) {
 			if (busy || current.connection !== 'connected' || current.command_pending) return;
@@ -955,9 +961,9 @@ function createLivePlayer(openAdd) {
             stableText(periodNote,chosen?formatPeriodNote(chosen):'');
             periodNote.style.display=chosen?'':'none';
             statBody.style.display=totals?'':'none';
-            var title=chosen?{day:'Today',week:'This week',month:'This month'}[periodSelected]:(totals?(d.lifetime_stats?'Lifetime statistics':'Session statistics'):'Statistics unavailable');
+            var title=chosen?'Statistics':(totals?(d.lifetime_stats?(periods?'Statistics':'Lifetime statistics'):'Session statistics'):'Statistics unavailable');
             stableText(statsTitle,tr(title));
-            statsTitle.style.display=chosen?'none':'';
+            statsTitle.style.display='';
             if(!totals)return;
             ['ad_skips','ad_mutes','skips'].forEach(function(k){
                 stableText(statValues[k],String(Math.max(0,Math.floor(Number(totals[k])||0))));
@@ -1048,7 +1054,7 @@ function createLivePlayer(openAdd) {
         ]);
         connectedBody.inert=true;
 		var node = E('div', { 'class':'ifacebox sbtv-live-card sbtv-enter','data-connected':'false', 'style': 'border:1px solid rgba(128,128,128,.35);padding:12px;margin:12px 0;min-width:0;overflow-wrap:anywhere' }, [
-			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,nameSource,E('div',{'class':'sbtv-tv-state-row'},[state,playbackState])])]),E('div',{class:'sbtv-tv-header-actions'},[diagnosticBtn,settingsBtn])]),
+			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,E('div',{'class':'sbtv-tv-state-row'},[state,playbackState])])]),E('div',{class:'sbtv-tv-header-actions'},[diagnosticBtn,settingsBtn])]),
             connectedBody,stats
         ]);
 		function update(d) {
@@ -1057,16 +1063,10 @@ function createLivePlayer(openAdd) {
             if(!policyBusy && d.policy_overrides)policyCache=Object.assign({},d.policy_overrides);
 			var displayName=currentTVName(d);
             stableText(title,displayName.name);
-            stableText(nameSource,tvNameSourceLabel(displayName.source));
-            nameSource.style.display=nameSource.textContent?'':'none';
             var presentation = connectionPresentation(d.connection,d.connection_reason);
             var connected = presentation.connected;
-            stableText(state,presentation.label);
-            state.setAttribute('data-connection',presentation.status);
-            state.title=presentation.reason;
-            state.setAttribute('aria-label',presentation.aria);
+            renderConnectionState(state,presentation);
             renderPlaybackState(playbackState,connected,d.playback);
-            state.setAttribute('data-connected',connected?'true':'false');
             node.setAttribute('data-connected',connected?'true':'false');
             connectedBody.hidden=!connected;
             connectedBody.inert=!connected;
@@ -2234,8 +2234,7 @@ function handlePair(ev) {
         var hint=document.getElementById('sbtv-pair-progress');if(hint){hint.textContent='';hint.style.display='none';}
         actionFeedback(status,tr('Saving TV configuration...'),'busy');
         return saveTV(result.screen_id,result.name,'0',pairedNameSource(result)).then(async function(){
-            var generic=['default','generic'].includes(pairedNameSource(result));
-            actionFeedback(status,tr(generic?'TV added. YouTube did not provide a distinct name. Rename it in TVs.':'TV added successfully.'),'success',true);
+            actionFeedback(status,tr('TV added successfully.'),'success',true);
             await refreshAddedTV(false,status);
         }).catch(function(err){
             setPairMethod('manual',false);
@@ -2289,8 +2288,7 @@ return view.extend({
 		m = new form.Map('sponsorblocktv', tr('SponsorBlockTV'),
 			tr('SponsorBlock for YouTube TV and Cast.'));
 
-		s = m.section(form.GridSection, 'device', tr('TVs'),
-			tr('Manage paired TVs and Cast receivers.'));
+		s = m.section(form.GridSection, 'device', tr('TVs'));
 		s.addremove = true;
 		s.anonymous = true;
 		s.sortable = true;
@@ -2436,8 +2434,6 @@ return view.extend({
 		var scanButton, scanBusy = false;
 		var discoverBox = E('details', { 'class': 'cbi-section sbtv-panel sbtv-discover-panel', 'aria-labelledby':'sbtv-discover-title' }, [
 			E('summary', {'class':'sbtv-panel-title','id':'sbtv-discover-title'}, [ tr('Discover TVs on local network'), E('span',{'class':'sbtv-disclose-indicator','aria-hidden':'true'},['⌄']) ]),
-			E('p', { 'class': 'cbi-section-descr' }, [ tr('Find TVs on LAN.') ]),
-
 			scanButton = E('button', { 'id': 'sbtv-scan-button', 'type': 'button', 'class': 'btn cbi-button cbi-button-action',
 				'click': function(ev) {
 					if (ev) { ev.preventDefault(); ev.stopPropagation(); }
@@ -2935,7 +2931,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=320'}), loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=321'}), loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderPlaybackState,loadAppLanguage,autoMuteMode,debugEventSnapshot,renderAdSound};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {connectionPresentation,renderConnectionState,renderPlaybackState,loadAppLanguage,autoMuteMode,debugEventSnapshot,renderAdSound};';
 const document={documentElement:{lang:'en'}},window={fetch:async()=>({ok:true,json:async()=>vi})};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},document,window);
 const pending=['connecting','reconnecting','checking','pending','retrying','retry'];
@@ -22,6 +22,20 @@ function check(connected,disconnected,localized){
     assert.deepEqual(app.connectionPresentation('connected','auth_error'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
     for(const value of ['checking','unknown','<script>',null])
         assert.deepEqual(app.connectionPresentation('disconnected',value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
+}
+function checkBadge(){
+    let attrs={}, writes=0;
+    const node={textContent:'',title:'',getAttribute:k=>attrs[k],setAttribute:(k,v)=>{attrs[k]=v;writes++;}};
+    for(const [raw,reason] of [['connected',''],['disconnected','offline'],['checking',''],['reconnecting',''],['connected','']]){
+        const expected=app.connectionPresentation(raw,reason);
+        app.renderConnectionState(node,expected);
+        assert.equal(node.textContent,expected.label);
+        assert.equal(node.title,expected.reason);
+        assert.equal(attrs['aria-label'],expected.aria);
+        assert.equal(attrs['data-connection'],expected.status);
+        assert.equal(attrs['data-connected'],String(expected.connected));
+        const before=writes;app.renderConnectionState(node,expected);assert.equal(writes,before);
+    }
 }
 function checkPlayback(localized){
     const node={textContent:'',style:{},dataset:{},classList:{toggle(name,value){this[name]=value;}}};
@@ -62,11 +76,20 @@ function checkAdSound(localized){
     }
 }
 (async()=>{
-    check('Connected','Disconnected',false);checkPlayback(false);checkAdSound(false);
-    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkPlayback(true);checkAdSound(true);
+    check('Connected','Disconnected',false);checkBadge();checkPlayback(false);checkAdSound(false);
+    document.documentElement.lang='vi';await app.loadAppLanguage();check('Đã kết nối','Đã ngắt kết nối',true);checkBadge();checkPlayback(true);checkAdSound(true);
     assert(!source.includes("tr('Connecting')")&&!css.includes('data-connection=connecting'));
     for(const old of ['Connecting','Connecting...','Reconnecting...','Checking connection...'])assert(!Object.hasOwn(vi,old));
     assert(source.includes('connectionPresentation(d.connection,d.connection_reason)'));
+    assert(source.includes("class':'label sbtv-tv-status")&&source.includes('renderConnectionState(state,presentation)'));
+    assert(css.includes('connection.svg')&&css.includes('connection-off.svg'));
+    assert(!source.includes('sbtv-tv-name-source'),'name source belongs to diagnostics only');
+    for(const redundant of ['Waiting for live TV status...', 'Manage paired TVs and Cast receivers.', 'Find TVs on LAN.', 'TV added. YouTube did not provide a distinct name. Rename it in TVs.'])assert(!source.includes(redundant));
+    for(const useful of ['TV added successfully.', 'Add a TV to start.', 'Add a TV before starting the service.', 'On TV: YouTube > Settings > Link with TV code. Enter the 12-digit code.', 'Scan incomplete. Rescan or pair using the TV code.', 'Scanning local network...'])assert(source.includes(useful));
+    assert(css.includes('.sbtv-section-header p:empty'));
+    assert(source.includes("var title=chosen?'Statistics'")&&source.includes("periods?'Statistics':'Lifetime statistics'"));
+    assert(source.includes('currentTVName(d).source,lastCoreStatus,componentVersions'));
+
     assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
     for(const [policy,mode] of [
       [{mute_ads:'1'},'normal'],[{mute_ads:true},'normal'],

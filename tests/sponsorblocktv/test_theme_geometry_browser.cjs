@@ -52,7 +52,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      const elements={section:panel,card,button,label:q('.sbtv-media-quality'),add:q('.sbtv-section-header > button')};
      const computed={}, equal={};for(const[k,n]of Object.entries(elements)){computed[k]=radius(n);equal[k]=computed[k]===radius(refs[k==='add'?'button':k]);}
      Object.entries(refs).forEach(([k,n])=>{if(k!=='ad')n.remove();});
-     const layout={panel:panel.getBoundingClientRect().width,card:card.getBoundingClientRect().width,button:button.getBoundingClientRect().height,overflow:card.scrollWidth-card.clientWidth,bodyOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,dot:getComputedStyle(q('.sbtv-tv-status'),'::before').borderRadius};
+     const layout={panel:panel.getBoundingClientRect().width,card:card.getBoundingClientRect().width,button:button.getBoundingClientRect().height,overflow:card.scrollWidth-card.clientWidth,bodyOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,connectionRadius:radius(q('.sbtv-tv-status')),labelRadius:radius(elements.label)};
      state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1 && longLabel.getBoundingClientRect().width<=card.clientWidth;
      state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
      state.devices=[tv];await player.refresh();q('.sbtv-tv-header-actions > button:last-child').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');
@@ -108,6 +108,8 @@ document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.c
       const status=q('.sbtv-tv-status'), playback=q('.sbtv-tv-playback'), body=q('.sbtv-live-body');
       phaseChecks.push(status.textContent===label && status.dataset.connection===label.toLowerCase() && card===q('.sbtv-live-card') && body.hidden===(phase!=='connected') && body.inert===(phase!=='connected') && (phase==='connected'?playback.textContent.includes('Playing'):playback.style.display==='none'));
       phaseChecks.push(noUpNext(root));
+      const badgeStyle=getComputedStyle(status,'::before');
+      phaseChecks.push(status.classList.contains('label'),badgeStyle.maskImage.includes(phase==='connected'?'connection.svg':'connection-off.svg'),status.getAttribute('role')==='status',status.getAttribute('aria-live')==='polite',!q('.sbtv-tv-name-source'));
       if(['connecting','checking','reconnecting','pending','retrying','retry'].includes(phase))phaseChecks.push(status.title===''&&status.getAttribute('aria-label')==='Disconnected');
       if(['network_error','auth_error','offline','unavailable','inactive'].includes(phase))phaseChecks.push(status.title.length>0&&status.getAttribute('aria-label').startsWith('Disconnected: '));
       if(phase!=='connected') {const control=q('.sbtv-transport > button'); phaseChecks.push(control.disabled);control.dispatchEvent(new MouseEvent('click'));}
@@ -152,7 +154,7 @@ document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.c
     assert(r.policyGeometry.textFits&&r.policyGeometry.fullHelp&&r.policyGeometry.policyFits, JSON.stringify(r.policyGeometry));
     assert(r.phaseChecks.every(Boolean) && Object.values(r.equal).every(Boolean) && r.tokenCheck,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
     assert(r.layout.button>=44 && r.layout.card<=r.layout.panel && r.layout.overflow<=1,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
-    assert.equal(r.layout.dot,'50%'); assert(r.longContained&&r.adVisible&&r.preserved&&r.modalPresent&&r.modalClosed&&r.commands===0,JSON.stringify(r));
+    assert.equal(r.layout.connectionRadius,r.layout.labelRadius); assert(r.longContained&&r.adVisible&&r.preserved&&r.modalPresent&&r.modalClosed&&r.commands===0,JSON.stringify(r));
     console.log('PASS',theme,dark?'dark':'light',width,JSON.stringify(r.computed),'overflow',r.layout.overflow,'bodyOverflow',r.layout.bodyOverflow); count++;
    }
   }

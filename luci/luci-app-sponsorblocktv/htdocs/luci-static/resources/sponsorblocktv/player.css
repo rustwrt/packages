@@ -21,11 +21,29 @@
 .sbtv-tv-heading { display:flex; align-items:center; gap:10px; min-width:0; }
 .sbtv-tv-heading-text { display:flex; flex-direction:column; gap:3px; min-width:0; }
 .sbtv-tv-name { font-size:1.05em; overflow-wrap:anywhere; }
-.sbtv-tv-status { font-size:.85em; display:inline-flex; align-items:center; gap:6px; font-weight:500; }
-.sbtv-tv-status::before { content:''; width:7px; height:7px; flex:none; background:currentColor; border-radius:50%; }
+/* Use native .label geometry: the theme owns radius, foreground follows theme. */
+.sbtv-tv-status.label {
+    font-size:.85em; display:inline-flex; align-items:center; gap:4px; font-weight:600;
+    min-width:0; max-width:100%; box-sizing:border-box; padding:2px 6px;
+    color:inherit; background:var(--sbtv-soft); border:1px solid rgba(128,128,128,.45);
+    line-height:1.25; text-transform:none; white-space:normal; height:auto; overflow-wrap:anywhere;
+}
+.sbtv-tv-status.label[data-connection=connected] { background:rgba(46,125,50,.12); border-color:var(--sbtv-positive,#2e8540); }
+.sbtv-tv-status::before {
+    content:''; width:1.15em; height:1.15em; flex:none;
+    background:currentColor; mask-position:center; mask-size:contain; mask-repeat:no-repeat;
+    -webkit-mask-position:center; -webkit-mask-size:contain; -webkit-mask-repeat:no-repeat;
+}
+.sbtv-tv-status[data-connection=connected]::before {
+    background:var(--sbtv-positive,#2e8540);
+    -webkit-mask-image:url('icons/connection.svg'); mask-image:url('icons/connection.svg');
+}
+.sbtv-tv-status[data-connection=disconnected]::before {
+    -webkit-mask-image:url('icons/connection-off.svg'); mask-image:url('icons/connection-off.svg');
+}
 .sbtv-tv-state-row { display:flex; align-items:center; flex-wrap:wrap; gap:3px 6px; min-width:0; }
 .sbtv-tv-playback { font-size:.85em; opacity:.8; }
-/* Highlight playback, not connection. Native LuCI .label owns rounding. */
+/* Playback uses a separate badge. Native LuCI .label owns rounding. */
 .sbtv-tv-playback[data-playback=starting], .sbtv-tv-playback[data-playback=playing] {
     display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%;
     padding:2px 6px; border:1px solid currentColor; font-weight:600;
@@ -49,8 +67,6 @@
 @keyframes sbtv-starting-spin { to { transform:rotate(360deg); } }
 @media(prefers-reduced-motion:reduce) { .sbtv-tv-playback[data-playback=starting]::before { animation:none; } }
 
-.sbtv-tv-status[data-connection=connected]::before { background:var(--ok,#16a34a); }
-.sbtv-tv-status[data-connection=disconnected]::before { opacity:.5; }
 .sbtv-tv-header button { flex:none; }
 .sbtv-media { min-height:42px; }
 .sbtv-media a { display:block; font-size:1.02em; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
@@ -151,7 +167,7 @@
     .sbtv-tv-header { gap:8px; padding-bottom:8px; margin-bottom:8px; }
     .sbtv-tv-heading { gap:8px; }
     .sbtv-tv-name { font-size:.95em; line-height:1.3; }
-    .sbtv-tv-status { font-size:.8em; line-height:1.3; }
+    .sbtv-tv-status.label { font-size:.8em; line-height:1.3; }
     .sbtv-media { gap:8px !important; }
     .sbtv-media > img { width:clamp(76px,28%,112px) !important; }
     .sbtv-media a { font-size:.94em; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
@@ -559,6 +575,7 @@
 .sbtv-core-feedback:not(:empty) { padding-block:6px; }
 .sbtv-core-progress { height:8px; accent-color:var(--sbtv-info); }
 .sbtv-page .sbtv-section-header p { display:inline-flex; align-items:center; background:var(--sbtv-soft); padding:4px 8px; font-weight:500; }
+.sbtv-page .sbtv-section-header p:empty { display:none; }
 .sbtv-page .sbtv-live-grid > .sbtv-live-card { border-inline-start:3px solid var(--sbtv-border)!important; }
 .sbtv-page .sbtv-live-grid > .sbtv-live-card[data-connected=true] { border-inline-start-color:var(--sbtv-positive)!important; }
 .sbtv-tv-heading > .sbtv-live-icon { flex:none; }
@@ -663,7 +680,6 @@
 .sbtv-core-history-list span { font-size:.85em; opacity:.78; }
 .sbtv-core-rollback { width:100%; min-height:44px; white-space:normal!important; }
 
-.sbtv-tv-name-source {font-size:.76em;opacity:.72;overflow-wrap:anywhere;}
 .sbtv-tv-header-actions {display:flex;gap:6px;align-items:center;flex:none;}
 .sbtv-diagnostic-trigger {min-width:44px!important;min-height:44px!important;margin:0!important;}
 .sbtv-diagnostic-icon {display:inline-flex;width:19px;height:19px;border:1.7px solid currentColor;border-radius:50%;align-items:center;justify-content:center;font-weight:700;font-size:13px;}
