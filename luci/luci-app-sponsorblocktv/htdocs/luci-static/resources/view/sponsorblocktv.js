@@ -1050,7 +1050,7 @@ function syncCoreAutoSetting(host,value){
 function createCoreAutoSetting(){
     var host=E('div',{id:'sbtv-core-auto-setting',class:'sbtv-core-auto-setting'});
     var feedback=E('div',{class:'sbtv-core-feedback',role:'status','aria-live':'polite',style:'display:none'});
-    var toggle=E('input',{type:'checkbox',id:'sbtv-core-auto','aria-label':tr('Automatically update Core'),
+    var toggle=E('input',{type:'checkbox',id:'sbtv-core-auto','aria-labelledby':'sbtv-core-auto-label','aria-describedby':'sbtv-core-auto-description',
         change:async function(e){
             var input=e.target, desired=input.checked, previous=lastCoreStatus.auto_update===true;
             if(coreAutoBusy||!coreAutoAllowed||typeof lastCoreStatus.auto_update!=='boolean'){input.checked=previous;return;}
@@ -1068,7 +1068,13 @@ function createCoreAutoSetting(){
             }
         }});
     host._sbtvAutoToggle=toggle;host._sbtvAutoFeedback=feedback;
-    host.appendChild(toggle);host.appendChild(feedback);
+    host.appendChild(E('label',{class:'sbtv-core-auto-row','for':'sbtv-core-auto'},[
+        E('span',{id:'sbtv-core-auto-label',class:'sbtv-core-auto-label'},[tr('Automatically update Core')]),toggle
+    ]));
+    host.appendChild(E('p',{id:'sbtv-core-auto-description',class:'sbtv-core-auto-description'},[
+        tr('Download verified updates in the background; activate only when safe.')+' '+tr('Changes are saved immediately.')
+    ]));
+    host.appendChild(feedback);
     syncCoreAutoSetting(host,lastCoreStatus);
     return host;
 }
@@ -1934,8 +1940,7 @@ return view.extend({
 
         // The Core preference is manager-owned, not a UCI setting. Render it
         // inside Settings but save the one explicit toggle immediately.
-        o = s.taboption('general', form.DummyValue, '_core_auto_update', tr('Automatically update Core'),
-            tr('Download verified updates in the background; activate only when safe.')+' '+tr('Changes are saved immediately.'));
+        o = s.taboption('general', form.DummyValue, '_core_auto_update', '');
         o.renderWidget = function() { return createCoreAutoSetting(); };
         o.parse = function() { return Promise.resolve(); };
 
@@ -2494,7 +2499,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=210'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=220'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

@@ -48,6 +48,12 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
 (async()=>{
  const panel=app.createCorePanel(), setting=app.createCoreAutoSetting();app.bindMap();
  assert(setting._sbtvAutoToggle.disabled);
+ assert.equal(setting.children[0].tag,'label');
+ assert.equal(setting.children[0].attrs.for,'sbtv-core-auto');
+ assert.equal(setting.children[0].children[1],setting._sbtvAutoToggle);
+ assert.equal(setting.children[0].children[0].textContent,'Automatically update Core');
+ assert(setting.children[1].textContent.includes('Changes are saved immediately.'));
+ assert.equal(setting._sbtvAutoToggle.attrs['aria-describedby'],setting.children[1].attrs.id);
  assert.equal(panel.children[0].textContent,'SponsorBlockTV components');
  assert.deepEqual(app.parseComponentVersions(packages),{luci:'0.2.0-r15',backend:'0.2.0-r13'});
  assert.throws(()=>app.parseComponentVersions('bad=value'));
@@ -143,7 +149,7 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(!summary.textContent.includes(vi['Automatically update Core']));
  assert(!summary.children.some(n=>n===setting));
  assert.equal(setting._sbtvAutoToggle,nodes.get('sbtv-core-auto'));
- assert(source.includes("s.taboption('general', form.DummyValue, '_core_auto_update'"));
+ assert(source.includes("s.taboption('general', form.DummyValue, '_core_auto_update', '')"));
  assert(source.includes('o.parse = function() { return Promise.resolve(); }'));
  assert(feedback.textContent.includes(vi['Core downloaded. Stop the service once, apply the update, then start it.']));
  value={...value,revision:5}; assert(await app.coreReadiness(true));
