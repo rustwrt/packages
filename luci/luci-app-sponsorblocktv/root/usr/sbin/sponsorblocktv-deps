@@ -22,8 +22,18 @@ if [ "$#" -eq 1 ] && [ "$1" = --versions ]; then
         for pkg in luci-app-sponsorblocktv sponsorblocktv; do
             version=missing
             if apk info -e "$pkg" >/dev/null 2>&1; then
-                version=$(apk info -v "$pkg" | awk -v prefix="$pkg-" 'index($0,prefix)==1 && length($0)>length(prefix) { v=substr($0,length(prefix)+1); if(length(v)>0 && length(v)<=80 && v ~ /^[0-9][A-Za-z0-9_.+~-]*$/) {print v; exit} }')
-                [ -n "$version" ] || version=unknown
+                # APK 3 in OpenWrt 25.12 prints description/URL/size for
+                # info -v; request the exact installed name and version instead.
+                if query=$(apk query --installed --match name --fields name,version --format default "$pkg" 2>/dev/null); then
+                    version=$(printf '%s\n' "$query" | awk -v pkg="$pkg" '
+                        /^Name: / { names++; if (NF!=2 || $2!=pkg) bad=1; next }
+                        /^Version: / { versions++; if (NF!=2 || length($2)>80 || $2 !~ /^[0-9][A-Za-z0-9_.+~-]*$/) bad=1; else v=$2; next }
+                        NF { bad=1 }
+                        END { if (!bad && names==1 && versions==1) print v }')
+                    [ -n "$version" ] || version=unknown
+                else
+                    version=unknown
+                fi
             else
                 [ "$?" = 1 ] || version=unknown
             fi

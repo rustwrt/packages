@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=280',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=300',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -1521,14 +1521,15 @@ async function coreReadiness(skipAuto,allowOperations=true){
         }
         return true;
     }
-    var busy=['downloading','verifying','installing','not_installed'].includes(state);
-    var label=Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:state==='unavailable'?'SponsorBlockTV Core status unavailable':coreStates.failed;
-    var badgeLabel=busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='incompatible_backend'||state==='update_required'?'Incompatible':'Unavailable';
-    setCoreBadge(busy?'busy':'error',badgeLabel);
+    var manualInstall=state==='not_installed'&&value.auto_update===false&&!activeStage&&!coreInstallStarted;
+    var busy=['downloading','verifying','installing','not_installed'].includes(state)&&!manualInstall;
+    var label=manualInstall?'Not installed':Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:state==='unavailable'?'SponsorBlockTV Core status unavailable':coreStates.failed;
+    var badgeLabel=manualInstall?'Not installed':busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='incompatible_backend'||state==='update_required'?'Incompatible':'Unavailable';
+    setCoreBadge(busy?'busy':manualInstall?'waiting':'error',badgeLabel);
     renderComponentSummary(summary,value,state==='unsupported_arch'?'hidden':'disabled',busy&&value.operation_kind==='auto');
     coreBlockReason=label;
-    if(busy)progressCore(node,label,value);else actionFeedback(node,tr(label),'error',true);
-    if(state==='not_installed'&&!coreInstallStarted){
+    if(busy)progressCore(node,label,value);else actionFeedback(node,tr(label),manualInstall?'info':'error',true);
+    if(state==='not_installed'&&!coreInstallStarted&&!manualInstall){
         coreInstallStarted=true;
         try{await execOutput(installer,['core']);}catch(e){actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
     }
@@ -1551,7 +1552,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
                 coreInstallStarted=true;
                 try{await execOutput(installer,['core']);await checkCoreDeps();}
                 catch(e){coreInstallStarted=false;actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
-            }},[tr('Retry')]));
+            }},[tr(manualInstall?'Install Core':'Retry')]));
         }
     }
     return false;

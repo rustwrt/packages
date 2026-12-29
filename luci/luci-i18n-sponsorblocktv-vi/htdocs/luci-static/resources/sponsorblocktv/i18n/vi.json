@@ -332,6 +332,7 @@
   "LuCI App": "Ứng dụng LuCI",
   "Backend": "Backend",
   "Core": "Core",
+  "Install Core": "Cài đặt Core",
   "Not installed": "Chưa cài đặt",
   "Check for Core updates": "Kiểm tra cập nhật Core",
   "Downloading": "Đang tải",

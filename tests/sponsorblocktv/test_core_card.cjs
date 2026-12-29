@@ -251,6 +251,20 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert.equal(calls.filter(([p,c])=>p.endsWith('sponsorblocktv-core')&&(c==='auto-on'||c==='auto-off')).length,writesBefore);
  assert(!readOnly._sbtvAutoToggle.checked);
 
+ // Opt-out also prevents an implicit first Core installation.
+ doc.documentElement.lang='en';await app.loadAppLanguage();
+ value={schema:1,state:'not_installed',arch:'x86_64',auto_update:false};
+ const beforeInstall=calls.filter(([p,c])=>p.endsWith('install-deps')&&c==='core').length;
+ assert.equal(await app.coreReadiness(true),false);
+ assert.equal(badge.textContent,'Not installed');
+ assert(feedback.textContent.includes('Install Core'));
+ assert.equal(calls.filter(([p,c])=>p.endsWith('install-deps')&&c==='core').length,beforeInstall);
+ value={...value,auto_update:true};
+ assert.equal(await app.coreReadiness(true),false);
+ assert.equal(calls.filter(([p,c])=>p.endsWith('install-deps')&&c==='core').length,beforeInstall+1);
+ assert.equal(await app.coreReadiness(true),false);
+ assert.equal(calls.filter(([p,c])=>p.endsWith('install-deps')&&c==='core').length,beforeInstall+1);
+
  assert(source.includes("[dashboardHeading,corePanel]), node"));
  assert(source.includes('dashboardHeading.replaceChildren(...headingNodes)'));
  assert(source.includes("class:'sbtv-page-content',style:'display:none'"));

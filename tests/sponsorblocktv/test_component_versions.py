@@ -46,18 +46,56 @@ Status: install ok installed
         self.assertEqual(r.returncode,0,r.stderr)
         self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=missing','sponsorblocktv=missing'])
 
-    def test_apk_installed_version_exact_prefix(self):
-        # The first command -v is overridden for the test only, so opkg is
-        # absent even if the host executing this fixture has it installed.
+    def test_apk3_installed_versions_exact(self):
+        # APK 3 info -v prints descriptions; only the explicit read-only
+        # installed query is permitted for version resolution.
         prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
-apk(){ case "$2:$3" in
-  -e:luci-app-sponsorblocktv|-e:sponsorblocktv) return 0;;
-  -v:luci-app-sponsorblocktv) echo luci-app-sponsorblocktv-0.2.0-r14;;
-  -v:sponsorblocktv) echo sponsorblocktv-other-0.9.0-r1; echo sponsorblocktv-0.2.0-r8;;
-  *) return 1;; esac; }
+apk(){ case "$*" in
+  "info -e luci-app-sponsorblocktv"|"info -e sponsorblocktv") return 0;;
+  "query --installed --match name --fields name,version --format default luci-app-sponsorblocktv") printf 'Name: luci-app-sponsorblocktv\nVersion: 0.2.0-r29\n';;
+  "query --installed --match name --fields name,version --format default sponsorblocktv") printf 'Name: sponsorblocktv\nVersion: 0.2.0-r19\n';;
+  *) return 2;; esac; }
 """
-        # Avoid another package whose name shares the prefix: use exact syntax
-        # expected from this project (semver-revision) in the test response.
         r=self.invoke(prefix)
         self.assertEqual(r.returncode,0,r.stderr)
-        self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=0.2.0-r14','sponsorblocktv=0.2.0-r8'])
+        self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=0.2.0-r29','sponsorblocktv=0.2.0-r19'])
+
+    def test_apk3_missing_and_query_failure(self):
+        prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
+apk(){ case "$*" in
+  "info -e luci-app-sponsorblocktv") return 1;;
+  "info -e sponsorblocktv") return 0;;
+  "query --installed --match name --fields name,version --format default sponsorblocktv") return 2;;
+  *) return 2;; esac; }
+"""
+        r=self.invoke(prefix)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=missing','sponsorblocktv=unknown'])
+
+    def test_apk3_rejects_wrong_name_and_duplicate_records(self):
+        prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
+apk(){ case "$1" in
+  info) return 0;;
+  query) case "$9" in
+    luci-app-sponsorblocktv) printf 'Name: luci-app-sponsorblocktv-other\nVersion: 0.1-r1\n';;
+    sponsorblocktv) printf 'Name: sponsorblocktv\nVersion: 0.2.0-r19\nName: sponsorblocktv\nVersion: 0.2.0-r20\n';;
+    *) return 2;; esac;;
+  *) return 2;; esac; }
+"""
+        r=self.invoke(prefix)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=unknown','sponsorblocktv=unknown'])
+
+    def test_apk3_rejects_invalid_version_and_unexpected_fields(self):
+        prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
+apk(){ case "$1" in
+  info) return 0;;
+  query) case "$9" in
+    luci-app-sponsorblocktv) printf 'Name: luci-app-sponsorblocktv\nVersion: <invalid>\n';;
+    sponsorblocktv) printf 'Name: sponsorblocktv\nVersion: 0.2.0-r19\nDescription: unexpected\n';;
+    *) return 2;; esac;;
+  *) return 2;; esac; }
+"""
+        r=self.invoke(prefix)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=unknown','sponsorblocktv=unknown'])
