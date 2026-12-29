@@ -398,6 +398,7 @@
   "Receiver identity ambiguous": "Không xác định được duy nhất TV",
   "Receiver identity mismatch": "Thông tin nhận dạng TV không khớp",
   "Receiver name available": "Đã nhận tên TV",
+  "Device information reported by TV": "Thông tin thiết bị do TV cung cấp",
   "Name reported by connected TV": "Tên do TV đang kết nối cung cấp",
   "Name reported by YouTube": "Tên do YouTube cung cấp",
   "YouTube returned a generic name": "YouTube chỉ trả về tên chung",

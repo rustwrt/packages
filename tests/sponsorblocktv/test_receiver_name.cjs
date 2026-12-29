@@ -26,6 +26,19 @@ check(live,[],'YouTube on TV','unknown');
 check({...live,config_section:'other'},[row],'YouTube on TV','unknown');
 check({...live,name:'Runtime non-generic'},[row],'YouTube on TV','generic');
 check({...live,connection:'disconnected',reported_name:'Other TV'},[row],'YouTube on TV','generic');
+const hardware={...live,reported_name:'Fixture Brand Model X',reported_name_source:'lounge_device_info'};
+check(hardware,[row],'Fixture Brand Model X','lounge_device_info');
+check({...hardware,reported_name_status:undefined},[row],'Fixture Brand Model X','lounge_device_info');
+for(const change of [{connection:'disconnected'},{reported_name:'YouTube on TV'},{reported_name:'x'.repeat(201)},{reported_name:'bad\nname'},{reported_name_status:'identity_mismatch'},{reported_name_source:'device_info'}])
+    check({...hardware,...change},[row],'YouTube on TV','generic');
+check(hardware,[{...row,name_source:'custom'}],'YouTube on TV','custom');
+check(hardware,[{...row,name:'Stored name',name_source:'youtube'}],'Stored name','youtube');
+check(hardware,[row,{...row,'.name':'other'}],'YouTube on TV','generic');
+check(hardware,[{...row,name:'YouTube on TV #2'}],'Fixture Brand Model X','lounge_device_info');
+assert(!source.includes('sbtv-tv-name-source'));
+const deviceDiagnostic=app.diagnosticText(app.deviceDiagnosticRows({...hardware,device_info:{brand:'Fixture Brand',model:'Model X'},token:'secret'},app.tvNamePresentation(hardware,[row]).source,{},{}));
+assert(deviceDiagnostic.includes('Device information reported by TV'));
+for(const privateData of ['Fixture Brand','Model X','secret',hardware.id])assert(!deviceDiagnostic.includes(privateData));
 const diagnostic=app.diagnosticText(app.deviceDiagnosticRows({...live,token:'secret'},'lounge_receiver',{},{}));
 assert(diagnostic.includes('Receiver name available'));
 assert(!diagnostic.includes('Phòng khách')&&!diagnostic.includes('secret')&&!diagnostic.includes(live.id));
@@ -36,6 +49,9 @@ assert(!app.deviceDiagnosticRows({...live,connection:'disconnected'},'generic',{
 (async()=>{
     document.documentElement.lang='vi';await app.loadAppLanguage();
     assert.equal(app.tvNameSourceLabel('lounge_receiver'),'Tên do TV đang kết nối cung cấp');
+    assert.equal(app.tvNameSourceLabel('lounge_device_info'),'Thông tin thiết bị do TV cung cấp');
+    const hwText=app.diagnosticText(app.deviceDiagnosticRows(hardware,'lounge_device_info',{},{}));
+    assert(hwText.includes('Thông tin thiết bị do TV cung cấp')&&!hwText.includes(hardware.reported_name));
     assert(app.diagnosticText(app.deviceDiagnosticRows(live,'lounge_receiver',{},{})).includes('Đã nhận tên TV'));
     console.log('Receiver display/provenance, preservation, loss, bounds, diagnostics privacy EN/VI PASS');
 })().catch(e=>{console.error(e);process.exit(1);});

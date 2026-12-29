@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=320',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=321',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -56,7 +56,7 @@ function pairedNameSource(r){
     return ['youtube','generic'].includes(r?.name_source)?r.name_source:'unknown';
 }
 function tvNameSourceLabel(v){
-    var labels={youtube:'Name reported by YouTube',generic:'YouTube returned a generic name',default:'Default name',custom:'Custom name',discovered:'Name from discovery',lounge_receiver:'Name reported by connected TV'};
+    var labels={youtube:'Name reported by YouTube',generic:'YouTube returned a generic name',default:'Default name',custom:'Custom name',discovered:'Name from discovery',lounge_receiver:'Name reported by connected TV',lounge_device_info:'Device information reported by TV'};
     return Object.prototype.hasOwnProperty.call(labels,v)?tr(labels[v]):'';
 }
 function writeTVName(data,section,value){
@@ -85,7 +85,7 @@ function tvNamePresentation(d, rows){
     var screen=config?.screen_id;
     if(!config || typeof screen!=='string' || !/^[A-Za-z0-9_-]{8,128}$/.test(screen) ||
         rows.filter(r=>r.screen_id===screen).length!==1 || !/^[a-f0-9]{32}$/.test(d.id||'') ||
-        d.connection!=='connected' || source==='custom' || d.reported_name_source!=='lounge_receiver' ||
+        d.connection!=='connected' || source==='custom' || !['lounge_receiver','lounge_device_info'].includes(d.reported_name_source) ||
         (d.reported_name_status!=null && d.reported_name_status!=='available'))return fallback;
     // Only repair known placeholders, including our generated duplicate suffix.
     // A non-generic stored or runtime name is safer to retain.
@@ -98,7 +98,8 @@ function tvNamePresentation(d, rows){
     if(typeof name!=='string'||name.length>200||/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(name))return fallback;
     name=name.trim();
     if(!name || /^youtube (?:on )?tv(?: #[0-9]+)?$/i.test(name))return fallback;
-    return {name:name,source:'lounge_receiver'};
+    // Core distinguishes a friendly receiver name from its validated device-information fallback.
+    return {name:name,source:d.reported_name_source};
 }
 function currentTVName(d){
     return tvNamePresentation(d,uci.sections('sponsorblocktv','device')||[]);
