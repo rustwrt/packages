@@ -239,8 +239,87 @@ download_progress() {
     fi
     printf ',"download_bytes":%s,"download_total":%s' "$count" "$total"
 }
+# Display-only epoch and bounded local previous version metadata. The
+# actual rollback re-verifies the signature and all executable bytes.
+valid_epoch_seconds() {
+    case "$1" in ''|*[!0-9]*|0*) return 1;; esac
+    [ "${#1}" = 10 ] && [ "$1" -ge 1577836800 ]
+}
+previous_id() {
+    [ -f "$ROOT/previous" ] && [ ! -L "$ROOT/previous" ] &&
+        [ "$(stat -c '%u:%a' "$ROOT/previous")" = 0:600 ] || return 1
+    local id
+    id=$(cat "$ROOT/previous") || return 1
+    is_digest "$id" && private_dir "$ROOT/releases/$id" || return 1
+    [ "$id" != "$(current_id || :)" ] || return 1
+    printf '%s\n' "$id"
+}
+# Keep only a small, private version history, independent of TV data.
+version_label() {
+    local id="$1" m v r
+    [ -n "$id" ] || { printf '%s\n' none; return 0; }
+    is_digest "$id" && private_dir "$ROOT/releases/$id" || return 1
+    m="$ROOT/releases/$id/manifest.json"
+    manifest_compatible "$m" || return 1
+    v=$(field "$m" '@.core_version') || return 1
+    r=$(field "$m" '@.build_revision') || return 1
+    printf '%s\n' "$v" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' && is_uint "$r" && [ "$r" -gt 0 ] || return 1
+    printf '%s-r%s\n' "$v" "$r"
+}
+history_safe() {
+    local f="$ROOT/update-history"
+    [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c '%u:%a' "$f")" = 0:600 ] &&
+        [ "$(bytes "$f")" -le 4096 ]
+}
+record_activation() {
+    local action="$1" from to now tmp
+    from=$(version_label "$2") && to=$(version_label "$3") || return 1
+    now=$(date +%s); valid_epoch_seconds "$now" || return 1
+    [ "$from" != "$to" ] || return 0
+    if [ -e "$ROOT/update-history" ] || [ -L "$ROOT/update-history" ]; then
+        history_safe || return 1
+    fi
+    tmp=$(mktemp "$ROOT/.history.XXXXXX") || return 1
+    if { if history_safe; then tail -n 11 "$ROOT/update-history"; fi; printf '%s %s %s %s\n' "$now" "$action" "$from" "$to"; } > "$tmp" &&
+       mv -Tf "$tmp" "$ROOT/update-history"; then return 0; fi
+    rm -f "$tmp"; return 1
+}
+history_json() {
+    if ! history_safe; then printf '[]'; return 0; fi
+    # One bounded awk process instead of a subprocess per history row.
+    tail -n 12 "$ROOT/update-history" | awk '
+        BEGIN { printf "["; comma="" }
+        function ver(v, p,n) {
+            n=split(v,p,/[-.r]+/)
+            return v ~ /^[0-9]+[.][0-9]+[.][0-9]+-r[0-9]+$/ && n==4 &&
+                length(p[1])<=6 && length(p[2])<=6 && length(p[3])<=6 && length(p[4])<=9
+        }
+        NF==4 && length($1)==10 && $1 ~ /^[1-9][0-9]*$/ && $1+0>=1577836800 &&
+            ($2=="install" || $2=="update" || $2=="rollback") &&
+            ($3=="none" || ver($3)) && ver($4) {
+            printf "%s{\"at\":%s,\"action\":\"%s\",\"from\":\"%s\",\"to\":\"%s\"}",comma,$1,$2,$3,$4
+            comma=","
+        }
+        END { printf "]" }'
+}
 status() {
     local result=not_installed operation="" kind="" manifest api=0 progress="" auto=false waiting=false
+    local last_check=0 previous_version='' previous_revision=0 previous manifest_previous
+    if [ -f "$RUNTIME/last-check" ] && [ ! -L "$RUNTIME/last-check" ] &&
+       [ "$(stat -c '%u:%a' "$RUNTIME/last-check")" = 0:600 ]; then
+        last_check=$(cat "$RUNTIME/last-check")
+        valid_epoch_seconds "$last_check" || last_check=0
+    fi
+    if previous=$(previous_id); then
+        manifest_previous="$ROOT/releases/$previous/manifest.json"
+        if manifest_compatible "$manifest_previous"; then
+            previous_version=$(field "$manifest_previous" '@.core_version' || :)
+            previous_revision=$(field "$manifest_previous" '@.build_revision' || :)
+            printf '%s\n' "$previous_version" | grep -Eq '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$' || previous_version=''
+            is_uint "$previous_revision" || previous_revision=0
+            case "$previous_revision" in 0?*) previous_revision=0;; esac
+        fi
+    fi
     auto_enabled && auto=true
     if [ "$auto" = true ] && pending_id >/dev/null; then waiting=true; fi
     if [ -f "$RUNTIME/state" ] && [ ! -L "$RUNTIME/state" ]; then
@@ -273,7 +352,7 @@ status() {
         is_uint "$api" || api=0
         local ready_state=ready
         manifest_compatible "$manifest" || ready_state=incompatible_core
-        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","auto_update":%s,"auto_update_waiting":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$auto" "$waiting" "$progress"
+        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","auto_update":%s,"auto_update_waiting":%s,"last_checked_at":%s,"previous_version":"%s","previous_revision":%s,"update_history":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$auto" "$waiting" "$last_check" "$previous_version" "$previous_revision" "$(history_json)" "$progress"
     elif [ -f "$RUNTIME/state" ]; then
         [ "$result" != ready ] || result=failed
         if [ "$result" = trust_key_missing ] && trusted_key; then result=not_installed; fi
@@ -563,25 +642,61 @@ install_core() {
         if [ -n "$old" ]; then activate "$old" || :; else rm -f "$ROOT/current"; fi
         state failed; return 1
     fi
-    if [ -n "$old" ]; then printf '%s\n' "$old" > "$ROOT/previous"; fi
+    if [ -n "$old" ]; then
+        printf '%s\n' "$old" > "$ROOT/previous"
+        record_activation update "$old" "$id" || :
+    else record_activation install '' "$id" || :; fi
     rm -f "$RUNTIME/available" "$RUNTIME/auto-pending" "$RUNTIME/handoff-inflight"
     printf '%s\n' "$(date +%s)" > "$RUNTIME/last-check"
     state ready
 }
+verify_previous_release() {
+    local id="$1" d m sig target role f want_sum want_size
+    d="$ROOT/releases/$id"
+    private_dir "$d" && trusted_key || return 1
+    m="$d/manifest.json"; sig="$d/manifest.sig"
+    for f in "$m" "$sig"; do
+        [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c '%u:%a' "$f")" = 0:600 ] || return 1
+    done
+    [ "$(hash "$m")" = "$id" ] &&
+        usign -V -m "$m" -x "$sig" -p "$KEY" >/dev/null 2>&1 &&
+        [ "$(field "$m" '@.schema')" = 2 ] &&
+        [ "$(field "$m" '@.repository')" = rustwrt/sponsorblocktv-core ] &&
+        [ "$(field "$m" '@.channel')" = stable ] &&
+        [ "$(field "$m" '@.release_tag')" = stable ] &&
+        manifest_compatible "$m" && ucode "$COVERAGE" "$m" "$ARCHES" || return 1
+    target="@.targets[\"$ARCH\"]"
+    for role in $BINS; do
+        f="$d/$role"
+        [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c '%u:%a' "$f")" = 0:755 ] || return 1
+        want_sum=$(field "$m" "$target.binaries[\"$role\"].sha256") || return 1
+        want_size=$(field "$m" "$target.binaries[\"$role\"].size") || return 1
+        is_digest "$want_sum" && is_uint "$want_size" && [ "$want_size" -gt 0 ] && [ "$want_size" -le 33554432 ] &&
+            [ "$(bytes "$f")" = "$want_size" ] && [ "$(hash "$f")" = "$want_sum" ] && verify_elf "$f" || return 1
+    done
+}
 rollback_core() {
     init_dirs || return 1
-    exec 9>"$RUNTIME/lock"
-    flock -n 9 || return 75
+    auto_lock lock && auto_lock preference.lock && auto_lock activation.lock || return 1
+    exec 9>>"$RUNTIME/lock" 5>>"$RUNTIME/preference.lock" 6>>"$RUNTIME/activation.lock"
+    flock -n 9 && flock -n 5 && flock -n 6 || return 75
+    # An explicit local rollback must not race the automatic worker or service start.
+    # Do not alter the user's preference or stop the service here.
+    auto_enabled && return 1
+    service_absent || return 1
     /etc/init.d/sponsorblocktv running >/dev/null 2>&1 && return 1
-    [ -f "$ROOT/previous" ] && [ ! -L "$ROOT/previous" ] || return 1
-    previous=$(cat "$ROOT/previous")
-    is_digest "$previous" && private_dir "$ROOT/releases/$previous" &&
-        manifest_compatible "$ROOT/releases/$previous/manifest.json" || return 1
+    local previous old
+    previous=$(previous_id) || return 1
     old=$(current_id) || return 1
-    [ "$old" != "$previous" ] || return 0
+    verify_previous_release "$previous" || return 1
+    service_absent || return 1
+    # The previous directory was already accepted locally; its signed bytes are
+    # rechecked, but the network manifest high-water is never lowered.
     activate "$previous" && installed_compatible || { activate "$old" || :; return 1; }
-    # Do not lower the authenticated high-water sequence.
-    printf '%s\n' "$old" > "$ROOT/previous"
+    printf '%s\n' "$old" > "$ROOT/previous.new"
+    mv -f "$ROOT/previous.new" "$ROOT/previous"
+    record_activation rollback "$old" "$previous" || :
+    rm -f "$RUNTIME/available" "$RUNTIME/auto-pending"
     state ready
 }
 lifecycle_enter || exit $?

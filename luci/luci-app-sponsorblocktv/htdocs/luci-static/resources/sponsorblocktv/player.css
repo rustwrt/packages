@@ -652,6 +652,13 @@
     .sbtv-debug-actions button:first-child { grid-column:1/-1; }
 }
 
+.sbtv-core-history { margin-top:10px; border-top:1px solid var(--border-color,#ccc); padding-top:10px; overflow-wrap:anywhere; }
+.sbtv-core-history summary { cursor:pointer; font-weight:600; padding:8px 0; }
+.sbtv-core-history p { margin:8px 0; font-size:.9em; white-space:normal; }
+.sbtv-core-history-list { padding:0; list-style:none; margin:8px 0; }
+.sbtv-core-history-list li { display:flex; flex-direction:column; gap:3px; border-bottom:1px solid var(--border-color,#ccc); padding:8px 0; }
+.sbtv-core-history-list span { font-size:.85em; opacity:.78; }
+.sbtv-core-rollback { width:100%; min-height:44px; white-space:normal!important; }
 .sbtv-core-auto-setting { display:grid; gap:6px; min-width:0; width:100%; }
 .sbtv-core-auto-row { display:flex!important; justify-content:space-between; align-items:center; gap:14px; min-width:0; min-height:44px; margin:0!important; cursor:pointer; }
 .sbtv-core-auto-label { min-width:0; font-weight:600; white-space:normal; overflow-wrap:anywhere; }

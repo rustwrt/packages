@@ -65,6 +65,15 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert.equal(badge.textContent,'Ready');
  assert(summary.textContent.includes('LuCI App0.2.0-r15Backend0.2.0-r13Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
  assert(!nodes.has('sbtv-core-update'));
+ value={...value,last_checked_at:1798500000,previous_version:'0.2.0',previous_revision:1,revision:2,auto_update:true,
+    update_history:[{at:1798500000,action:'update',from:'0.2.0-r1',to:'0.2.0-r2'},{at:1798500000,action:'bogus',from:'<bad>',to:'0.2.0-r2'}]};
+ assert(await app.coreReadiness(true));
+ assert(summary.textContent.includes('Core update history'));
+ assert(summary.textContent.includes('Last successful check'));
+ assert(!summary.textContent.includes('<bad>'));
+ assert(nodes.get('sbtv-core-rollback').disabled);
+ value={...value,auto_update:false};assert(await app.coreReadiness(true));assert(!nodes.get('sbtv-core-rollback').disabled);
+ value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}; await app.coreReadiness(true);
  await nodes.get('sbtv-core-check').attrs.click();
  assert(calls.some(([p,c])=>p.endsWith('install-deps')&&c==='check-now'));
  assert(summary.textContent.includes('0.2.0-r2'));assert(!nodes.get('sbtv-core-check').disabled);assert(feedback.textContent.includes('Core update available'));

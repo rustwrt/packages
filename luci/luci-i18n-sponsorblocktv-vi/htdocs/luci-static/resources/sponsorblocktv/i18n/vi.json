@@ -372,5 +372,18 @@
   "Changes are saved immediately.": "Thay đổi được lưu ngay.",
   "Could not change automatic Core updates": "Không thể thay đổi cập nhật Core tự động",
   "Core downloaded. Waiting for a safe activation window.": "Đã tải Core. Đang chờ thời điểm kích hoạt an toàn.",
-  "Backend 0.2.0-r13 or newer required": "Cần Backend 0.2.0-r13 trở lên"
+  "Backend 0.2.0-r13 or newer required": "Cần Backend 0.2.0-r13 trở lên",
+  "Core update history": "Lịch sử cập nhật Core",
+  "Last successful check": "Lần kiểm tra thành công gần nhất",
+  "Not yet checked": "Chưa kiểm tra",
+  "No recorded updates": "Chưa có lịch sử cập nhật",
+  "Updated": "Đã cập nhật",
+  "Restored": "Đã khôi phục",
+  "Stop the service before restoring a previous Core.": "Dừng dịch vụ trước khi khôi phục Core cũ.",
+  "Restore the previous verified Core?": "Khôi phục Core trước đã xác minh?",
+  "Restoring previous Core": "Đang khôi phục Core trước",
+  "Previous Core restored": "Đã khôi phục Core trước",
+  "Core restore failed or not confirmed": "Khôi phục Core thất bại hoặc chưa xác nhận",
+  "Restore previous Core": "Khôi phục Core trước",
+  "Turn off automatic Core updates before restoring.": "Tắt tự động cập nhật Core trước khi khôi phục."
 }
