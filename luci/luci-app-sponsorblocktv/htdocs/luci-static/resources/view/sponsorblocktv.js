@@ -100,8 +100,9 @@ function deviceDiagnosticRows(d,source,core,versions){
             else if(d.ad_skippable===true)status('Skip availability','Waiting for TV to enable Skip');
             else status('Skip availability','Skip availability unknown');
             flag('ad_skip_pending','Ad skip command','Waiting for TV response...','No pending command');
-            num('ad_skip_confirm_ms','Ad skip confirmation',86400000,' ms');
+
         }
+        num('ad_skip_confirm_ms','Ad skip confirmation',86400000,' ms');
         group='Audio';
         status('TV audio status',d.mute_known===true&&typeof d.muted==='boolean'?(d.muted?'Muted':'Unmuted'):'Audio unknown');
         num('ad_mute_eligible_ms','Ad detected to mute eligible',86400000,' ms');
@@ -186,6 +187,25 @@ function showTVDiagnostics(read){
             E('button',{type:'button',class:'btn cbi-button',click:function(){ui.hideModal();}},[tr('Done')])
         ])
     ]);
+}
+// Only the Core's confirmed aggregate period schema is rendered.
+function safePeriodStats(value){
+    if(value?.basis!=='utc')return null;
+    var out={};
+    for(var key of ['day','week','month']){
+        var r=value[key];
+        if(!r||!Number.isInteger(r.start_day)||!Number.isInteger(r.end_day)||r.start_day<18262||r.end_day>=47482||r.end_day<r.start_day||r.end_day-r.start_day>30||typeof r.partial!=='boolean')return null;
+        var row={partial:r.partial,start_day:r.start_day,end_day:r.end_day};
+        for(var name of ['skips','ad_skips','ad_mutes']){
+            if(!Number.isSafeInteger(r[name])||r[name]<0||r[name]>1000000000)return null;row[name]=r[name];
+        }
+        for(var name of ['seconds','ad_seconds','total_seconds']){
+            if(!Number.isFinite(r[name])||r[name]<0||r[name]>18014398509482)return null;row[name]=r[name];
+        }
+        out[key]=row;
+    }
+    if(out.day.start_day!==out.day.end_day||out.week.end_day!==out.day.end_day||out.month.end_day!==out.day.end_day||out.week.end_day-out.week.start_day>6)return null;
+    return out;
 }
 // Older saved policies expose only mute_ads. Explicit Core mode wins.
 function autoMuteMode(policies) {
@@ -817,14 +837,31 @@ function createLivePlayer(openAdd) {
                 statValues.total_seconds=E('strong',{'class':'sbtv-stat-value','data-stat':'total_seconds'},[savingsDuration(0)])
             ])
         ]);
-        var stats=E('div',{'class':'sbtv-statistics','style':'display:none'},[statsTitle,statBody]);
+        var periodSelected='lifetime',periodButtons={};
+        var periodNote=E('div',{class:'sbtv-stat-period-note','aria-live':'polite'});
+        var periodTabs=E('div',{class:'sbtv-stat-period-tabs',role:'group','aria-label':tr('Statistics period')},[
+            ['lifetime','Lifetime'],['day','Today'],['week','This week'],['month','This month']
+        ].map(function(pair){
+            var button=E('button',{type:'button',class:'btn cbi-button','aria-pressed':'false',click:function(){periodSelected=pair[0];updateStats(current);}},[tr(pair[1])]);
+            periodButtons[pair[0]]=button;return button;
+        }));
+        var stats=E('div',{'class':'sbtv-statistics','style':'display:none'},[statsTitle,periodTabs,periodNote,statBody]);
         function updateStats(d){
             var totals=d.lifetime_stats||d.segment_stats;
+            var periods=safePeriodStats(d.period_stats);
             var enabled=String((policyCache||d.policy_overrides||{}).statistics)==='1';
             stats.style.display=enabled?'':'none';
             if(!enabled)return;
+            periodTabs.style.display=periods?'grid':'none';
+            if(!periods)periodSelected='lifetime';
+            Object.keys(periodButtons).forEach(function(k){periodButtons[k].setAttribute('aria-pressed',periodSelected===k?'true':'false');});
+            var chosen=periodSelected!=='lifetime'&&periods?periods[periodSelected]:null;
+            if(chosen)totals=chosen;
+            stableText(periodNote,chosen?new Date(chosen.end_day*86400000).toISOString().slice(0,10)+' \u00b7 '+tr(chosen.partial?'UTC · Partial history':'UTC · Recorded events only'):'');
+            periodNote.style.display=chosen?'':'none';
             statBody.style.display=totals?'':'none';
-            stableText(statsTitle,totals?(d.lifetime_stats?tr('Lifetime statistics'):tr('Session statistics')):tr('Statistics unavailable'));
+            var title=chosen?{day:'Today',week:'This week',month:'This month'}[periodSelected]:(totals?(d.lifetime_stats?'Lifetime statistics':'Session statistics'):'Statistics unavailable');
+            stableText(statsTitle,tr(title));
             if(!totals)return;
             ['ad_skips','ad_mutes','skips'].forEach(function(k){
                 stableText(statValues[k],String(Math.max(0,Math.floor(Number(totals[k])||0))));
@@ -911,12 +948,12 @@ function createLivePlayer(openAdd) {
 			E('div', { 'class':'sbtv-transport','style': 'display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0' }, [previous, back10, playPause, forward10, next]),
 			E('div', { 'class':'sbtv-volume','style': 'display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px' }, [mute, volume, volText, remoteToggle]),
             remotePanel,controllerDetails,
-            stats, feedback
+            feedback
         ]);
         connectedBody.inert=true;
 		var node = E('div', { 'class':'ifacebox sbtv-live-card sbtv-enter','data-connected':'false', 'style': 'border:1px solid rgba(128,128,128,.35);padding:12px;margin:12px 0;min-width:0;overflow-wrap:anywhere' }, [
 			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,nameSource,E('div',{'class':'sbtv-tv-state-row'},[state,playbackState])])]),E('div',{class:'sbtv-tv-header-actions'},[diagnosticBtn,settingsBtn])]),
-            connectedBody
+            connectedBody,stats
         ]);
 		function update(d) {
 			current = d;
@@ -2712,7 +2749,7 @@ return view.extend({
             var pageBody = E('div', {class:'sbtv-page-content',style:'display:none'}, [
                 E('div', { 'id': 'sbtv-dependency-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;margin:10px 0;overflow-wrap:anywhere' }),
                 E('div', {'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]), node ]);
-            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=240'}),feedbackStyle, loadingStyle, loading, pageBody ]);
+            var wrapper = E('div', {'class':'sbtv-page','data-author-credit':'Author: Khải Phan'}, [ E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=250'}),feedbackStyle, loadingStyle, loading, pageBody ]);
 			window.requestAnimationFrame(function() {
 				var initialTimer;
                 var initialCheck=Promise.resolve().then(checkCoreDeps).then(updateControlButtons).catch(function(err) {

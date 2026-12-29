@@ -681,3 +681,9 @@
 .sbtv-diagnostic-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:5px 0;border-top:1px solid var(--sbtv-border,#ddd);}
 .sbtv-diagnostic-row dt,.sbtv-diagnostic-row dd {margin:0;white-space:normal;overflow-wrap:anywhere;}
 .sbtv-diagnostic-row dd {text-align:end;font-weight:600;}
+
+.sbtv-stat-period-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:10px 0 6px;}
+.sbtv-stat-period-tabs button {width:100%;min-height:40px;white-space:normal!important;padding:5px!important;}
+.sbtv-stat-period-tabs button[aria-pressed=true] {font-weight:700;border-color:var(--sbtv-positive,#2e8540)!important;}
+.sbtv-stat-period-note {font-size:.8em;opacity:.78;margin:4px 0 8px;}
+@media(max-width:520px){.sbtv-stat-period-tabs{grid-template-columns:repeat(2,minmax(0,1fr));}}

@@ -1,0 +1,11 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../..');
+const src=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+const api=new Function('rpc',src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {safePeriodStats};')({declare:()=>()=>{}});
+const counts={skips:1,ad_skips:0,ad_mutes:2,seconds:10,ad_seconds:0,total_seconds:10,partial:false};
+const day={...counts,start_day:20816,end_day:20816},week={...counts,start_day:20815,end_day:20816},month={...counts,start_day:20788,end_day:20816,partial:true};
+const good={basis:'utc',day,week,month,private:'SECRET'};
+let parsed=api.safePeriodStats(good);assert(parsed);assert.equal(parsed.month.partial,true);assert.equal(parsed.day.total_seconds,10);assert(!JSON.stringify(parsed).includes('SECRET'));
+for(const v of [undefined,null,{...good,basis:'local'},{...good,day:{...day,skips:'1'}},{...good,day:{...day,seconds:Infinity}},{...good,week:{...week,start_day:20700}},{...good,month:{...month,partial:'true'}},{...good,day:{...day,end_day:20817}}])assert.equal(api.safePeriodStats(v),null);
+console.log('PASS: valid/invalid UTC period summaries, partial history, legacy absence, privacy');

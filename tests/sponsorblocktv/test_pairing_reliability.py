@@ -143,6 +143,22 @@ check(failed && index(fs.calls,"'uci' 'commit' 'sponsorblocktv'")<0,'invalid sou
 printf('PASS');
 ''')
 
+    def test_versioned_statistics_preserve_legacy_and_history(self):
+        self.run_fixture(r'''
+'use strict';
+import {validate_stats} from './config.uc';
+function check(v,msg){if(!v)die(msg);}
+let zero={skips:0,milliseconds:0,ad_skips:0,ad_milliseconds:0,ad_mutes:0},one={...zero,skips:1,milliseconds:1000};
+check(validate_stats(one).skips==1,'legacy totals retained');
+let current={...one,history:{schema:1,day_basis:'utc',start_day:20816,high_day:20816,accounted:one,unbucketed:zero,partial_through_day:null,unknown_pending:false,buckets:[{day:20816,counts:one}]}};
+check(validate_stats(current).history.buckets[0].counts.skips==1,'history retained');
+check(validate_stats({...current,skips:2}).skips==2,'r5 forward gap retained');
+for(let bad in [{...current,history:{...current.history,buckets:[current.history.buckets[0],current.history.buckets[0]]}},{...current,history:{...current.history,unknown_pending:true}},{...current,skips:0},{...current,history:{...current.history,buckets:[{day:20817,counts:one}]}}]){
+ let fail=false;try{validate_stats(bad);}catch(e){fail=true;}check(fail,'invalid history rejected');
+}
+printf('PASS');
+''')
+
     def test_exact_receiver_ambiguity_and_scan_guard(self):
         self.run_fixture(r'''
 'use strict';

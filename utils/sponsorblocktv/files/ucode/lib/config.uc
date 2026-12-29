@@ -395,9 +395,9 @@ function stats_path(data_dir,id){
     if(type(id)!='string' || !match(id,/^[a-f0-9]{32}$/))die('Invalid TV statistics ID');
     return data_dir+'/tv-stats-'+id+'.json';
 }
-function validate_stats(s){
+function stats_counts(s,strict){
     let fields=['skips','milliseconds','ad_skips','ad_milliseconds','ad_mutes'];
-    if(type(s)!='object' || length(keys(s))!=5)die('Invalid TV statistics');
+    if(type(s)!='object' || (strict && length(keys(s))!=5))die('Invalid TV statistics');
     let result={};
     for(let k in fields){
         let v=s[k];
@@ -406,10 +406,39 @@ function validate_stats(s){
     }
     return result;
 }
+function stats_day(v){return type(v)=='int' && v>=18262 && v<47482;}
+function validate_stats(s){
+    if(type(s)!='object' || (length(keys(s))!=5 && length(keys(s))!=6))die('Invalid TV statistics');
+    let total=stats_counts(s,false),h=s.history;
+    if(length(keys(s))==5)return total;
+    if(type(h)!='object'||length(keys(h))!=9||h.schema!=1||h.day_basis!='utc'||type(h.unknown_pending)!='bool'||type(h.buckets)!='array'||length(h.buckets)>35)die('Invalid TV history');
+    for(let k in ['schema','day_basis','start_day','high_day','accounted','unbucketed','partial_through_day','unknown_pending','buckets'])if(index(keys(h),k)<0)die('Invalid TV history fields');
+    let start=h.start_day,high=h.high_day,partial=h.partial_through_day;
+    if(!((start==null&&high==null)||(stats_day(start)&&stats_day(high)&&start<=high)))die('Invalid TV history dates');
+    if(partial!=null&&(!stats_day(partial)||high==null||partial>high))die('Invalid TV history dates');
+    let accounted=stats_counts(h.accounted,true),unknown=stats_counts(h.unbucketed,true),sum={...unknown},last=null,rows=[];
+    let has_unknown=false;
+    for(let k in keys(total)){
+       if(accounted[k]>total[k]||unknown[k]>accounted[k])die('Invalid TV history totals');
+       if(unknown[k]>0)has_unknown=true;
+    }
+    if(h.unknown_pending&&!has_unknown)die('Invalid TV history');
+    for(let row in h.buckets){
+        if(type(row)!='object'||length(keys(row))!=2||!stats_day(row.day)||start==null||high==null||row.day<start||row.day<high-34||row.day>high||(last!=null&&row.day<=last))die('Invalid TV history bucket');
+        let counts=stats_counts(row.counts,true);
+        for(let k in keys(total)){
+            if(counts[k]>accounted[k]-sum[k])die('Invalid TV history totals');
+            sum[k]+=counts[k];
+        }
+        push(rows,{day:row.day,counts:counts});last=row.day;
+    }
+    total.history={schema:1,day_basis:'utc',start_day:start,high_day:high,accounted:accounted,unbucketed:unknown,partial_through_day:partial,unknown_pending:h.unknown_pending,buckets:rows};
+    return total;
+}
 function read_stats(dir,id){
     let path=stats_path(dir,id),st=fs.lstat(path);
     if(!st)return {skips:0,milliseconds:0,ad_skips:0,ad_milliseconds:0,ad_mutes:0};
-    if(st.type!='file' || st.uid!=0 || (st.mode & 63) || st.size<2 || st.size>256)die('Unsafe TV statistics file');
+    if(st.type!='file' || st.uid!=0 || (st.mode & 63) || st.size<2 || st.size>16384)die('Unsafe TV statistics file');
     return validate_stats(json(fs.readfile(path)));
 }
 function save_stats(dir,id,s){
@@ -497,5 +526,5 @@ function main(argv) {
 
 export {
 	parse_uci_show, build_config, write_config, read_uci, main,
-	PACKAGE, VALID_CATEGORIES, validate_data_dir, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, valid_policy_value, read_policy, save_policy, validate_policy, read_stats, save_stats
+	PACKAGE, VALID_CATEGORIES, validate_data_dir, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, valid_policy_value, read_policy, save_policy, validate_policy, validate_stats, read_stats, save_stats
 };

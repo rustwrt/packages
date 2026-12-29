@@ -473,5 +473,12 @@
   "Component compatibility": "Tương thích thành phần",
   "Compatible": "Tương thích",
   "Core CPU usage": "Mức sử dụng CPU của Core",
-  "Core RAM usage": "RAM Core đang dùng"
+  "Core RAM usage": "RAM Core đang dùng",
+  "Statistics period": "Khoảng thời gian thống kê",
+  "Lifetime": "Toàn bộ",
+  "Today": "Hôm nay",
+  "This week": "Tuần này",
+  "This month": "Tháng này",
+  "UTC · Partial history": "UTC · Dữ liệu chưa đầy đủ",
+  "UTC · Recorded events only": "UTC · Chỉ tính sự kiện đã ghi nhận"
 }
