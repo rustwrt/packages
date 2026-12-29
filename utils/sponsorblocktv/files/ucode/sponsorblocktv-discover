@@ -39,7 +39,7 @@ function verify_and_store(d) {
     let status=pipe.read('all');
     pipe.close();
     if(util.trim(status||'')!='online')return reply({error:'Open YouTube on the TV and retry or use a TV code.'},1);
-    try {let result=pair_store.store_device_result('',d.screen_id,d.name);return reply({added:true,name:d.name,changed:result.changed,activation:result.activation});}
+    try {let result=pair_store.store_device_result('',d.screen_id,d.name,util.trim(d.name||'')&&lc(util.trim(d.name))!='youtube on tv'?'discovered':'default');return reply({added:true,name:d.name,changed:result.changed,activation:result.activation});}
     catch(e){return reply({error:''+e},1);}
 }
 function connect_candidate(d,snapshot) {

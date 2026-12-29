@@ -79,13 +79,15 @@ function unique_device_name(sections,name,exclude){
     }
     die('Cannot allocate device display name');
 }
-function store_locked(section, screen_id, name) {
+function store_locked(section, screen_id, name, name_source) {
+    name_source=name_source??(name?'custom':'default');
+    if(index(['youtube','generic','default','custom','discovered','unknown'],name_source)<0)die('invalid name source');
     let sections=parse_uci_show(uci_output(['-X','show',PACKAGE]));
     let plan=plan_device(sections,section,screen_id,name);
     let existing=filter(sections,(d)=>d.type=='device' && d.name==plan.section)[0];
     let new_device=!existing || util.trim(existing.options.screen_id||'')!=screen_id;
     section=plan.section;
-    if(plan.unchanged || (!new_device && (!name || name==(existing.options.name||''))))return {section:section,changed:false};
+    if(plan.unchanged || (!new_device && (name_source!='custom' || !name || name==(existing.options.name||''))))return {section:section,changed:false};
     if(new_device)name=unique_device_name(sections,name,section);
 	if (!section) {
 		let created = util.trim(uci_output([ 'add', PACKAGE, section_type(section) ]));
@@ -97,6 +99,7 @@ function store_locked(section, screen_id, name) {
 	uci([ 'set', PACKAGE + '.' + section + '.screen_id=' + screen_id ]);
 	if (name)
 		uci([ 'set', PACKAGE + '.' + section + '.name=' + name ]);
+    uci(['set',PACKAGE+'.'+section+'.name_source='+name_source]);
     if(new_device)for(let key in keys(NEW_TV_POLICY))
         uci(['set',PACKAGE+'.'+section+'.'+key+'='+NEW_TV_POLICY[key]]);
 	uci([ 'commit', PACKAGE ]);
@@ -115,7 +118,7 @@ function request_reload() {
     return rc==0?'reload_requested':rc==3?'stopped':'reload_failed';
 }
 
-function store_device_result(section,screen_id,name) {
+function store_device_result(section,screen_id,name,name_source) {
     let lock='/tmp/sbtv-pair-lock';
     if(!fs.mkdir(lock,0700)) {
         let st=fs.lstat(lock);
@@ -123,7 +126,7 @@ function store_device_result(section,screen_id,name) {
             die('Another pairing operation is active');
     }
     let result,error;
-    try {result=store_locked(section,screen_id,name);} catch(e){error=e;}
+    try {result=store_locked(section,screen_id,name,name_source);} catch(e){error=e;}
     fs.rmdir(lock);
     if(error)die(error);
     result.activation='unchanged';
@@ -133,7 +136,7 @@ function store_device_result(section,screen_id,name) {
     }
     return result;
 }
-function store_device(section,screen_id,name) {
-    return store_device_result(section,screen_id,name).section;
+function store_device(section,screen_id,name,name_source) {
+    return store_device_result(section,screen_id,name,name_source).section;
 }
 export { store_device, store_device_result, section_exists, section_type, plan_device, unique_device_name };

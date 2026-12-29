@@ -81,7 +81,7 @@ function main(argv) {
 	}
 
 	try {
-		let section = pair_store.store_device(args.section, screen_id, name);
+		let section = pair_store.store_device(args.section, screen_id, name, args.name?'custom':(result.name_source||'unknown'));
 		util.info('pair', sprintf("Paired '%s' into %s.%s", name, PACKAGE, section));
 		return 0;
 	}

@@ -118,6 +118,31 @@ check(failed && index(fs.calls,event)<0,'failed commit never reloads');
 printf('PASS');
 ''')
 
+    def test_stored_name_provenance_and_automatic_rename_guard(self):
+        self.run_fixture(r'''
+'use strict';
+import * as store from './pair_store.uc';
+import * as fs from 'fs';
+function check(value,message){if(!value)die(message);}
+let old="sponsorblocktv.tv=device\nsponsorblocktv.tv.screen_id='screen_old_123'\nsponsorblocktv.tv.name='My TV'\nsponsorblocktv.tv.name_source='custom'\n";
+let event='/etc/init.d/sponsorblocktv reload running-only';
+for(let source in ['youtube','generic','default','discovered']){
+ fs.reset(old,0,0);
+ let r=store.store_device_result('', 'screen_new_123','TV',source);
+ check(r.changed && index(fs.calls,"'uci' 'set' 'sponsorblocktv.tvnew.name_source="+source+"'")>=0,'save name source');
+ fs.reset(old,0,0);
+ r=store.store_device_result('tv','screen_old_123','Reported',source);
+ check(!r.changed && index(fs.calls,event)<0,'automatic rename refused');
+}
+fs.reset(old,0,0);
+let r=store.store_device_result('tv','screen_old_123','Bedroom','custom');
+check(r.changed && index(fs.calls,"'uci' 'set' 'sponsorblocktv.tv.name_source=custom'")>=0,'custom rename');
+fs.reset(old,0,0);
+let failed=false;try{store.store_device_result('', 'screen_new_123','TV','invalid');}catch(e){failed=true;}
+check(failed && index(fs.calls,"'uci' 'commit' 'sponsorblocktv'")<0,'invalid source never commits');
+printf('PASS');
+''')
+
     def test_exact_receiver_ambiguity_and_scan_guard(self):
         self.run_fixture(r'''
 'use strict';

@@ -669,3 +669,15 @@
 .sbtv-page .cbi-value:has(> .cbi-value-field .sbtv-core-auto-setting) { display:block!important; min-width:0; }
 .sbtv-page .cbi-value:has(> .cbi-value-field .sbtv-core-auto-setting) > .cbi-value-title { display:none!important; }
 .sbtv-page .cbi-value:has(> .cbi-value-field .sbtv-core-auto-setting) > .cbi-value-field { display:block!important; width:100%!important; padding:0!important; margin:0!important; }
+
+.sbtv-tv-name-source {font-size:.76em;opacity:.72;overflow-wrap:anywhere;}
+.sbtv-tv-header-actions {display:flex;gap:6px;align-items:center;flex:none;}
+.sbtv-diagnostic-trigger {min-width:44px!important;min-height:44px!important;margin:0!important;}
+.sbtv-diagnostic-icon {display:inline-flex;width:19px;height:19px;border:1.7px solid currentColor;border-radius:50%;align-items:center;justify-content:center;font-weight:700;font-size:13px;}
+.sbtv-diagnostics {display:grid;gap:10px;max-height:min(58vh,520px);overflow:auto;overscroll-behavior:contain;}
+.sbtv-diagnostic-group {border:1px solid var(--sbtv-border,#ccc);padding:10px;min-width:0;}
+.sbtv-diagnostic-group h4 {margin:0 0 8px;font-weight:700;}
+.sbtv-diagnostic-group dl {margin:0;}
+.sbtv-diagnostic-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:5px 0;border-top:1px solid var(--sbtv-border,#ddd);}
+.sbtv-diagnostic-row dt,.sbtv-diagnostic-row dd {margin:0;white-space:normal;overflow-wrap:anywhere;}
+.sbtv-diagnostic-row dd {text-align:end;font-weight:600;}
