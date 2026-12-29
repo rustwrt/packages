@@ -372,7 +372,21 @@ function normalize_pairing_code(code) {
 function normalize_pair_response(data){
     let screen=data?.screen;
     if(type(screen)!='object' || type(screen.screenId)!='string' || !match(screen.screenId,/^[A-Za-z0-9_-]{8,128}$/))return null;
-    let name=type(screen.name)=='string'?substr(util.trim(replace(screen.name,/[[:cntrl:]]/g,' ')),0,100):'';
+    // Only names explicitly nested in the exact returned screen object qualify.
+    // A generic placeholder may coexist with a specific alias; conflicting
+    // specific names fail closed instead of guessing which receiver is meant.
+    let name='', generic=false, conflict=false;
+    for(let key in ['name','screenName','deviceName']){
+        let candidate=screen[key];
+        if(type(candidate)!='string' || length(candidate)>200 || match(candidate,/[[:cntrl:]]/))continue;
+        candidate=util.trim(candidate);
+        if(!candidate)continue;
+        if(match(lc(candidate),/^youtube (on )?tv$/)){generic=true;continue;}
+        if(name && name!=candidate){conflict=true;break;}
+        name=candidate;
+    }
+    if(conflict)name='';
+    if(!name && generic)name='YouTube on TV';
     return {screen_id:screen.screenId,name:name||'YouTube on TV',name_source:!name?'default':lc(name)=='youtube on tv'?'generic':'youtube',lounge_token:type(screen.loungeToken)=='string' && length(screen.loungeToken)<=4096?screen.loungeToken:null};
 }
 

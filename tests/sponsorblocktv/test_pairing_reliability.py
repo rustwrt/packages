@@ -77,6 +77,17 @@ for(let name in [null,'',12,'\n\t']){
  let missing=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:name}});
  if(missing.name!='YouTube on TV'||missing.name_source!='default')die('fallback');
 }
+let alias=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:'YouTube on TV',screenName:'Phòng khách',deviceName:'Phòng khách'}});
+if(alias.name!='Phòng khách'||alias.name_source!='youtube')die('explicit alias');
+let conflict=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:'Living Room',screenName:'Other TV'}});
+if(conflict.name!='YouTube on TV'||conflict.name_source!='default')die('conflicting aliases');
+let model=normalize_pair_response({name:'Outer name',screen:{screenId:'screen_fixture_123',model:'Model X',manufacturer:'Vendor'}});
+if(model.name!='YouTube on TV'||model.name_source!='default')die('unbound/model data');
+let longname='';for(let i=0;i<201;i++)longname+='x';
+for(let name in [longname,'a\nb','a\tb']){
+ let invalid=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:name}});
+ if(invalid.name!='YouTube on TV'||invalid.name_source!='default')die('invalid name');
+}
 if(normalize_pair_response({screen:{screenId:'invalid'}})!=null)die('invalid ID');
 printf('PASS');
 """,encoding='utf-8')
