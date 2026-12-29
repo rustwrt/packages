@@ -31,7 +31,7 @@ on:
         type: boolean
         default: true
       recover_from:
-        description: Internal recovery source run ID (verified terminal automatic plan)
+        description: Internal recovery source run ID (verified automatic push; wait for terminal before planning)
         type: string
         default: ''
       cleanup:
@@ -48,7 +48,9 @@ permissions:
 jobs:
   preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Recovery dispatch may arrive before the origin's partial publish-final
+    # finishes. Wait outside planner concurrency and before reading stable.
+    timeout-minutes: 135
     steps:
       - name: Verify package-only publishing responsibility
         env:
@@ -78,6 +80,16 @@ jobs:
           # SDK builds binaries. rustwrt-site audits them and exclusively
           # signs the published OPKG/APK repository indexes.
           echo "Feed index signing belongs to rustwrt/rustwrt-site"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_dispatch' && inputs.recover_from != ''
+        with:
+          persist-credentials: false
+      - name: Wait for failed source to become terminal before reading stable
+        if: github.event_name == 'workflow_dispatch' && inputs.recover_from != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOVER_FROM: ${{ inputs.recover_from }}
+        run: python3 ci/build_ownership.py wait-terminal-origin --repo "$GITHUB_REPOSITORY" --run "$RECOVER_FROM"
       - name: Record original automatic push intent
         if: github.event_name == 'push' && github.ref_name == 'main'
         env:
@@ -422,8 +434,29 @@ jobs:
             --artifact-id "$ARTIFACT_ID" --digest "$ARTIFACT_DIGEST" --name="package-$SHARD_ID" \
             --candidate-count "$candidate_count" --shard-index "$shard_index" --shard-total "$shard_total" \
             --release-packages="$RELEASE_PACKAGES"
+  recovery:
+    name: Recovery
+    needs: [preflight, plan, build]
+    # Never dispatch on success, explicit/manual builds or a recovery itself.
+    # Cancellation may prevent this job starting; use the manual terminal fallback.
+    if: always() && !cancelled() && github.repository == 'rustwrt/packages' && github.ref_name == 'main' && github.event_name == 'push' && (needs.preflight.result == 'failure' || needs.plan.result == 'failure' || needs.build.result == 'failure')
+    concurrency:
+      group: rustwrt-recovery-${{ github.run_id }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dispatch only an independently verified failed prerequisite scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/build_ownership.py reconcile-prerequisites --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --head "$GITHUB_SHA" --attempt "$GITHUB_RUN_ATTEMPT"
+
   publish-final:
-    needs: [plan, build]
+    needs: [plan, build, recovery]
     # Reconcile, publish and recreate on one serialized publisher runner.
     # Failed shards may still publish eligible partial outputs, never rotate.
     if: always() && github.ref_name == 'main' && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_stable == true && inputs.build_packages == ''))

@@ -1,6 +1,7 @@
 """Concurrent source plans preserve exact ownership without pretending publication."""
 from __future__ import annotations
 import copy
+from datetime import datetime, timezone
 import hashlib
 import io
 import json
@@ -211,6 +212,88 @@ class APITests(unittest.TestCase):
         self.assertFalse(ownership.reconcile(g,1))
         self.assertEqual(g.dispatched,[1])
 
+    def test_nonterminal_recovery_requires_verified_failed_prerequisite(self):
+        a=owner(plan(WARP));name=a["plan"]["matrix"]["include"][0]["display_name"]
+        class Fake:
+            def __init__(self):
+                self.dispatched=[];self.source={"id":1,"event":"push","status":"in_progress","head_sha":"a"*40,"run_attempt":1}
+                self.original={"status":"in_progress","source_sha":"a"*40,"attempt":1};self.owner=a
+                self.jobs=[{"name":name,"status":"completed","conclusion":"failure"}]
+            def run(self,_):return self.source
+            def intent(self,_):return self.original
+            def plan(self,_):return self.owner
+            def attempt_jobs(self,_):return self.jobs
+            def recovery_exists(self,_):return bool(self.dispatched)
+            def dispatch_recovery(self,n):self.dispatched.append(n)
+        g=Fake();self.assertTrue(ownership.reconcile_prerequisites(g,1,"a"*40,1))
+        self.assertFalse(ownership.reconcile_prerequisites(g,1,"a"*40,1));self.assertEqual(g.dispatched,[1])
+        for alter in (lambda f:f.source.update(event="workflow_dispatch"),
+                      lambda f:f.source.update(status="completed"),
+                      lambda f:f.source.update(run_attempt=2),
+                      lambda f:setattr(f,"original",None),
+                      lambda f:f.original.update(source_sha="b"*40),
+                      lambda f:setattr(f,"jobs",[]),
+                      lambda f:f.jobs[0].update(conclusion="success"),
+                      lambda f:f.jobs[0].update(status="in_progress"),
+                      lambda f:f.jobs[0].update(name="publish-final"),
+                      lambda f:f.jobs[0].update(name="Build unknown")):
+            g=Fake();alter(g)
+            with self.assertRaises(ValueError):ownership.reconcile_prerequisites(g,1,"a"*40,1)
+            self.assertEqual(g.dispatched,[])
+        g=Fake();g.owner=None;g.jobs=[{"name":"plan","status":"completed","conclusion":"failure"}]
+        self.assertTrue(ownership.reconcile_prerequisites(g,1,"a"*40,1))
+        g=Fake();g.owner=None
+        with self.assertRaises(ValueError):ownership.reconcile_prerequisites(g,1,"a"*40,1)
+
+    def test_attempt_job_provenance_and_complete_inventory(self):
+        run={"id":12,"run_attempt":3,"head_sha":"a"*40}
+        row={"id":9,"run_id":12,"run_attempt":3,"head_sha":"a"*40,"name":"plan","status":"completed","conclusion":"failure"}
+        for response,valid in (({"total_count":1,"jobs":[row]},True),
+                               ({"total_count":2,"jobs":[row]},False),
+                               ({"total_count":1,"jobs":[{**row,"run_attempt":2}]},False),
+                               ({"total_count":1,"jobs":[{**row,"head_sha":"b"*40}]},False)):
+            def fetch(path,deadline,limit):
+                self.assertIn("actions/runs/12/attempts/3/jobs",path)
+                return json.dumps(response).encode()
+            g=ownership.Github(ownership.REPO,fetch)
+            if valid:self.assertEqual(g.attempt_jobs(run),[row])
+            else:
+                with self.assertRaises(ValueError):g.attempt_jobs(run)
+
+    def test_wait_terminal_origin_bounded_success_failure_and_no_loop(self):
+        class Fake:
+            def __init__(self,states):self.states=iter(states);self.t=0
+            def run(self,_):return {"event":"push","run_attempt":1,"head_sha":"a"*40,**next(self.states)}
+            def pause(self,n):self.t+=n
+        active={"status":"in_progress"};failed={"status":"completed","conclusion":"failure"}
+        g=Fake([active,failed]);ownership.wait_terminal_origin(g,1,60,lambda:g.t,g.pause);self.assertEqual(g.t,30)
+        for states,bound in (([active],20),([{"status":"completed","conclusion":"success"}],40),
+                             ([active,{**failed,"run_attempt":2}],60),([{"status":"in_progress","event":"workflow_dispatch"}],40)):
+            g=Fake(states)
+            with self.assertRaises(ValueError):ownership.wait_terminal_origin(g,1,bound,lambda:g.t,g.pause)
+            self.assertLessEqual(g.t,bound)
+
+    def test_hourly_terminal_fallback_filters_recent_and_deduplicates_via_reconcile(self):
+        now=datetime(2026,12,29,12,0,tzinfo=timezone.utc)
+        def row(i,conclusion,updated="2026-12-29T11:50:00Z"):
+            return {"id":i,"event":"push","head_branch":"main","status":"completed","conclusion":conclusion,
+                    "created_at":"2026-12-29T10:00:00Z","updated_at":updated}
+        class Fake:
+            def __init__(self):self.bad=False
+            def json(self,path):
+                self.assertions=path
+                if "status=failure" in path: rows=[row(1,"failure"),row(2,"failure","2026-12-29T11:59:30Z")]
+                elif "status=cancelled" in path: rows=[row(3,"cancelled")]
+                else:rows=[]
+                if self.bad and rows:rows[0]["event"]="workflow_dispatch"
+                return {"total_count":len(rows),"workflow_runs":rows}
+        g=Fake()
+        with patch.object(ownership,"reconcile",side_effect=lambda _g,rid,_root:rid==1) as r:
+            self.assertEqual(ownership.terminal_fallback(g,ROOT,now),[1])
+            self.assertEqual([c.args[1] for c in r.call_args_list],[3,1])
+        g.bad=True
+        with self.assertRaises(ValueError):ownership.terminal_fallback(g,ROOT,now)
+
     def test_workflow_independent_matrix_recovery_and_300(self):
         text=(ROOT/".github/workflows/build-packages.yml").read_text()
         self.assertNotIn("group: rustwrt-package-build",text)
@@ -219,8 +302,15 @@ class APITests(unittest.TestCase):
         self.assertIn("max-parallel: 19",text);self.assertIn("timeout-minutes: 300",text)
         self.assertIn("Cancel only fully superseded automatic source work",text)
         recovery=(ROOT/".github/workflows/reconcile-build.yml").read_text()
-        self.assertIn("workflow_run:",recovery);self.assertIn("types: [completed]",recovery)
-        self.assertIn('github.event.workflow_run.conclusion != \'success\'',recovery)
+        self.assertIn("workflow_dispatch:",recovery);self.assertNotIn("workflow_run:",recovery)
+        self.assertIn("source_run_id:",recovery)
+        self.assertIn("schedule:",recovery)
+        self.assertIn("terminal-fallback",recovery)
+        self.assertIn("name: Recovery",text)
+        self.assertIn("needs: [plan, build, recovery]",text)
+        self.assertIn("always() && github.ref_name",text)
+        self.assertIn("wait-terminal-origin",text)
+        self.assertLess(text.index("wait-terminal-origin"),text.index("Download manifest and extract previous verified state"))
         self.assertNotIn("pull_request",recovery)
         self.assertNotIn("ci/build_ownership.py",matrix.BUILD_PIPELINE_INPUTS)
 

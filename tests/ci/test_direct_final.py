@@ -88,7 +88,11 @@ class WorkflowTests(unittest.TestCase):
         dispatch = build.split("- name: Dispatch incremental package publication", 1)[1].split("\n  publish-final:", 1)[0]
         self.assertIn("if: success() && steps.uploaded.outcome == 'success' && (github.event_name == 'push' || (inputs.publish_stable == true && inputs.build_packages == ''))", dispatch)
         self.assertIn("python ci/publisher_trigger.py dispatch", dispatch)
-        self.assertIn("needs: [plan, build]", final)
+        self.assertIn("needs: [plan, build, recovery]", final)
+        self.assertIn("if: always() && github.ref_name == 'main' && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_stable == true && inputs.build_packages == ''))", final)
+        recovery=build.split("\n  recovery:",1)[1].split("\n  publish-final:",1)[0]
+        self.assertIn("if: always() && !cancelled() && github.repository == 'rustwrt/packages' && github.ref_name == 'main' && github.event_name == 'push' && (needs.preflight.result == 'failure' || needs.plan.result == 'failure' || needs.build.result == 'failure')",recovery)
+        self.assertNotIn("needs.recovery.result", final)  # skipped/failed recovery cannot suppress partial publication
         self.assertNotIn("runs-on:", final)
         pub = (ROOT / ".github/workflows/incremental-publish.yml").read_text()
         self.assertIn("workflow_call:", pub)

@@ -9,12 +9,14 @@ be cancelled; mixed, explicit and old-schema plans are never cancelled.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 from candidate_count import get_api, read_bounded, safe_zip, file_json, MAX_METADATA_BYTES, MAX_ZIP_BYTES
 
 REPO = "rustwrt/packages"
@@ -202,6 +204,28 @@ class Github:
     def cancel(self, run_id):
         self.write(["gh","api","--method","POST",f"repos/{self.repo}/actions/runs/{run_id}/cancel"])
 
+    def attempt_jobs(self, run):
+        # Only the exact attempt, independently verified by GitHub API. A
+        # changed/incomplete inventory is not failure evidence.
+        jobs, count = {}, None
+        for page in range(1,5):
+            response = self.json(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100&page={page}")
+            rows=response["jobs"]
+            if count is None: count=response["total_count"]
+            if (type(count) is not int or not 0 <= count <= 400
+                    or response["total_count"]!=count or not isinstance(rows,list) or len(rows)>100):
+                raise ValueError("incomplete job inventory")
+            for row in rows:
+                if (type(row["id"]) is not int or row["id"]<=0 or row["id"] in jobs
+                        or row.get("run_id")!=run["id"] or row.get("run_attempt")!=run["run_attempt"]
+                        or row.get("head_sha")!=run["head_sha"]):
+                    raise ValueError("job attempt provenance mismatch")
+                jobs[row["id"]]=row
+            if len(rows)<100 or len(jobs)==count:
+                if len(jobs)!=count: raise ValueError("job inventory count mismatch")
+                return list(jobs.values())
+        raise ValueError("job inventory exceeded bound")
+
     def recovery_exists(self, origin):
         title = f"Recover build {origin}"
         for page in range(1,11):
@@ -303,6 +327,77 @@ def supersede(github, run_id, head, root, artifact_id=None, artifact_digest=None
     return cancelled
 
 
+def reconcile_prerequisites(github, origin_id, head, attempt):
+    """Same-run failure-only request; recovery planning still waits terminal.
+
+    Called only by the original push's Recovery job before publish-final.
+    Job API evidence plus immutable push intent/plan binds the request to an
+    actual failed prerequisite, not merely a caller's claimed outcome.
+    """
+    run=github.run(origin_id)
+    if (run["event"]!="push" or run["status"] not in ACTIVE or run["head_sha"]!=head
+            or run["run_attempt"]!=attempt):
+        raise ValueError("recovery source is not the active automatic push attempt")
+    intent=github.intent(origin_id)
+    if (not intent or intent["status"] not in ACTIVE or intent["source_sha"]!=head
+            or intent["attempt"]!=attempt):
+        raise ValueError("No verified original push intent; exact rerun required")
+    owner=github.plan(origin_id)
+    names={"preflight","plan"}
+    if owner:
+        if (owner["event"]!="push" or owner["status"] not in ACTIVE or owner["source_sha"]!=head
+                or owner["plan"]["ownership"].get("recovery_from")
+                or owner["plan"]["ownership"].get("attempt")!=attempt):
+            raise ValueError("recovery source plan mismatch")
+        names.update(shard["display_name"] for shard in owner["plan"]["matrix"]["include"])
+    jobs=github.attempt_jobs(run)
+    if not any(job.get("name") in names and job.get("status")=="completed"
+               and job.get("conclusion") in ("failure","timed_out") for job in jobs):
+        raise ValueError("No independently verified failed build prerequisite")
+    if owner and not targets(owner["plan"]):
+        print("No scheduled targets in verified plan; no recovery needed")
+        return False
+    if github.recovery_exists(origin_id):
+        print("Existing exact recovery dispatch found")
+        return False
+    # The run may have been cancelled during evidence lookup. Leave terminal
+    # cancellation to the explicit fallback rather than dispatch obsolete work.
+    fresh=github.run(origin_id)
+    if (fresh["status"] not in ACTIVE or fresh["event"]!="push" or fresh["head_sha"]!=head
+            or fresh["run_attempt"]!=attempt):
+        raise ValueError("recovery source changed before dispatch")
+    # Dispatch acknowledgement is NOT terminal/publication proof. The new
+    # run waits outside planner concurrency before reading stable or planning.
+    github.dispatch_recovery(origin_id)
+    print(f"Requested bounded recovery of failed source {origin_id}; waits for terminal origin")
+    return True
+
+
+def wait_terminal_origin(github, origin_id, wait_seconds=7800,
+                         monotonic=time.monotonic, pause=time.sleep):
+    """Wait before acquiring planner concurrency or reading stable state."""
+    if not 1 <= wait_seconds <= 7800: raise ValueError("invalid origin wait bound")
+    deadline=monotonic()+wait_seconds
+    attempt, head = None, None
+    while monotonic()<deadline:
+        # Each poll gets its own bounded API deadline without extending the
+        # overall terminal wait. Source attempt changes invalidate this wait.
+        github.deadline=min(deadline,monotonic()+180)
+        run=github.run(origin_id)
+        if run["event"]!="push": raise ValueError("recovery origin is not an automatic push")
+        if attempt is None: attempt,head=run["run_attempt"],run["head_sha"]
+        if run["run_attempt"]!=attempt or run["head_sha"]!=head:
+            raise ValueError("recovery origin changed during wait")
+        if run["status"]=="completed":
+            if run.get("conclusion")=="success":
+                raise ValueError("successful source does not require recovery")
+            print(f"Verified terminal recovery origin {origin_id}; planner may read stable")
+            return
+        if run["status"] not in ACTIVE: raise ValueError("unexpected origin status")
+        pause(min(30,max(0,deadline-monotonic())))
+    raise ValueError("Recovery origin did not become terminal within the bounded wait; manual exact reconciliation required")
+
+
 def reconcile(github, origin_id, root=None):
     # Only exact terminal marked automatic plans may trigger recovery.
     # Build-only/scoped/manual and pre-schema sources remain untouched.
@@ -357,6 +452,51 @@ def reconcile(github, origin_id, root=None):
     return True
 
 
+def terminal_fallback(github, root, now=None, limit=12):
+    """Bounded hourly repair scan; no per-success workflow_run fanout.
+
+    Only recent terminal automatic main pushes are candidates. Individual
+    reconcile() still authenticates immutable plan/intent, exact scope,
+    supersession and existing bounded recovery before dispatch.
+    """
+    now=(datetime.now(timezone.utc) if now is None else now).replace(microsecond=0)
+    cutoff=now-timedelta(hours=24)
+    candidates={}
+    for conclusion in ("failure","cancelled","timed_out"):
+        query=urlencode({"branch":"main","event":"push","status":conclusion,
+                         "created":">="+cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"),"per_page":100})
+        data=github.json(f"actions/workflows/build-packages.yml/runs?{query}")
+        rows=data["workflow_runs"]
+        if (type(data["total_count"]) is not int or not isinstance(rows,list)
+                or data["total_count"]!=len(rows) or len(rows)>100):
+            raise ValueError("unbounded terminal fallback inventory; use exact manual source")
+        for row in rows:
+            rid=row["id"]
+            if (type(rid) is not int or rid<=0 or rid in candidates or row.get("event")!="push"
+                    or row.get("head_branch")!="main" or row.get("status")!="completed"
+                    or row.get("conclusion")!=conclusion):
+                raise ValueError("untrusted terminal fallback inventory")
+            created=datetime.fromisoformat(row["created_at"].replace("Z","+00:00"))
+            if not cutoff<=created<=now: raise ValueError("fallback source outside bounded time window")
+            updated=datetime.fromisoformat(row["updated_at"].replace("Z","+00:00"))
+            if not created<=updated<=now: raise ValueError("invalid fallback terminal time")
+            # Allow the same-run dispatch to become visible in run inventory.
+            if updated>now-timedelta(minutes=5): continue
+            candidates[rid]=created
+    dispatched=[]
+    # A bounded newest-first scan avoids long background queue monopolization.
+    # Older or unresolved sources remain visible for the exact manual fallback.
+    overall=time.monotonic()+360
+    for rid in sorted(candidates,key=lambda k:(candidates[k],k),reverse=True)[:limit]:
+        if time.monotonic()>=overall: break
+        github.deadline=min(overall,time.monotonic()+180)
+        try:
+            if reconcile(github,rid,root):dispatched.append(rid)
+        except Exception:
+            print(f"::notice::Terminal source {rid} remains unresolved; use exact manual reconciliation")
+    return dispatched
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest="action",required=True)
@@ -370,6 +510,16 @@ def main():
     recover=sub.add_parser("reconcile")
     recover.add_argument("--repo",required=True)
     recover.add_argument("--run",type=int,required=True)
+    pending=sub.add_parser("reconcile-prerequisites")
+    pending.add_argument("--repo",required=True)
+    pending.add_argument("--run",type=int,required=True)
+    pending.add_argument("--head",required=True)
+    pending.add_argument("--attempt",type=int,required=True)
+    wait=sub.add_parser("wait-terminal-origin")
+    wait.add_argument("--repo",required=True)
+    wait.add_argument("--run",type=int,required=True)
+    fallback=sub.add_parser("terminal-fallback")
+    fallback.add_argument("--repo",required=True)
     args=parser.parse_args()
     github=Github(args.repo)
     if args.action=="supersede":
@@ -379,6 +529,12 @@ def main():
             # Cancellation is optional optimization; never hide/abort the
             # new build due to uncertain old-run state.
             print("::notice::Old ownership/cancel uncertain; successor continues")
+    elif args.action=="reconcile-prerequisites":
+        reconcile_prerequisites(github,args.run,args.head,args.attempt)
+    elif args.action=="wait-terminal-origin":
+        wait_terminal_origin(github,args.run)
+    elif args.action=="terminal-fallback":
+        terminal_fallback(github,Path.cwd())
     else:
         reconcile(github,args.run,Path.cwd())
 
