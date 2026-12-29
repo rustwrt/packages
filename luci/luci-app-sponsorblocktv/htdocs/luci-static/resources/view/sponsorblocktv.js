@@ -2724,8 +2724,8 @@ return view.extend({
                     headingNodes.push(first);first=first.nextSibling;
                 }
                 if(headingNodes.length)dashboardHeading.replaceChildren(...headingNodes);
-                mapEl.insertBefore(livePlayer.panel,first);
                 mapEl.insertBefore(controlBox,first);
+                mapEl.insertBefore(livePlayer.panel,first);
 				return mapEl;
 			});
 		};

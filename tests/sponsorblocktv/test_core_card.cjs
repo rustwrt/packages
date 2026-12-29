@@ -2,6 +2,19 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
 const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+// Execute the real insertion statements using a small DOM-order fixture.
+const insertions=source.match(/mapEl\.insertBefore\((?:controlBox|livePlayer\.panel),first\);/g);
+assert.equal(insertions.length,2);
+const controls={}, live={}, settings={};
+const mapEl={children:[settings],insertBefore(node,first){
+  this.children=this.children.filter(x=>x!==node);
+  this.children.splice(this.children.indexOf(first),0,node);
+}};
+const orderPanels=new Function('mapEl','controlBox','livePlayer','first',insertions.join('\n'));
+for(let i=0;i<2;i++){
+  orderPanels(mapEl,controls,{panel:live},settings);
+  assert.deepEqual(mapEl.children,[controls,live,settings]);
+}
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createCoreAutoSetting,coreReadiness,loadAppLanguage,parseComponentVersions,componentCompatibility,coreDownloadBytes,coreBlockReason:()=>coreBlockReason,resetVersions:()=>{versionReadAt=0},bindMap:()=>{mapNode={isConnected:true}}};';
 const nodes=new Map();
