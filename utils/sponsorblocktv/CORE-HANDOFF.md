@@ -29,8 +29,12 @@ of current releases and previous activation records before installing, and
 checks again under its activation lock. It never treats an incompatible or
 partially present Core as absent, never changes the automatic-update preference,
 and never starts or restarts the service while provisioning. Failed background
-provisioning attempts back off for five minutes and are limited to three per
-worker lifetime; the administrator can retry explicitly.
+provisioning attempts back off for five minutes from completion and are limited
+to three per worker lifetime; the administrator can retry explicitly. A short
+activation-lock probe prevents a known-blocked download without locking the
+service over network work; the final commit reacquires the lock and rechecks
+procd absence. A concurrent request that finds Core already installed returns
+success only after verifying the existing immutable signed payload.
 
 For installed Core, the independent worker checks every 30 minutes by default,
 with automatic updates enabled unless the administrator opts out. A failed check backs off;

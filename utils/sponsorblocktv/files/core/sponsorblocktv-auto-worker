@@ -29,6 +29,11 @@ while :; do
         else
             rc=0
             "$manager" first-install || rc=$?
+            # Manifest retries, archive transfer and verification may take
+            # minutes. Schedule from completion, not the start of a failed
+            # operation, so the promised backoff is never consumed by it.
+            read -r up _ < /proc/uptime
+            now=${up%%.*}
             case "$rc" in
                 0) first_active=0; next=$((now+1800));;
                 75) first_next=$((now+30));;

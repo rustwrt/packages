@@ -93,16 +93,25 @@ class AutoUpdate(unittest.TestCase):
             p.symlink_to(self.d/"nonexistent")
             self.assertFalse(self.status()["first_install"])
             self.assertEqual(self.status()["state"],"update_required")
-            self.assertEqual(self.run_manager("first-install").returncode,0)
+            self.assertNotEqual(self.run_manager("first-install").returncode,0)
             self.assertFalse((self.d/"network-called").exists())
             p.unlink()
         hidden=self.core/"releases"/".retained"
         hidden.mkdir(mode=0o700)
         self.assertFalse(self.status()["first_install"])
-        self.assertEqual(self.run_manager("first-install").returncode,0)
+        self.assertNotEqual(self.run_manager("first-install").returncode,0)
         self.assertFalse((self.d/"network-called").exists())
         hidden.rmdir()
         self.assertTrue(self.status()["first_install"])
+
+    def test_first_install_bounds_unresponsive_procd_query(self):
+        self.assertEqual(self.run_manager("auto-off").returncode,0)
+        self.shell("ubus","#!/bin/sh\nsleep 30\n")
+        r=self.run_manager("first-install")
+        self.assertEqual(r.returncode,76,r.stderr)
+        self.assertEqual(self.status()["state"],"failed")
+        self.assertFalse((self.d/"network-called").exists())
+        self.assertFalse((self.core/"current").exists())
 
     def test_pending_display_requires_valid_private_directory(self):
         self.runtime.mkdir(mode=0o700);self.core.mkdir(mode=0o700)
@@ -143,11 +152,11 @@ python3 -c 'import json,sys; v=json.load(sys.stdin).get("result",{}).get("handof
         self.assertFalse(self.status()["auto_update"])
 
 class FirstProvisionWorker(unittest.TestCase):
-    def run_worker(self, rc, absent=True):
+    def run_worker(self, rc, absent=True, operation_seconds=0):
         """Execute actual worker scheduling with a bounded virtual clock."""
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp)
-            calls=d/"calls"; uptime=d/"uptime"; uptime.write_text("0.0 0.0\n")
+            calls=d/"calls"; starts=d/"starts"; uptime=d/"uptime"; uptime.write_text("0.0 0.0\n")
             missing=d/"missing"
             if absent: missing.touch()
             fake=d/"manager"
@@ -156,7 +165,9 @@ class FirstProvisionWorker(unittest.TestCase):
                 f"echo \"$1\" >> '{calls}'\n"
                 "case \"$1\" in\n"
                 f" first-install-needed) [ -e '{missing}' ];;\n"
-                f" first-install) if [ {rc} = 0 ]; then rm -f '{missing}'; fi; exit {rc};;\n"
+                f" first-install) read -r up _ < '{uptime}'; now=${{up%%.*}}; echo \"$now\" >> '{starts}'; "
+                f"printf '%s.0 0.0\\n' \"$((now+{operation_seconds}))\" > '{uptime}'; "
+                f"if [ {rc} = 0 ]; then rm -f '{missing}'; fi; exit {rc};;\n"
                 " auto-enabled) exit 1;;\n"
                 " *) exit 2;;\n"
                 "esac\n"
@@ -170,31 +181,40 @@ class FirstProvisionWorker(unittest.TestCase):
 sleep() {{
     ticks=$((ticks+1))
     [ "$ticks" -lt 25 ] || exit 0
-    printf '%s.0 0.0\n' "$((ticks*60))" > '{uptime}'
+    read -r up _ < '{uptime}'
+    now=${{up%%.*}}
+    printf '%s.0 0.0\n' "$((now+60))" > '{uptime}'
 }}
 while :; do""",1)
             worker=d/"worker";worker.write_text(source)
             r=subprocess.run(["sh",str(worker)],capture_output=True,text=True,timeout=5)
             self.assertEqual(r.returncode,0,r.stderr)
-            return calls.read_text().splitlines()
+            return calls.read_text().splitlines(), ([int(x) for x in starts.read_text().splitlines()] if starts.exists() else [])
 
     def test_missing_core_installs_once_with_optout(self):
-        calls=self.run_worker(0)
+        calls,_=self.run_worker(0)
         self.assertEqual(calls.count("first-install"),1)
         self.assertIn("auto-enabled",calls)
         self.assertNotIn("auto",calls)
         self.assertNotIn("auto-on",calls)
 
     def test_failed_first_install_is_bounded_and_does_not_fall_through_to_auto(self):
-        calls=self.run_worker(1)
+        calls,_=self.run_worker(1)
         self.assertEqual(calls.count("first-install"),3)
         self.assertNotIn("auto",calls)
         self.assertNotIn("auto-enabled",calls)
 
     def test_existing_core_optout_does_not_install(self):
-        calls=self.run_worker(0,absent=False)
+        calls,_=self.run_worker(0,absent=False)
         self.assertNotIn("first-install",calls)
         self.assertIn("auto-enabled",calls)
+        self.assertNotIn("auto",calls)
+
+    def test_long_failed_operation_cannot_consume_retry_backoff(self):
+        calls,starts=self.run_worker(1,operation_seconds=360)
+        self.assertEqual(calls.count("first-install"),3)
+        self.assertEqual(len(starts),3)
+        self.assertTrue(all(b-a>=660 for a,b in zip(starts,starts[1:])),starts)
         self.assertNotIn("auto",calls)
 
 if __name__=="__main__": unittest.main()

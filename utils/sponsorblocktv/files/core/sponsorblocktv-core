@@ -87,7 +87,7 @@ auto_set() {
 # An empty successful procd list proves absence; any uncertain result defers.
 service_absent() {
     local listed
-    listed=$(ubus -S call service list '{"name":"sponsorblocktv"}' 2>/dev/null) || return 1
+    listed=$(timeout 5 ubus -S call service list '{"name":"sponsorblocktv"}' 2>/dev/null) || return 1
     [ "$(printf '%s' "$listed" | tr -d '[:space:]')" = '{}' ]
 }
 # Query the actual engine, not core-info from the executable on disk.
@@ -437,9 +437,25 @@ install_core() {
     if [ "${1:-}" = ensure ] && installed_compatible; then return 0; fi
     if [ "$1" = first-install ]; then
         # Eligibility must be checked again under the manager lock. In
-        # particular a UI request queued behind a completed install is a no-op.
-        first_install_needed || return 0
+        # particular a UI request queued behind a completed compatible install
+        # is a no-op. Retained/corrupt/incompatible state is a repair failure,
+        # never report provisioning success when no usable Core exists.
+        if ! first_install_needed; then
+            # Unlike periodic readiness, an explicit success must verify the
+            # existing signed immutable payload, including same-mode damage.
+            old=$(ready_id || :)
+            if is_digest "$old" && verify_previous_release "$old"; then return 0; fi
+            state update_required; return 1
+        fi
         service_absent || { state failed; return 76; }
+        # Probe the activation lock before any transfer, rather than
+        # downloading an archive we already know we cannot safely activate.
+        # Release the short probe before network work: the manager lock
+        # remains held, and commit must reacquire and recheck atomically.
+        auto_lock activation.lock || { state failed; return 1; }
+        exec 6>>"$RUNTIME/activation.lock"
+        if ! flock -n 6 || ! service_absent; then state failed; return 76; fi
+        exec 6>&-
     fi
     rm -f "$RUNTIME/download-progress" "$RUNTIME/download-progress.new"
     printf '%s\n' "$1" > "$RUNTIME/operation"
@@ -669,8 +685,9 @@ install_core() {
     # A service start that raced the download must not be disrupted.
     if [ "$1" != auto ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then state update_required; return 1; fi
     if [ "$1" = first-install ]; then
-        # Never start/restart anything here. First activation is allowed only
-        # when there is still no old installation or running procd instance.
+        # Reacquire the exclusive activation lock and recheck procd and
+        # local state before committing the signed release. Never start or
+        # restart anything here.
         auto_lock activation.lock || { state failed; return 1; }
         exec 6>>"$RUNTIME/activation.lock"
         if ! flock -n 6 || ! service_absent; then state failed; return 76; fi

@@ -253,8 +253,38 @@ esac
         self.assertFalse(report["first_install"])
         self.assertEqual(report["state"],"update_required")
         self.shell("curl",f'#!/bin/sh\ntouch "{self.d}/unexpected-network"\nexit 1\n')
-        self.assertEqual(self.invoke("first-install").returncode,0)
+        self.assertNotEqual(self.invoke("first-install").returncode,0)
         self.assertNotEqual(self.invoke("auto").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertFalse((self.d/"unexpected-network").exists())
+
+    def test_first_install_rejects_incompatible_existing_core_without_network(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        self.assertEqual(self.invoke("auto-off").returncode,0)
+        old=(self.core/"current").readlink()
+        manifest=self.core/"current"/"manifest.json"
+        data=json.loads(manifest.read_text());data["protocol_api"]=99
+        manifest.write_text(json.dumps(data))
+        self.shell("curl",f'#!/bin/sh\ntouch "{self.d}/unexpected-network"\nexit 1\n')
+        self.assertNotEqual(self.invoke("first-install").returncode,0)
+        self.assertEqual(self.invoke("auto").returncode,0)
+        self.assertEqual(self.status(),"incompatible_core")
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertFalse((self.d/"unexpected-network").exists())
+
+    def test_first_install_never_reports_success_for_same_mode_payload_damage(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        self.assertEqual(self.invoke("auto-off").returncode,0)
+        old=(self.core/"current").readlink()
+        binary=self.core/"current"/ROLE[0]
+        data=bytearray(binary.read_bytes());data[-1]^=1
+        binary.write_bytes(data) # same size, ownership and executable mode
+        self.shell("curl",f'#!/bin/sh\ntouch "{self.d}/unexpected-network"\nexit 1\n')
+        self.assertNotEqual(self.invoke("first-install").returncode,0)
+        self.assertEqual(self.invoke("auto").returncode,0)
+        report=json.loads(self.invoke("status").stdout)
+        self.assertFalse(report["first_install"])
+        self.assertEqual(report["last_result"],"update_required")
         self.assertEqual((self.core/"current").readlink(),old)
         self.assertFalse((self.d/"unexpected-network").exists())
 
@@ -271,6 +301,8 @@ esac
     def test_first_install_refuses_procd_uncertainty_and_activation_lock(self):
         import fcntl
         self.assertEqual(self.invoke("auto-off").returncode,0)
+        original=(self.bin/"curl").read_text()
+        self.shell("curl",f'#!/bin/sh\ntouch "{self.d}/unexpected-network"\nexit 1\n')
         self.service.write_text("not json")
         self.assertEqual(self.invoke("first-install").returncode,76)
         self.assertFalse((self.core/"current").exists())
@@ -280,6 +312,75 @@ esac
             fcntl.flock(f,fcntl.LOCK_SH)
             self.assertEqual(self.invoke("first-install").returncode,76)
             self.assertFalse((self.core/"current").exists())
+        self.assertFalse((self.d/"unexpected-network").exists())
+        self.shell("curl",original)
+        r=self.invoke("first-install");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(self.status(),"ready")
+
+    def test_first_install_rechecks_procd_after_signed_download_and_releases_lock(self):
+        import fcntl
+        self.assertEqual(self.invoke("auto-off").returncode,0)
+        original=(self.bin/"curl").read_text()
+        lock=self.run/"activation.lock"
+        initlog=self.d/"init-calls"
+        self.init.write_text(f'#!/bin/sh\necho "$1" >> "{initlog}"\nexit 1\n')
+        self.shell("curl",original+f"""
+case "${{1##*/}}" in
+  *.tar.gz)
+    # The initial activation lock was only a probe, not held over network work.
+    flock -n "{lock}" -c true || exit 42
+    printf '%s\\n' '{{"sponsorblocktv":{{"instances":{{"fixture":{{"running":true}}}}}}}}' > "{self.service}" ;;
+esac
+""")
+        r=self.invoke("first-install");self.assertEqual(r.returncode,76,r.stderr)
+        self.assertFalse((self.core/"current").exists())
+        self.assertFalse((self.core/"highwater").exists())
+        self.assertEqual(list((self.core/"releases").iterdir()),[])
+        self.assertTrue(json.loads(self.invoke("status").stdout)["first_install"])
+        with lock.open("r+") as f: fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        self.service.write_text("{}");self.shell("curl",original)
+        r=self.invoke("first-install");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(self.status(),"ready")
+        self.assertTrue(initlog.exists())
+        self.assertEqual(set(initlog.read_text().splitlines()),{"running"})
+        self.assertFalse(json.loads(self.invoke("status").stdout)["auto_update"])
+
+    def test_first_install_reacquires_activation_lock_after_download(self):
+        import fcntl
+        self.assertEqual(self.invoke("auto-off").returncode,0)
+        original=(self.bin/"curl").read_text()
+        lock=self.run/"activation.lock"
+        marker=self.d/"first-archive";gate=self.d/"first-gate"
+        self.shell("curl",original+f"""
+case "${{1##*/}}" in
+  *.tar.gz)
+    touch '{marker}'
+    i=0
+    while [ ! -e '{gate}' ] && [ "$i" -lt 100 ]; do sleep .1; i=$((i+1)); done
+    [ -e '{gate}' ] || exit 1 ;;
+esac
+""")
+        proc=subprocess.Popen([str(self.script),"first-install"],env=self.env,
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        try:
+            for _ in range(100):
+                if marker.exists() or proc.poll() is not None:break
+                time.sleep(.1)
+            self.assertTrue(marker.exists())
+            # No existing instance was present before the signed download;
+            # a newly held startup lock must still prevent activation.
+            with lock.open("r+") as f:
+                fcntl.flock(f,fcntl.LOCK_SH|fcntl.LOCK_NB)
+                gate.touch()
+                stdout,stderr=proc.communicate(timeout=20)
+                self.assertEqual(proc.returncode,76,stderr)
+            self.assertFalse((self.core/"current").exists())
+            self.assertFalse((self.core/"highwater").exists())
+            self.assertEqual(list((self.core/"releases").iterdir()),[])
+        finally:
+            gate.touch()
+            if proc.poll() is None:proc.communicate(timeout=20)
+        self.shell("curl",original)
         r=self.invoke("first-install");self.assertEqual(r.returncode,0,r.stderr)
         self.assertEqual(self.status(),"ready")
 
