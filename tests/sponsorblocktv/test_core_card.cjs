@@ -295,11 +295,14 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert.equal(await app.coreReadiness(true),false);
  assert.equal(manualCalls(),beforeInstall+3);assert.equal(prefWrites(),beforePref);
 
- assert(source.includes("[dashboardHeading,corePanel]), node"));
+ assert(source.includes("[dashboardHeading,corePanel]),node"));
  assert(source.includes('dashboardHeading.replaceChildren(...headingNodes)'));
- assert(source.includes("class:'sbtv-page-content',style:'display:none'"));
+ assert(source.includes("class:'sbtv-page-content'"));
+ assert(!source.includes("class:'sbtv-page-content',style:'display:none'"));
  assert(source.includes("'data-author-credit':'Author: Khải Phan'"));
  assert(!source.includes('sbtv-developer-credit'));
- assert(source.indexOf('loading.remove();')<source.indexOf("pageBody.style.display='';"));
+ assert(!source.includes("Checking service status..."));
+ assert(source.includes("node.inert = true;"));
+ assert(source.includes("startDashboardCheck(wrapper,node,loadingStyle,livePlayer)"));
  console.log('PASS Core panel, metadata, updates, failure, unsupported CPU, EN/VI and separate inert map');
 })().catch(e=>{console.error(e);process.exitCode=1;});

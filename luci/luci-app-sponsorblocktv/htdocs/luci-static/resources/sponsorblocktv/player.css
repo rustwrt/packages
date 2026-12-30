@@ -807,3 +807,31 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 @media(max-width:520px) {
     .sbtv-core-install-copy,.sbtv-core-install {flex:1 1 100%;}
 }
+
+/* Shared state notices. Read-only repeated samples never replace unchanged DOM. */
+[data-sbtv-notice] {--sbtv-notice-color:var(--sbtv-info,#3479bc);--sbtv-notice-bg:rgba(52,121,188,.09);}
+[data-sbtv-notice]:not([data-sbtv-notice=""]):not(:empty) {
+    display:flex;align-items:flex-start;gap:8px;min-width:0;
+    padding:8px 10px;line-height:1.45;overflow-wrap:anywhere;
+    border-inline-start:3px solid var(--sbtv-notice-color);
+    background:var(--sbtv-notice-bg);
+}
+[data-sbtv-notice=neutral] {--sbtv-notice-color:var(--sbtv-border,#888);--sbtv-notice-bg:rgba(128,128,128,.08);}
+[data-sbtv-notice=success] {--sbtv-notice-color:var(--ok,#2e8540);--sbtv-notice-bg:rgba(46,125,50,.10);}
+[data-sbtv-notice=warning] {--sbtv-notice-color:var(--sbtv-attention,#b8860b);--sbtv-notice-bg:rgba(184,134,11,.10);}
+[data-sbtv-notice=error] {--sbtv-notice-color:var(--err,#b42318);--sbtv-notice-bg:rgba(180,35,24,.09);}
+[data-sbtv-notice=""],#sbtv-scan-status:empty,.sbtv-live-summary:empty,.sbtv-core-feedback:empty,#sbtv-core-badge:empty {display:none!important;}
+.sbtv-notice-symbol {display:inline-flex;align-items:center;justify-content:center;flex:0 0 17px;width:17px;height:17px;line-height:1;font-size:.8em;font-weight:700;margin-top:.14em;border:1px solid currentColor;border-radius:50%;color:var(--sbtv-notice-color,currentColor);}
+.sbtv-notice-text {min-width:0;flex:1;overflow-wrap:anywhere;}
+[data-sbtv-feedback=info],[data-sbtv-feedback=warning] {padding:8px 10px!important;line-height:1.45;border-inline-start:3px solid var(--sbtv-info,#3479bc);background:rgba(52,121,188,.09);}
+[data-sbtv-feedback=warning] {border-inline-start-color:var(--sbtv-attention,#b8860b);background:rgba(184,134,11,.10);}
+.sbtv-live-summary {margin-top:5px;font-size:.86rem;font-weight:500;max-width:100%;}
+.sbtv-controller-notice[data-sbtv-notice] {opacity:1;}
+#sbtv-scan-status[data-sbtv-notice=success] {display:block;}
+#sbtv-scan-status .sbtv-scan-warning {margin-top:8px;}
+.sbtv-debug-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:9px;font-variant-numeric:tabular-nums;}
+.sbtv-debug-metrics > span {padding:7px 8px;background:rgba(128,128,128,.09);font-weight:500;overflow-wrap:anywhere;}
+.sbtv-debug-metrics[hidden],.sbtv-debug-metrics > span[hidden] {display:none!important;}
+.sbtv-debug-metrics:has(> span:first-child[hidden]) {grid-template-columns:minmax(0,1fr);}
+.sbtv-page[data-initializing=true] #sbtv-core-badge:empty,
+.sbtv-page[data-initializing=true] #sbtv-control-status:empty {display:none!important;}
