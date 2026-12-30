@@ -44,7 +44,7 @@
 .sbtv-tv-state-row { display:flex; align-items:center; flex-wrap:wrap; gap:3px 6px; min-width:0; }
 .sbtv-tv-playback { font-size:.85em; opacity:.8; }
 /* Playback uses a separate badge. Native LuCI .label owns rounding. */
-.sbtv-tv-playback[data-playback=starting], .sbtv-tv-playback[data-playback=playing] {
+.sbtv-tv-playback:is([data-playback=starting],[data-playback=playing],[data-playback=buffering],[data-playback=paused],[data-playback=ready],[data-playback=advertisement]) {
     display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%;
     padding:2px 6px; border:1px solid currentColor; font-weight:600;
     color:inherit; opacity:1; text-transform:none; line-height:1.25; white-space:normal;
@@ -52,7 +52,7 @@
 }
 .sbtv-tv-playback[data-playback=starting] { background:rgba(184,134,11,.14); border-color:rgba(184,134,11,.55); }
 .sbtv-tv-playback[data-playback=playing] { background:rgba(22,163,74,.12); border-color:rgba(22,163,74,.45); }
-.sbtv-tv-playback[data-playback=starting]::before, .sbtv-tv-playback[data-playback=playing]::before {
+.sbtv-tv-playback:is([data-playback=starting],[data-playback=playing],[data-playback=buffering],[data-playback=paused],[data-playback=ready],[data-playback=advertisement])::before {
     content:''; width:1.05em; height:1.05em; flex:none;
     background:currentColor; mask-position:center; mask-size:contain; mask-repeat:no-repeat;
     -webkit-mask-position:center; -webkit-mask-size:contain; -webkit-mask-repeat:no-repeat;
@@ -64,8 +64,20 @@
 .sbtv-tv-playback[data-playback=playing]::before {
     background:var(--ok,#16a34a); -webkit-mask-image:url('icons/play.svg'); mask-image:url('icons/play.svg');
 }
+/* Confirmed playback states use the same badge geometry, not a plain bullet. */
+.sbtv-tv-playback[data-playback=buffering] { background:rgba(52,121,188,.12); border-color:rgba(52,121,188,.55); }
+.sbtv-tv-playback[data-playback=buffering]::before {
+    background:var(--sbtv-info,#3479bc); -webkit-mask-image:url('icons/rotate-cw.svg'); mask-image:url('icons/rotate-cw.svg');
+    animation:sbtv-starting-spin 1.25s linear infinite;
+}
+.sbtv-tv-playback[data-playback=paused] { background:var(--sbtv-selected); border-color:var(--sbtv-border); }
+.sbtv-tv-playback[data-playback=paused]::before { -webkit-mask-image:url('icons/pause.svg'); mask-image:url('icons/pause.svg'); }
+.sbtv-tv-playback[data-playback=ready] { background:rgba(13,148,136,.12); border-color:rgba(13,148,136,.50); }
+.sbtv-tv-playback[data-playback=ready]::before { background:#0d9488; -webkit-mask-image:url('icons/check.svg'); mask-image:url('icons/check.svg'); }
+.sbtv-tv-playback[data-playback=advertisement] { background:rgba(126,87,194,.12); border-color:rgba(126,87,194,.50); }
+.sbtv-tv-playback[data-playback=advertisement]::before { background:#7e57c2; -webkit-mask-image:url('icons/monitor.svg'); mask-image:url('icons/monitor.svg'); }
 @keyframes sbtv-starting-spin { to { transform:rotate(360deg); } }
-@media(prefers-reduced-motion:reduce) { .sbtv-tv-playback[data-playback=starting]::before { animation:none; } }
+@media(prefers-reduced-motion:reduce) { .sbtv-tv-playback[data-playback=starting]::before, .sbtv-tv-playback[data-playback=buffering]::before { animation:none; } }
 
 .sbtv-tv-header button { flex:none; }
 .sbtv-media { min-height:42px; }

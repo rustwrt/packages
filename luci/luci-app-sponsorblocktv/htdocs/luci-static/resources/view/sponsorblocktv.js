@@ -568,10 +568,11 @@ function renderConnectionState(node,presentation){
 function renderPlaybackState(node,connected,value){
     var playback = { '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
     var label=connected && Object.prototype.hasOwnProperty.call(playback,value)?playback[value]:'';
-    var emphasis=label && String(value)==='3'?'starting':label && String(value)==='1'?'playing':'';
+    var states={'0':'buffering','1':'playing','2':'paused','3':'starting','5':'ready','1081':'advertisement'};
+    var emphasis=label?states[String(value)]:'';
     node.dataset.playback=emphasis;
     node.classList.toggle('label',!!emphasis);
-    stableText(node,label?(emphasis?label:'\u00b7 '+label):'');
+    stableText(node,label);
     node.style.display=label?'':'none';
 }
 var getLiveStatus = rpc.declare({ object: 'sponsorblocktv.live', method: 'status', reject: true, expect: { '': {} } });
@@ -2442,6 +2443,8 @@ return view.extend({
 
 		s = m.section(form.GridSection, 'device', tr('TVs'));
 		s.addremove = true;
+        // Keep native Edit/Delete/reorder; Live TV control owns the only Add TV action.
+        s.renderSectionAdd=function(){return E([]);};
 		s.anonymous = true;
 		s.sortable = true;
 		s.modaltitle = tr('TV');
@@ -3077,7 +3080,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=350'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=360'}),loadingStyle,pageBody]);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;
 		});

@@ -40,12 +40,13 @@ function checkBadge(){
 function checkPlayback(localized){
     const node={textContent:'',style:{},dataset:{},classList:{toggle(name,value){this[name]=value;}}};
     const labels={0:'Buffering',1:'Playing',2:'Paused',3:'Starting',5:'Ready',1081:'Advertisement'};
-    const cases=[[-1,''],['-1',''],[-2,''],['-2',''],[undefined,''],[null,''],[999,''],...Object.entries(labels).map(([code,label])=>[Number(code),label]),[-1,'']];
+    const badgeStates={Buffering:'buffering',Playing:'playing',Paused:'paused',Starting:'starting',Ready:'ready',Advertisement:'advertisement'};
+    const cases=[[-1,''],['-1',''],[-2,''],['-2',''],[undefined,''],[null,''],[4,''],[6,''],[999,''],...Object.entries(labels).flatMap(([code,label])=>[[Number(code),label],[code,label]]),[-1,'']];
     for(const [value,label] of cases){
         app.renderPlaybackState(node,true,value);
         const message=localized&&label?(label==='Advertisement'?'Quảng cáo':vi[label]):label;
-        const emphasis=label==='Starting'?'starting':label==='Playing'?'playing':'';
-        assert.equal(node.textContent,message?(emphasis?message:'\u00b7 '+message):'');
+        const emphasis=label?badgeStates[label]:'';
+        assert.equal(node.textContent,message);
         assert.equal(node.dataset.playback,emphasis);assert.equal(node.classList.label,!!emphasis);
         assert.equal(node.style.display,message?'':'none');
         app.renderPlaybackState(node,false,value);
@@ -54,7 +55,7 @@ function checkPlayback(localized){
     // Poll transition without recreating node: Playing → Idle → Paused.
     for(const [value,label] of [[1,'Playing'],[-1,''],[2,'Paused']]){
         app.renderPlaybackState(node,true,value);
-        assert.equal(node.textContent,label?(label==='Playing'?'':'\u00b7 ')+(localized?vi[label]:label):'');
+        assert.equal(node.textContent,label?(localized?vi[label]:label):'');
         assert.equal(node.style.display,label?'':'none');
     }
 }
@@ -91,6 +92,11 @@ function checkAdSound(localized){
     assert(source.includes('resolveName(d).source,lastCoreStatus,componentVersions'));
 
     assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
+    for(const state of ['starting','playing','paused','ready','buffering','advertisement']) assert(css.includes('[data-playback='+state+']::before'));
+    const deviceGrid=source.slice(source.indexOf("m.section(form.GridSection, 'device'"),source.indexOf('var deviceSection = s;'));
+    assert(deviceGrid.includes('s.addremove = true;')&&deviceGrid.includes('s.sortable = true;')&&deviceGrid.includes('s.handleAdd = function()')&&deviceGrid.includes('s.renderSectionAdd=function(){return E([]);};'));
+    assert.equal((source.match(/s\.renderSectionAdd=/g)||[]).length,1);
+    assert(source.includes('createLivePlayer(function() { deviceSection.handleAdd(); },nameState)'));
     for(const [policy,mode] of [
       [{mute_ads:'1'},'normal'],[{mute_ads:true},'normal'],
       [{mute_ads:'0'},'off'],[{},'off'],[null,'off'],
@@ -122,5 +128,5 @@ function checkAdSound(localized){
     assert(!acl.read.file['/usr/sbin/sponsorblocktv-debug-events *']&&!acl.write.file['/usr/sbin/sponsorblocktvctl *']);
 
     for(const label of ['Auto mute','Normal','Aggressive','Keep the TV muted unless a video is playing.']) assert(vi[label]);
-    console.log('56 EN/VI connection cases + 62 playback presentation cases + 14 mute badge cases PASS (actual LuCI render helper, no browser)');
+    console.log('56 EN/VI connection cases + 94 playback presentation cases + 14 mute badge cases PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});
