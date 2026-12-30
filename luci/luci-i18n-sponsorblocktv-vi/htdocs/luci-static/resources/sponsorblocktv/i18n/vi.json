@@ -540,5 +540,20 @@
   "Waiting for the package manager": "Đang chờ trình quản lý gói",
   "Installation failed. Check logs and retry.": "Cài đặt thất bại. Kiểm tra nhật ký và thử lại.",
   "Unable to check installation progress.": "Không thể kiểm tra tiến độ cài đặt.",
-  "Service action failed. Check logs.": "Thao tác dịch vụ thất bại. Kiểm tra nhật ký."
+  "Service action failed. Check logs.": "Thao tác dịch vụ thất bại. Kiểm tra nhật ký.",
+  "Capture includes connection attempts, TV events and device information field types.": "Ghi lại lần thử kết nối, sự kiện TV và kiểu trường thông tin thiết bị.",
+  "Update Core to capture while disconnected.": "Cập nhật Core để ghi chẩn đoán khi TV mất kết nối.",
+  "TV event": "Sự kiện TV",
+  "Receiver stream confirmed": "Luồng nhận đã xác nhận",
+  "Receiver stream not yet confirmed": "Luồng nhận chưa xác nhận",
+  "Device information": "Thông tin thiết bị",
+  "Device information truncated": "Thông tin thiết bị đã được giới hạn",
+  "Capturing diagnostics…": "Đang ghi chẩn đoán…",
+  "Events not retained:": "Sự kiện không lưu được:",
+  "Advertisement mute": "Tắt tiếng quảng cáo",
+  "Non-advertisement mute": "Tắt tiếng ngoài quảng cáo",
+  "Late report from prior advertisement": "Phản hồi đến muộn của quảng cáo trước",
+  "Automatic mute confirmation scope": "Phạm vi xác nhận tắt tiếng tự động",
+  "Mute request to matching report": "Từ yêu cầu tắt tiếng đến phản hồi tương ứng",
+  "Capture for 60 seconds. Expand events to inspect connection phases, safe playback and audio values, command reports and device information field types. No private data or raw strings are stored or uploaded.": "Ghi trong 60 giây. Mở rộng sự kiện để xem các giai đoạn kết nối, giá trị phát và âm thanh an toàn, phản hồi lệnh và kiểu trường thông tin thiết bị. Không lưu hoặc tải lên dữ liệu riêng tư hay chuỗi thô."
 }

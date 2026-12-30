@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {showTVDiagnostics,developerModeEnabled};';
-let mode,modal,title,calls=[],hidden=0,exported=[],copied="",downloads=0,connection="connected";
+let mode,modal,title,calls=[],hidden=0,exported=[],copied="",downloads=0,connection="connected",offlineCap=false,runtimeId;
 const id='b'.repeat(32);
 function E(tag,attrs={},children=[]){
  return {tag,attrs,disabled:attrs.disabled===true,children:children.flat(Infinity).filter(x=>x!=null),style:{},isConnected:true,click(){if(tag==='a')downloads++;},remove(){this.isConnected=false;},setAttribute(k,v){this.attrs[k]=v},replaceChildren(...xs){this.children=xs},appendChild(x){this.children.push(x)},
@@ -19,7 +19,7 @@ const uci={sections:(_,type)=>type==='sponsorblocktv'?(mode?[{developer_mode:mod
 const document={documentElement:{lang:'en'},body:{appendChild(){}}};
 const window={clearTimeout(){},setTimeout(f){f();},navigator:{clipboard:{writeText:async t=>{copied=t;}}},Blob:class{constructor(parts){this.parts=parts;}},URL:{createObjectURL(blob){exported.push(JSON.parse(blob.parts.join('')));return 'blob:fixture';},revokeObjectURL(){}}};
 const runtime=new Function('rpc','uci','L','document','window','ui','E','fs',factory)({declare:()=>()=>{}},uci,{resource:x=>x},document,window,ui,E,{exec:async(...a)=>{calls.push(a);throw Error('unexpected debug capture')}});
-const read=()=>({connection,config_section:'tv0',ad_active:true,reported_name:'PRIVATE_NAME',reported_name_source:'lounge_receiver',reported_name_status:'available',_diagnostic_resources:{cpu_percent:5.6,memory_rss_bytes:1024},name:'PRIVATE_NAME',screen_id:'privateScreenId',token:'SECRET',video_id:'privateVideo'});
+const read=()=>({id:runtimeId===undefined?id:runtimeId,debug_capture_offline_supported:offlineCap,connection,config_section:'tv0',ad_active:true,reported_name:'PRIVATE_NAME',reported_name_source:'lounge_receiver',reported_name_status:'available',_diagnostic_resources:{cpu_percent:5.6,memory_rss_bytes:1024},name:'PRIVATE_NAME',screen_id:'privateScreenId',token:'SECRET',video_id:'privateVideo'});
 (async()=>{
  for(const v of [undefined,'0','invalid']){
   mode=v;assert(!runtime.developerModeEnabled());
@@ -31,7 +31,9 @@ const read=()=>({connection,config_section:'tv0',ad_active:true,reported_name:'P
  assert(!find(modal,'Download JSON').hidden);find(modal,'Download JSON').attrs.click();assert.equal(downloads,1);assert.equal(exported.length,1);assert(exported[0].developer_mode);assert(exported[0].measurements.some(r=>r.key==='Stored TV name source'));assert(exported[0].measurements.some(r=>r.key==='Runtime TV name source'));
  for(const secret of ['PRIVATE_NAME','SECRET','privateScreenId','privateVideo',id,'tv0'])assert(!JSON.stringify(exported[0]).includes(secret),secret);
  await find(modal,'Copy diagnostics').attrs.click();assert(copied.includes('TV audio status'));assert(!copied.includes('PRIVATE_NAME'));
- connection='disconnected';find(modal,'Refresh snapshot').attrs.click();assert(find(modal,'Debug events').disabled);assert(modal.textContent.includes('Unavailable while disconnected'));assert.equal(calls.length,0);
+ connection='disconnected';find(modal,'Refresh snapshot').attrs.click();assert(find(modal,'Debug events').disabled);assert(modal.textContent.includes('Update Core to capture while disconnected.'));assert.equal(calls.length,0);
+ offlineCap=true;find(modal,'Refresh snapshot').attrs.click();assert(!find(modal,'Debug events').disabled);
+ runtimeId='wrong';find(modal,'Refresh snapshot').attrs.click();assert(find(modal,'Debug events').disabled);runtimeId=undefined;offlineCap=false;
  connection='connected';find(modal,'Refresh snapshot').attrs.click();assert(!find(modal,'Debug events').disabled);
  mode='0';find(modal,'Download JSON').attrs.click();assert.equal(downloads,1);assert(find(modal,'Download JSON').hidden);
  mode='1';find(modal,'Refresh snapshot').attrs.click();find(modal,'Debug events').attrs.click();

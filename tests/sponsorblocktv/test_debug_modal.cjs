@@ -3,7 +3,7 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {showDebugEvents,debugEventSnapshot};';
+const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {showDebugEvents,debugEventSnapshot,mergeDebugRecords};';
 let modal=null, calls=[], timers=new Map(), copied='', time=0, serial=0, resolveRead=null, holdRead=true;
 function E(tag,attrs={},children=[]){return {tag,attrs,children,isConnected:true,disabled:!!attrs.disabled,
  setAttribute(k,v){this.attrs[k]=v;},replaceChildren(...xs){this.children=xs;},
@@ -66,6 +66,18 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
     assert(ad.children[1].textContent.includes('isSkipEnabled: string · Value: true'));
     assert(findDetails(modal,'onVolumeChanged').children[1].textContent.includes('muted: string · Value: false'));
     assert(!JSON.stringify(modal).includes('SECRET-ID'));assert(!JSON.stringify(modal).includes('999999'));
+    const deeper=app.debugEventSnapshot({records:[
+      {ordinal:1,event:'retry_scheduled',source:'internal',fields:[{name:'reason',type:'string',value:'network_error'},{name:'retry_count',type:'number',value:2}]},
+      {ordinal:2,event:'device_info_observed',source:'receiver',inventory:{status:'available',representation:'string',truncated:false,fields:[{path:['brand'],type:'string'},{path:['unknown:0123456789abcdef','model'],type:'string'},{path:['PRIVATE-KEY'],type:'string',value:'SECRET'},{path:['redacted'],type:'object',value:'SECRET'}]}},
+      {ordinal:3,event:'player_state_changed',source:'internal',fields:[{name:'ad_mute_reason',type:'string',value:'confirmed'},{name:'ad_mutes',type:'number',value:1},{name:'command_status',type:'string',value:'PRIVATE'}]},
+      {ordinal:4,event:'command_queued',source:'internal',fields:[{name:'command_group',type:'string',value:'auto_volume'},{name:'action',type:'string',value:'setVolume'},{name:'requested_muted',type:'bool',value:true},{name:'videoId',type:'string',value:'PRIVATE'}]}]});
+    assert.equal(deeper.records[0].fields[0].value,'network_error');
+    assert.equal(deeper.records[1].inventory.fields.length,3);
+    assert.equal(deeper.records[2].fields[0].value,'confirmed');
+    assert.equal(deeper.records[3].fields[2].value,true);
+    for(const secret of ['PRIVATE','SECRET'])assert(!JSON.stringify(deeper).includes(secret));
+    assert.deepEqual(app.mergeDebugRecords([{ordinal:1},{ordinal:2}],[{ordinal:2},{ordinal:3}]).map(r=>r.ordinal),[1,2,3]);
+    assert.equal(app.mergeDebugRecords([],Array.from({length:256},(_,i)=>({ordinal:i+1}))).length,256);
     const snapshot=app.debugEventSnapshot({records:events});
     assert(!snapshot.records[3].fields.some(f=>Object.prototype.hasOwnProperty.call(f,'value')));
     ad.open=true;ad.attrs.toggle({target:ad});

@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=360',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=370',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -200,6 +200,12 @@ function deviceDiagnosticRows(d,source,core,versions,options){
         num('ad_dispatch_ms','Ad detected to mute request',86400000,' ms');
         num('ad_mute_ms','Ad detected to matching mute report',86400000,' ms');
         num('ad_restore_ms','Restore to matching unmute report',86400000,' ms');
+        if(developer){
+            var scopes={advertisement:'Advertisement mute',non_ad:'Non-advertisement mute',prior_ad:'Late report from prior advertisement'};
+            if(Object.prototype.hasOwnProperty.call(scopes,d.auto_mute_confirm_scope))status('Automatic mute confirmation scope',scopes[d.auto_mute_confirm_scope]);
+            else missing('Automatic mute confirmation scope');
+            num('auto_mute_confirm_ms','Mute request to matching report',3600000,' ms');
+        }
         num('ad_mute_attempts','Mute attempts',3);
         num('ad_mute_blocked_count','Mute guard changes',4294967295);
         var reasons={pre_muted:'Already muted before ad',mode_off:'Auto mute disabled',passive:'Passive controller',shared_controller:'Another controller active',manual:'Manual audio override',suppressed:'Mute suppressed',unknown_volume:'Audio state unknown',stale_volume:'Audio sample stale',roster_missing:'Controller list unavailable',screen_missing:'Screen unavailable',controller_count:'Multiple controllers',navigation_pending:'TV navigation pending',command_pending:'Another command pending',stale_playback:'Playback state stale',throttle:'Request rate limited',attempts_exhausted:'Mute attempts exhausted',eligible:'Mute eligible',skip_pending:'Ad skip pending',dispatched:'Mute request selected',confirmed:'Mute confirmed',transport_failed:'Transport failed'};
@@ -265,6 +271,9 @@ function diagnosticReport(rows,developer){
 function developerModeEnabled(){
     return (uci.sections('sponsorblocktv','sponsorblocktv')||[]).some(s=>s.developer_mode==='1');
 }
+function canDebugCapture(d,id){
+    return /^[a-f0-9]{32}$/.test(id||'')&&d?.id===id&&(d.connection==='connected'||d.debug_capture_offline_supported===true);
+}
 function showTVDiagnostics(read,id,name,resolveName){
     resolveName=resolveName||currentTVName;
     var rows=[],developer=false,expanded=new Set(['Connection','Performance']),body=E('div',{class:'sbtv-diagnostics'}),feedback=E('p',{class:'sbtv-debug-copy-feedback',role:'status','aria-live':'polite'});
@@ -306,12 +315,12 @@ function showTVDiagnostics(read,id,name,resolveName){
             return E('details',attrs,[E('summary',{},[E('strong',{},[g.title]),liveIcon('chevron-down')]),E('dl',{class:g.id==='Performance'?'sbtv-performance-grid':''},g.items)]);
         }));
         if(developer){
-            var canCapture=d.connection==='connected'&&/^[a-f0-9]{32}$/.test(id||'');
+            var canCapture=canDebugCapture(d,id);
             var debug=E('button',{type:'button',class:'btn cbi-button',disabled:!canCapture,click:function(){
-                if(!developerModeEnabled()||read()?.connection!=='connected'||!canCapture)return;
+                if(!developerModeEnabled()||!canDebugCapture(read(),id))return;
                 ui.hideModal();showDebugEvents(id,name,function(){showTVDiagnostics(read,id,name,resolveName);});
             }},[tr('Debug events')]);
-            body.appendChild(E('section',{class:'sbtv-diagnostic-group sbtv-diagnostic-debug'},[E('div',{class:'sbtv-diagnostic-debug-copy'},[E('strong',{},[tr('Developer mode')]),E('p',{},[tr(canCapture?'Capture sanitized event types only when explicitly started.':'Debug event capture requires a connected TV.')])]),debug]));
+            body.appendChild(E('section',{class:'sbtv-diagnostic-group sbtv-diagnostic-debug'},[E('div',{class:'sbtv-diagnostic-debug-copy'},[E('strong',{},[tr('Developer mode')]),E('p',{},[tr(canCapture?(d.debug_capture_offline_supported===true?'Capture includes connection attempts, TV events and device information field types.':'Capture sanitized event types only when explicitly started.'):(d.id===id&&d.connection==='disconnected'?'Update Core to capture while disconnected.':'Debug events unavailable'))])]),debug]));
         }
         noticeState(feedback,'');
     }
@@ -378,7 +387,41 @@ function autoMuteMode(policies) {
 }
 // Defense in depth: old Core provides shapes only; newer Core supplies
 // normalized primitives. Never render/copy arbitrary strings or nested values.
+var DEBUG_PHASES=['attempt_started','auth_started','auth_accepted','availability_started','availability_confirmed','availability_not_confirmed','bind_started','bind_accepted','reader_opened','reader_confirmed','reader_closed','handshake_received','session_received','receiver_disconnected','retry_scheduled'];
+var DEBUG_STATE_BOOLS=['ad_active','ad_can_skip','ad_skip_pending','auto_seek_pending','command_pending','mute_known','muted'];
+var DEBUG_STATE_TIMES=['auto_mute_confirm_ms','ad_dispatch_ms','ad_mute_ms','ad_restore_ms','ad_skip_dispatch_ms','ad_skip_confirm_ms','seek_confirm_ms','command_confirm_ms','segment_fetch_ms'];
+var DEBUG_STATE_ENUMS={
+    ad_mute_reason:['eligible','dispatched','confirmed','pre_muted','mode_off','passive','shared_controller','manual','suppressed','unknown_volume','stale_volume','roster_missing','screen_missing','controller_count','navigation_pending','command_pending','stale_playback','throttle','attempts_exhausted','skip_pending','transport_failed'],
+    command_status:['pending','delivered','failed','sent','unconfirmed'],
+    segment_fetch_status:['pending','ready','empty','failed','disabled'],
+    reported_name_status:['available','generic','absent','rejected','ambiguous','identity_mismatch','unobserved'],
+    reported_name_source:['lounge_receiver','lounge_device_info'],
+    auto_mute_confirm_scope:['advertisement','non_ad','prior_ad']
+};
+function safeDebugInventory(value){
+    if(!value||!['absent','available','rejected'].includes(value.status)||!['absent','string','object','unknown'].includes(value.representation)||typeof value.truncated!=='boolean')return null;
+    var keys=['brand','model','manufacturer','os','osVersion','version','platform','deviceType','capabilities','features','clientName','clientVersion','appVersion','redacted','other','[]'];
+    var fields=value.status==='available'&&(Array.isArray(value.fields))?value.fields.slice(0,24).filter(f=>Array.isArray(f?.path)&&f.path.length>=1&&f.path.length<=3&&f.path.every(k=>typeof k==='string'&&(keys.includes(k)||/^unknown:[0-9a-f]{16}$/.test(k)))&&['null','bool','number','string','array','object'].includes(f.type)).map(f=>({path:f.path.slice(),type:f.type})):[];
+    return {status:value.status,representation:value.representation,truncated:value.truncated,fields:fields};
+}
 function safeDebugValue(event,name,value){
+    if(['command_queued','command_transport_result'].includes(event)){
+        if(name==='command_group')return ['auto','auto_volume','manual'].includes(value)?value:undefined;
+        if(name==='action')return ['skipAd','seekTo','setVolume','play','pause','next','previous','setPlaylist','stop','other'].includes(value)?value:undefined;
+        if(['requested_muted','transport_ok'].includes(name))return typeof value==='boolean'?value:undefined;
+    }
+    if(DEBUG_PHASES.includes(event)){
+        if(name==='reason')return ['offline','auth_error','network_error'].includes(value)?value:undefined;
+        if(name==='retry_count')return Number.isInteger(value)&&value>=0&&value<=4294967295?value:undefined;
+        if(name==='retry_in_ms')return Number.isInteger(value)&&value>=0&&value<=60000?value:undefined;
+    }
+    if(event==='player_state_changed'){
+        if(DEBUG_STATE_BOOLS.includes(name))return typeof value==='boolean'?value:undefined;
+        if(DEBUG_STATE_TIMES.includes(name))return Number.isInteger(value)&&value>=0&&value<=3600000?value:undefined;
+        if(name==='ad_skips'||name==='ad_mutes')return Number.isInteger(value)&&value>=0&&value<=1000000000?value:undefined;
+        if(name==='playback')return Number.isInteger(value)&&((value>=-2&&value<=5)||(value>=1080&&value<=1085))?value:undefined;
+        if(Object.prototype.hasOwnProperty.call(DEBUG_STATE_ENUMS,name))return DEBUG_STATE_ENUMS[name].includes(value)?value:undefined;
+    }
     var playback=['nowPlaying','onStateChange','adPlaying','onAdStateChange'].includes(event);
     if(playback&&['state','adState'].includes(name))
         return Number.isInteger(value)&&((value>=-2&&value<=5)||(value>=1080&&value<=1085))?value:undefined;
@@ -390,20 +433,29 @@ function safeDebugValue(event,name,value){
         return Number.isFinite(value)&&value>=0&&value<=86400?Math.round(value*1000)/1000:undefined;
 }
 function debugEventSnapshot(data) {
-    var events=['adPlaying','onAdStateChange','nowPlaying','onStateChange','onVolumeChanged','onSurveyStateChange','surveyPlaying','onAdSurveyStateChange','onOverlayStateChange','onAdOverlayStateChange','onVoteStateChange','onPremiumOfferStateChange','other'];
-    var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay','muted','volume','currentTime','duration','adCurrentTime','adDuration'];
+    var events=['adPlaying','onAdStateChange','nowPlaying','onStateChange','onVolumeChanged','onSurveyStateChange','surveyPlaying','onAdSurveyStateChange','onOverlayStateChange','onAdOverlayStateChange','onVoteStateChange','onPremiumOfferStateChange','other','device_info_observed','player_state_changed','command_queued','command_transport_result',...DEBUG_PHASES];
+    var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay','muted','volume','currentTime','duration','adCurrentTime','adDuration','reason','retry_count','retry_in_ms','playback','ad_skips','ad_mutes','command_group','action','requested_muted','transport_ok',...DEBUG_STATE_BOOLS,...DEBUG_STATE_TIMES,...Object.keys(DEBUG_STATE_ENUMS)];
     var types=['null','bool','number','string','array','object'];
     var records=(Array.isArray(data?.records)?data.records.slice(-32):[]).filter(function(r){
         return r && Number.isInteger(r.ordinal) && r.ordinal>=1 && r.ordinal<=256 &&
             typeof r.event==='string' && (events.includes(r.event)||/^unknown:[0-9a-f]{16}$/.test(r.event));
     }).map(function(r){
         var seen=new Set();
-        return {ordinal:r.ordinal,event:r.event,elapsed_ms:Number.isInteger(r.elapsed_ms)&&r.elapsed_ms>=0&&r.elapsed_ms<=60000?r.elapsed_ms:null,fields:(Array.isArray(r.fields)?r.fields.slice(0,19):[]).filter(function(f){
+        var out={ordinal:r.ordinal,event:r.event,elapsed_ms:Number.isInteger(r.elapsed_ms)&&r.elapsed_ms>=0&&r.elapsed_ms<=60000?r.elapsed_ms:null,fields:(Array.isArray(r.fields)?r.fields.slice(0,32):[]).filter(function(f){
             if(!f||!names.includes(f.name)||!types.includes(f.type)||seen.has(f.name))return false;
             seen.add(f.name);return true;
         }).map(function(f){var field={name:f.name,type:f.type};var v=safeDebugValue(r.event,f.name,f.value);if(v!==undefined&&['string','number','bool'].includes(f.type))field.value=v;return field;})};
+        if(['receiver','internal'].includes(r.source))out.source=r.source;
+        if(typeof r.stream_confirmed==='boolean')out.stream_confirmed=r.stream_confirmed;
+        if(r.event==='device_info_observed'){var shape=safeDebugInventory(r.inventory);if(shape)out.inventory=shape;}
+        return out;
     });
     return {active:data?.active===true,records:records};
+}
+function mergeDebugRecords(previous,next){
+    var seen=new Map();
+    for(var r of previous.concat(next))seen.set(r.ordinal,r);
+    return [...seen.values()].sort((a,b)=>a.ordinal-b.ordinal).slice(-256);
 }
 function showDebugEvents(id,name,onBack){
     if(!/^[a-f0-9]{32}$/.test(id))return;
@@ -413,9 +465,19 @@ function showDebugEvents(id,name,onBack){
     var rows=E('div',{'class':'sbtv-debug-rows','tabindex':'0'},[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]);
     var copied=E('p',{'class':'sbtv-debug-copy-feedback','role':'status','aria-live':'polite'});
     var panel=E('div',{class:'sbtv-debug-panel'},[status,progress,rows,copied]);
-    function eventTitle(r){return String(r.ordinal)+'. '+r.event+(r.elapsed_ms===null?'':' \u00b7 +'+(r.elapsed_ms/1000).toFixed(3)+'s');}
+    function eventTitle(r){return String(r.ordinal)+'. '+r.event+(r.elapsed_ms===null?'':' \u00b7 +'+(r.elapsed_ms/1000).toFixed(3)+'s')+(r.source?' \u00b7 '+tr(r.source==='internal'?'Core':'TV event'):'');}
     function fieldText(f){return f.name+': '+f.type+(Object.prototype.hasOwnProperty.call(f,'value')?' \u00b7 '+tr('Value')+': '+String(f.value):'');}
-    function rowText(r){return eventTitle(r)+(r.fields.length?' \u00b7 '+r.fields.map(fieldText).join(', '):'');}
+    function detailLines(r){
+        var lines=r.fields.map(fieldText);
+        if(typeof r.stream_confirmed==='boolean')lines.push(tr(r.stream_confirmed?'Receiver stream confirmed':'Receiver stream not yet confirmed'));
+        if(r.inventory){
+            lines.push(tr('Device information')+': '+r.inventory.status+' / '+r.inventory.representation);
+            for(var f of r.inventory.fields)lines.push(f.path.join(' › ')+': '+f.type);
+            if(r.inventory.truncated)lines.push(tr('Device information truncated'));
+        }
+        return lines;
+    }
+    function rowText(r){var lines=detailLines(r);return eventTitle(r)+(lines.length?' \u00b7 '+lines.join(', '):'');}
     function eventRow(r){
         var attrs={class:'sbtv-debug-event',toggle:function(e){
             if(!e.target.isConnected)return;
@@ -423,7 +485,7 @@ function showDebugEvents(id,name,onBack){
         }};
         if(openRows.has(r.ordinal))attrs.open='';
         return E('details',attrs,[E('summary',{},[eventTitle(r)]),
-            r.fields.length?E('ul',{class:'sbtv-debug-fields'},r.fields.map(f=>E('li',{},[fieldText(f)]))):
+            detailLines(r).length?E('ul',{class:'sbtv-debug-fields'},detailLines(r).map(f=>E('li',{},[f]))):
                 E('p',{class:'sbtv-debug-empty'},[tr('No field details available')])]);
     }
     var captureHeading=E('strong',{}),captureRemaining=E('span',{}),captureCount=E('span',{}),captureMetrics=E('div',{class:'sbtv-debug-metrics'},[captureRemaining,captureCount]),captureLayout='';
@@ -441,7 +503,7 @@ function showDebugEvents(id,name,onBack){
         captureMetrics.hidden=count==null;
         captureRemaining.hidden=remaining==null;
         stableText(captureRemaining,remaining==null?'':tr('Time remaining:')+' '+remaining+'s');
-        stableText(captureCount,count==null?'':tr('Events observed:')+' '+count);
+        stableText(captureCount,count==null?'':tr('Events observed:')+' '+count+(count>records.length?' · '+tr('Events not retained:')+' '+(count-records.length):''));
         progress.hidden=kind!=='busy'||remaining==null;
         if(remaining!=null)progress.value=Math.max(0,Math.min(60,60-remaining));
     }
@@ -452,7 +514,7 @@ function showDebugEvents(id,name,onBack){
     function remainingSeconds(){return Math.max(0,Math.min(60,Math.ceil((captureEnd-clockNow())/1000)));}
     function renderClock(){
         var remaining=remainingSeconds();
-        captureStatus('busy',tr('Capturing event types\u2026'),remaining,observed);
+        captureStatus('busy',tr('Capturing diagnostics\u2026'),remaining,observed);
     }
     function tickClock(){
         window.clearTimeout(clockTimer);clockTimer=null;
@@ -495,7 +557,7 @@ function showDebugEvents(id,name,onBack){
             if(closed||!owned||!panel.isConnected||currentGeneration!==generation)return;
             observed=Math.max(observed,...snapshot.records.map(r=>r.ordinal));
             if(snapshot.records.length||snapshot.active){
-                records=snapshot.records;
+                records=mergeDebugRecords(records,snapshot.records);
                 var retained=new Set(records.map(r=>r.ordinal));openRows.forEach(i=>{if(!retained.has(i))openRows.delete(i);});
                 rows.replaceChildren(...(records.length?records.map(eventRow):[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]));
             }
@@ -533,7 +595,7 @@ function showDebugEvents(id,name,onBack){
         if(!records.length||closed)return;
         // Only explicit user copy; the source is the sanitized snapshot,
         // never the original RPC response or device/token values.
-        var text=tr('Events observed:')+' '+observed+'\n'+records.map(rowText).join('\n');
+        var text=tr('Events observed:')+' '+observed+'\n'+(observed>records.length?tr('Events not retained:')+' '+(observed-records.length)+'\n':'')+records.map(rowText).join('\n');
         var ok=false;
         try{
             if(window.navigator?.clipboard?.writeText){await window.navigator.clipboard.writeText(text);ok=true;}
@@ -552,7 +614,7 @@ function showDebugEvents(id,name,onBack){
         if(busy||closed)return;closed=true;buttons();await stop();ui.hideModal();if(onBack)onBack();
     }},[tr(onBack?'Back':'Done')]);
     ui.showModal(tr('Debug events')+' - '+(name||tr('YouTube TV')),[
-        E('p',{class:'sbtv-dialog-intro'},[tr('Capture for 60 seconds. Expand events to view field types and safe playback, ad and audio values. No private data or raw strings are stored or uploaded.')]),
+        E('p',{class:'sbtv-dialog-intro'},[tr('Capture for 60 seconds. Expand events to inspect connection phases, safe playback and audio values, command reports and device information field types. No private data or raw strings are stored or uploaded.')]),
         panel,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[capture,copy,done])
     ]);
     buttons();
@@ -3115,7 +3177,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=360'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=370'}),loadingStyle,pageBody]);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;
 		});
