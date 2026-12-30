@@ -559,5 +559,8 @@
   "Late report from prior advertisement": "Phản hồi đến muộn của quảng cáo trước",
   "Automatic mute confirmation scope": "Phạm vi xác nhận tắt tiếng tự động",
   "Mute request to matching report": "Từ yêu cầu tắt tiếng đến phản hồi tương ứng",
-  "Capture for 60 seconds. Expand events to inspect connection phases, safe playback and audio values, command reports and device information field types. No private data or raw strings are stored or uploaded.": "Ghi trong 60 giây. Mở rộng sự kiện để xem các giai đoạn kết nối, giá trị phát và âm thanh an toàn, phản hồi lệnh và kiểu trường thông tin thiết bị. Không lưu hoặc tải lên dữ liệu riêng tư hay chuỗi thô."
+  "Capture for 60 seconds. Expand events to inspect connection phases, safe playback and audio values, command reports and device information field types. No private data or raw strings are stored or uploaded.": "Ghi trong 60 giây. Mở rộng sự kiện để xem các giai đoạn kết nối, giá trị phát và âm thanh an toàn, phản hồi lệnh và kiểu trường thông tin thiết bị. Không lưu hoặc tải lên dữ liệu riêng tư hay chuỗi thô.",
+  "Record in background": "Ghi trong nền",
+  "Recording in background. Open Debug events before the timer ends.": "Đang ghi trong nền. Mở Sự kiện gỡ lỗi trước khi hết thời gian.",
+  "To record Live TV control actions, start capture, choose Record in background, then reopen Debug events before the 60-second window ends.": "Để ghi thao tác Điều khiển TV trực tiếp, hãy bắt đầu ghi, chọn Ghi trong nền, rồi mở lại Sự kiện gỡ lỗi trước khi hết 60 giây."
 }

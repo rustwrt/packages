@@ -327,14 +327,14 @@ function showTVDiagnostics(read,id,name,resolveName){
             return E('details',attrs,[E('summary',{},[E('strong',{},[g.title]),liveIcon('chevron-down')]),E('dl',{class:g.id==='Performance'?'sbtv-performance-grid':''},g.items)]);
         }));
         if(developer){
-            var canCapture=canDebugCapture(d,id);
+            var background=backgroundDebugCapture(id),canCapture=!!background||canDebugCapture(d,id);
             var debug=E('button',{type:'button',class:'btn cbi-button',click:function(){
-                if(!developerModeEnabled()||!canDebugCapture(read(),id))return;
+                if(!developerModeEnabled()||(!backgroundDebugCapture(id)&&!canDebugCapture(read(),id)))return;
                 ui.hideModal();showDebugEvents(id,name,function(){showTVDiagnostics(read,id,name,resolveName);});
             }},[tr('Debug events')]);
             // LuCI E() sets attributes even for false; use the DOM boolean property.
             debug.disabled=!canCapture;
-            body.appendChild(E('section',{class:'sbtv-diagnostic-group sbtv-diagnostic-debug'},[E('div',{class:'sbtv-diagnostic-debug-copy'},[E('strong',{},[tr('Developer mode')]),E('p',{},[tr(canCapture?(d.debug_capture_offline_supported===true?'Capture includes connection attempts, TV events and device information field types.':'Capture sanitized event types only when explicitly started.'):(d.id===id&&d.connection==='disconnected'?'Update Core to capture while disconnected.':'Debug events unavailable'))])]),debug]));
+            body.appendChild(E('section',{class:'sbtv-diagnostic-group sbtv-diagnostic-debug'},[E('div',{class:'sbtv-diagnostic-debug-copy'},[E('strong',{},[tr('Developer mode')]),E('p',{},[tr(background?'Recording in background. Open Debug events before the timer ends.':canCapture?(d.debug_capture_offline_supported===true?'Capture includes connection attempts, TV events and device information field types.':'Capture sanitized event types only when explicitly started.'):(d.id===id&&d.connection==='disconnected'?'Update Core to capture while disconnected.':'Debug events unavailable'))])]),debug]));
         }
         noticeState(feedback,'');
     }
@@ -418,7 +418,17 @@ function safeDebugInventory(value){
     var fields=value.status==='available'&&(Array.isArray(value.fields))?value.fields.slice(0,24).filter(f=>Array.isArray(f?.path)&&f.path.length>=1&&f.path.length<=3&&f.path.every(k=>typeof k==='string'&&(keys.includes(k)||/^unknown:[0-9a-f]{16}$/.test(k)))&&['null','bool','number','string','array','object'].includes(f.type)).map(f=>({path:f.path.slice(),type:f.type})):[];
     return {status:value.status,representation:value.representation,truncated:value.truncated,fields:fields};
 }
+var DEBUG_MANUAL_ACTIONS=['play','pause','next','previous','back10','forward10','skip_ad','volume','mute','seek','skip_segment','dpad','play_video','queue_add','queue_next','queue_remove','queue_move'];
+var DEBUG_MANUAL_PHASES=['requested','accepted','rejected','dispatch_ready','not_dispatched','transport_delivered','transport_failed','receiver_confirmed','confirmation_unverified','confirmation_timeout','session_reset'];
+var DEBUG_MANUAL_REASONS=['INVALID_ARGUMENT','OFFLINE','PERMISSION_DENIED','BUSY','RESOURCE_LIMIT','CONFLICT','INTERNAL','NOT_FOUND','stale_request','state_changed','dispatch_validation','transport_error','confirmation_timeout','reader_changed','session_reset','transport_only'];
 function safeDebugValue(event,name,value){
+    if(event==='manual_control'){
+        if(name==='action')return DEBUG_MANUAL_ACTIONS.includes(value)?value:undefined;
+        if(name==='manual_phase')return DEBUG_MANUAL_PHASES.includes(value)?value:undefined;
+        if(name==='reason')return DEBUG_MANUAL_REASONS.includes(value)?value:undefined;
+        if(name==='command_elapsed_ms')return Number.isInteger(value)&&value>=0&&value<=60000?value:undefined;
+        return undefined;
+    }
     if(['command_queued','command_transport_result'].includes(event)){
         if(name==='command_group')return ['auto','auto_volume','manual'].includes(value)?value:undefined;
         if(name==='action')return ['skipAd','seekTo','setVolume','play','pause','next','previous','setPlaylist','stop','other'].includes(value)?value:undefined;
@@ -447,8 +457,8 @@ function safeDebugValue(event,name,value){
         return Number.isFinite(value)&&value>=0&&value<=86400?Math.round(value*1000)/1000:undefined;
 }
 function debugEventSnapshot(data) {
-    var events=['adPlaying','onAdStateChange','nowPlaying','onStateChange','onVolumeChanged','onSurveyStateChange','surveyPlaying','onAdSurveyStateChange','onOverlayStateChange','onAdOverlayStateChange','onVoteStateChange','onPremiumOfferStateChange','other','device_info_observed','player_state_changed','command_queued','command_transport_result',...DEBUG_PHASES];
-    var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay','muted','volume','currentTime','duration','adCurrentTime','adDuration','reason','retry_count','retry_in_ms','playback','ad_skips','ad_mutes','command_group','action','requested_muted','transport_ok',...DEBUG_STATE_BOOLS,...DEBUG_STATE_TIMES,...Object.keys(DEBUG_STATE_ENUMS)];
+    var events=['adPlaying','onAdStateChange','nowPlaying','onStateChange','onVolumeChanged','onSurveyStateChange','surveyPlaying','onAdSurveyStateChange','onOverlayStateChange','onAdOverlayStateChange','onVoteStateChange','onPremiumOfferStateChange','other','device_info_observed','player_state_changed','command_queued','command_transport_result','manual_control',...DEBUG_PHASES];
+    var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay','muted','volume','currentTime','duration','adCurrentTime','adDuration','reason','retry_count','retry_in_ms','playback','ad_skips','ad_mutes','command_group','action','requested_muted','transport_ok','manual_phase','command_elapsed_ms',...DEBUG_STATE_BOOLS,...DEBUG_STATE_TIMES,...Object.keys(DEBUG_STATE_ENUMS)];
     var types=['null','bool','number','string','array','object'];
     var records=(Array.isArray(data?.records)?data.records.slice(-32):[]).filter(function(r){
         return r && Number.isInteger(r.ordinal) && r.ordinal>=1 && r.ordinal<=256 &&
@@ -457,6 +467,7 @@ function debugEventSnapshot(data) {
         var seen=new Set();
         var out={ordinal:r.ordinal,event:r.event,elapsed_ms:Number.isInteger(r.elapsed_ms)&&r.elapsed_ms>=0&&r.elapsed_ms<=60000?r.elapsed_ms:null,fields:(Array.isArray(r.fields)?r.fields.slice(0,32):[]).filter(function(f){
             if(!f||!names.includes(f.name)||!types.includes(f.type)||seen.has(f.name))return false;
+            if(r.event==='manual_control'&&!['action','manual_phase','reason','command_elapsed_ms'].includes(f.name))return false;
             seen.add(f.name);return true;
         }).map(function(f){var field={name:f.name,type:f.type};var v=safeDebugValue(r.event,f.name,f.value);if(v!==undefined&&['string','number','bool'].includes(f.type))field.value=v;return field;})};
         if(['receiver','internal'].includes(r.source))out.source=r.source;
@@ -471,9 +482,25 @@ function mergeDebugRecords(previous,next){
     for(var r of previous.concat(next))seen.set(r.ordinal,r);
     return [...seen.values()].sort((a,b)=>a.ordinal-b.ordinal).slice(-256);
 }
+// A user may explicitly leave a 60s Core capture running while using the
+// Live TV controls. No background read RPCs or additional recurring timers.
+// Data is in memory only and disappears at the original hard deadline.
+var debugBackgroundCaptures=new Map();
+function debugClockNow(){return window.performance?.now?window.performance.now():Date.now();}
+function backgroundDebugCapture(id){
+    var saved=debugBackgroundCaptures.get(id);
+    if(saved&&debugClockNow()>=saved.captureEnd){window.clearTimeout(saved.expireTimer);debugBackgroundCaptures.delete(id);return null;}
+    return saved||null;
+}
 function showDebugEvents(id,name,onBack){
     if(!/^[a-f0-9]{32}$/.test(id))return;
     var owned=false,busy=false,closed=false,timer=null,clockTimer=null,captureEnd=0,observed=0,records=[],generation=0,openRows=new Set();
+    var resumed=backgroundDebugCapture(id);
+    if(resumed){
+        window.clearTimeout(resumed.expireTimer);debugBackgroundCaptures.delete(id);
+        owned=true;captureEnd=resumed.captureEnd;observed=resumed.observed;records=resumed.records;openRows=resumed.openRows;
+    }
+
     var status=E('div',{'class':'sbtv-debug-status','role':'status','aria-live':'polite'});
     var progress=E('progress',{'class':'sbtv-debug-progress','max':60,'value':0,'hidden':true,'aria-label':tr('Time remaining:')});
     var rows=E('div',{'class':'sbtv-debug-rows','tabindex':'0'},[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]);
@@ -524,7 +551,7 @@ function showDebugEvents(id,name,onBack){
     function ended(){captureStatus('ended',tr('Capture ended'),null,observed);}
     // The display clock is local and monotonic; fetching event snapshots
     // may be delayed by a slow router without pausing the countdown.
-    function clockNow(){return window.performance?.now?window.performance.now():Date.now();}
+    function clockNow(){return debugClockNow();}
     function remainingSeconds(){return Math.max(0,Math.min(60,Math.ceil((captureEnd-clockNow())/1000)));}
     function renderClock(){
         var remaining=remainingSeconds();
@@ -534,7 +561,7 @@ function showDebugEvents(id,name,onBack){
         window.clearTimeout(clockTimer);clockTimer=null;
         if(closed||!owned)return;
         if(!panel.isConnected){void stop();return;}
-        renderClock();
+        renderClock();buttons();
         var left=captureEnd-clockNow();
         if(left>0)clockTimer=window.setTimeout(tickClock,Math.max(1,Math.min(1000,left%1000||1000)));
     }
@@ -562,6 +589,7 @@ function showDebugEvents(id,name,onBack){
         capture.setAttribute('aria-busy',busy?'true':'false');
         copy.disabled=closed||!records.length;
         if(done)done.disabled=busy||closed;
+        backgroundButton.disabled=busy||closed||!owned||remainingSeconds()===0;
     }
     async function read(){
         if(closed||!owned||!panel.isConnected){await stop();return;}
@@ -624,14 +652,26 @@ function showDebugEvents(id,name,onBack){
         }
         noticeState(copied,tr(ok?'Events copied':'Unable to copy events'),ok?'success':'error');
     }},[tr('Copy events')]);
+    var backgroundButton=E('button',{type:'button',class:'btn cbi-button',disabled:true,click:function(){
+        if(busy||closed||!owned||remainingSeconds()===0)return;
+        // Dedicated background transition only. Normal Back/Done still
+        // stops capture. Ignore any already-in-flight read from this modal.
+        window.clearTimeout(timer);timer=null;window.clearTimeout(clockTimer);clockTimer=null;++generation;
+        var saved={captureEnd:captureEnd,observed:observed,records:records,openRows:openRows};
+        debugBackgroundCaptures.set(id,saved);
+        saved.expireTimer=window.setTimeout(function(){if(debugBackgroundCaptures.get(id)===saved)debugBackgroundCaptures.delete(id);},Math.max(1,captureEnd-clockNow()));
+        owned=false;closed=true;buttons();ui.hideModal();
+    }},[tr('Record in background')]);
     var done=E('button',{type:'button',class:'btn cbi-button',click:async function(){
         if(busy||closed)return;closed=true;buttons();await stop();ui.hideModal();if(onBack)onBack();
     }},[tr(onBack?'Back':'Done')]);
     ui.showModal(tr('Debug events')+' - '+(name||tr('YouTube TV')),[
         E('p',{class:'sbtv-dialog-intro'},[tr('Capture for 60 seconds. Expand events to inspect connection phases, safe playback and audio values, command reports and device information field types. No private data or raw strings are stored or uploaded.')]),
-        panel,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[capture,copy,done])
+        E('p',{class:'sbtv-dialog-intro'},[tr('To record Live TV control actions, start capture, choose Record in background, then reopen Debug events before the 60-second window ends.')]),
+        panel,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[capture,backgroundButton,copy,done])
     ]);
     buttons();
+    if(resumed){rows.replaceChildren(...(records.length?records.map(eventRow):[E('p',{class:'sbtv-debug-empty'},[tr('No events captured yet')])]));tickClock();void read();}
 }
 // Connection badge remains independent from playback and never adds speculative states.
 function renderConnectionState(node,presentation){

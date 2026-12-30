@@ -13,8 +13,9 @@ function E(tag,attrs={},children=[]){return {tag,attrs,children,isConnected:true
 function findDetails(node,txt){if(!node||typeof node==='string')return null;if(node.tag==='details'&&node.children[0].textContent.includes(txt))return node;for(const x of node.children||[]){const found=findDetails(x,txt);if(found)return found;}return null;}
 function find(node,txt){if(!node||typeof node==='string')return null;if(node.tag==='button'&&node.children.includes(txt))return node;for(const x of node.children||[]){const found=find(x,txt);if(found)return found;}return null;}
 const doc={documentElement:{lang:'en'}};
-const ui={showModal:(title,children)=>{modal=E('modal',{},children);},hideModal:()=>{modal.isConnected=false;modal=null;}};
-const win={performance:{now:()=>time},setTimeout:(f,ms)=>{assert(ms>0&&ms<=2000);const id=++serial;timers.set(id,{f,due:time+ms});return id;},clearTimeout:id=>timers.delete(id),navigator:{clipboard:{writeText:async text=>{copied=text;}}}};
+function disconnect(node){if(!node||typeof node==='string')return;node.isConnected=false;for(const child of node.children||[])disconnect(child);}
+const ui={showModal:(title,children)=>{modal=E('modal',{},children);},hideModal:()=>{disconnect(modal);modal=null;}};
+const win={performance:{now:()=>time},setTimeout:(f,ms)=>{assert(ms>0&&ms<=60000);const id=++serial;timers.set(id,{f,due:time+ms});return id;},clearTimeout:id=>timers.delete(id),navigator:{clipboard:{writeText:async text=>{copied=text;}}}};
 async function advance(ms){
  const end=time+ms;
  while(timers.size){
@@ -76,6 +77,12 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
     assert.equal(deeper.records[2].fields[0].value,'confirmed');
     assert.equal(deeper.records[3].fields[2].value,true);
     for(const secret of ['PRIVATE','SECRET'])assert(!JSON.stringify(deeper).includes(secret));
+    const manual=app.debugEventSnapshot({records:[
+      {ordinal:5,event:'manual_control',source:'internal',elapsed_ms:535,fields:[{name:'action',type:'string',value:'mute'},{name:'manual_phase',type:'string',value:'receiver_confirmed'},{name:'command_elapsed_ms',type:'number',value:435},{name:'reason',type:'string',value:'PRIVATE'},{name:'volume',type:'number',value:83},{name:'videoId',type:'string',value:'SECRET'}]},
+      {ordinal:6,event:'manual_control',fields:[{name:'action',type:'string',value:'SECRET'},{name:'manual_phase',type:'string',value:'PRIVATE'},{name:'command_elapsed_ms',type:'number',value:60001}]}]});
+    assert.deepEqual(manual.records[0].fields,[{name:'action',type:'string',value:'mute'},{name:'manual_phase',type:'string',value:'receiver_confirmed'},{name:'command_elapsed_ms',type:'number',value:435},{name:'reason',type:'string'}]);
+    assert(!manual.records[1].fields.some(f=>Object.prototype.hasOwnProperty.call(f,'value')));
+    for(const secret of ['PRIVATE','SECRET','volume','videoId','60001'])assert(!JSON.stringify(manual).includes(secret));
     assert.deepEqual(app.mergeDebugRecords([{ordinal:1},{ordinal:2}],[{ordinal:2},{ordinal:3}]).map(r=>r.ordinal),[1,2,3]);
     assert.equal(app.mergeDebugRecords([],Array.from({length:256},(_,i)=>({ordinal:i+1}))).length,256);
     const snapshot=app.debugEventSnapshot({records:events});
@@ -97,5 +104,32 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
     assert(find(modal,'Capture for 60 seconds'));assert.equal(find(modal,'Stop capture'),null);
     await find(modal,'Copy events').attrs.click();assert(copied.includes('Events observed: 4'));
     await find(modal,'Done').attrs.click();assert.equal(modal,null);assert.equal(calls.length,5);
+    // A dedicated background transition leaves the bounded Core capture alive,
+    // stops client reads and ignores a late reply. Opening again resumes rather
+    // than starts a new capture. Ordinary Back still stops it.
+    calls=[];holdRead=true;resolveRead=null;let back=0;
+    app.showDebugEvents(id,'TV',()=>{back++;});
+    assert.equal(find(modal,'Record in background').disabled,true);
+    const startBackground=find(modal,'Capture for 60 seconds').attrs.click();
+    for(let i=0;i<10&&!resolveRead;i++)await Promise.resolve();assert(resolveRead);
+    assert.equal(find(modal,'Record in background').disabled,false);
+    find(modal,'Record in background').attrs.click();assert.equal(modal,null);assert.equal(back,0);
+    assert.deepEqual(calls,['start','read']);assert.equal(timers.size,1); // expiry cleanup only; no reads or countdown
+    resolveRead();await startBackground;await advance(3000);assert.deepEqual(calls,['start','read']);
+    events.push({ordinal:5,event:'manual_control',source:'internal',elapsed_ms:1000,fields:[{name:'action',type:'string',value:'pause'},{name:'manual_phase',type:'string',value:'receiver_confirmed'},{name:'command_elapsed_ms',type:'number',value:250}]});
+    app.showDebugEvents(id,'TV',()=>{back++;});for(let i=0;i<10;i++)await Promise.resolve();
+    assert.deepEqual(calls,['start','read','read']);assert.equal(find(modal,'Capture for 60 seconds'),null);
+    const action=findDetails(modal,'manual_control');assert(action.children[1].textContent.includes('pause'));assert(action.children[1].textContent.includes('receiver_confirmed'));
+    await find(modal,'Copy events').attrs.click();assert(copied.includes('manual_control'));assert(copied.includes('receiver_confirmed'));assert(copied.includes('250'));
+    await find(modal,'Back').attrs.click();assert.deepEqual(calls,['start','read','read','stop']);assert.equal(back,1);assert.equal(timers.size,0);
+    // Expired background sessions are removed locally without a stop/read RPC;
+    // reopening after the hard deadline requires an explicit new capture.
+    calls=[];holdRead=false;app.showDebugEvents(id,'TV');await find(modal,'Capture for 60 seconds').attrs.click();
+    find(modal,'Record in background').attrs.click();await advance(60000);assert.equal(timers.size,0);assert.deepEqual(calls,['start','read']);
+    app.showDebugEvents(id,'TV');assert(find(modal,'Capture for 60 seconds'));assert.deepEqual(calls,['start','read']);await find(modal,'Done').attrs.click();assert.deepEqual(calls,['start','read']);
+    // Normal external modal close (e.g. Escape) is not a background action.
+    calls=[];holdRead=false;app.showDebugEvents(id,'TV');await find(modal,'Capture for 60 seconds').attrs.click();
+    ui.hideModal();await advance(1000);for(let i=0;i<6;i++)await Promise.resolve();
+    assert.deepEqual(calls,['start','read','stop']);assert.equal(timers.size,0);
     console.log('PASS 1s clock during blocked RPC, sanitized events, stop and close');
 })().catch(e=>{console.error(e);process.exitCode=1});
