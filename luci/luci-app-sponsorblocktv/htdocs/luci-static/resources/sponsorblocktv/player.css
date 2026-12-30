@@ -835,3 +835,24 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-debug-metrics:has(> span:first-child[hidden]) {grid-template-columns:minmax(0,1fr);}
 .sbtv-page[data-initializing=true] #sbtv-core-badge:empty,
 .sbtv-page[data-initializing=true] #sbtv-control-status:empty {display:none!important;}
+
+/* Display-only TV names and opt-in developer diagnostics. The native grid
+ * editor keeps its original input, and the export footer uses native buttons. */
+.sbtv-tv-table-name {display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.sbtv-diagnostic-mode-note {font-size:.88em;line-height:1.45;opacity:.85;margin:0 0 8px;overflow-wrap:anywhere;}
+.sbtv-diagnostic-row[data-kind=missing] dd {font-weight:400;opacity:.75;}
+.sbtv-diagnostic-badge {display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;text-align:end;line-height:1.35;box-sizing:border-box;}
+.sbtv-diagnostic-badge[data-kind=success] {background:rgba(46,125,50,.12);border-color:var(--ok,#2e8540);}
+.sbtv-diagnostic-badge[data-kind=warning] {background:rgba(184,134,11,.12);border-color:var(--warn,#b8860b);}
+.sbtv-diagnostic-badge[data-kind=error] {background:rgba(180,35,24,.12);border-color:var(--err,#b42318);}
+.sbtv-diagnostic-badge[data-kind=info] {background:rgba(52,121,188,.12);border-color:var(--primary,#3479bc);}
+.sbtv-diagnostic-debug-copy {flex:1 1 170px;min-width:0;overflow-wrap:anywhere;}
+.sbtv-diagnostic-debug-copy p {margin:4px 0 0;font-size:.88em;line-height:1.4;}
+.sbtv-diagnostics-actions {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.sbtv-diagnostics-actions button {width:100%;min-width:0!important;min-height:44px;white-space:normal!important;}
+.sbtv-diagnostics-actions button[hidden] {display:none!important;}
+.sbtv-diagnostics-actions button:last-child:nth-last-child(1) {justify-self:end;}
+@media(max-width:340px) {
+    .sbtv-diagnostic-row {grid-template-columns:1fr;gap:4px;}
+    .sbtv-diagnostic-row dd {text-align:start;justify-self:start;}
+}

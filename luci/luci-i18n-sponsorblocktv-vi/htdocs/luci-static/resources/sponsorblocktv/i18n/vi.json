@@ -508,5 +508,21 @@
   "Back": "Quay lại",
   "Core installation required": "Cần cài đặt Core",
   "Download and verify the Core for this router to pair TVs and start the service.": "Tải xuống và xác minh Core phù hợp với router để ghép nối TV và khởi động dịch vụ.",
-  "Service controls available after Core is installed.": "Có thể điều khiển dịch vụ sau khi cài đặt Core."
+  "Service controls available after Core is installed.": "Có thể điều khiển dịch vụ sau khi cài đặt Core.",
+  "Snapshot age": "Độ cũ dữ liệu",
+  "Stored TV name source": "Nguồn tên TV đã lưu",
+  "Runtime TV name source": "Nguồn tên TV do dịch vụ báo cáo",
+  "Unavailable while disconnected": "Không khả dụng khi TV ngắt kết nối",
+  "Live metrics": "Số liệu trực tiếp",
+  "Not available": "Không khả dụng",
+  "Disabled": "Đã tắt",
+  "Diagnostics download prepared": "Đã chuẩn bị tệp chẩn đoán tải xuống",
+  "Unable to download diagnostics. Use Copy diagnostics instead.": "Không thể tải tệp chẩn đoán. Hãy dùng Sao chép chẩn đoán.",
+  "Download JSON": "Tải JSON",
+  "Developer mode is read-only. Refresh reuses the latest status snapshot; it sends no TV command.": "Chế độ nhà phát triển chỉ đọc. Làm mới dùng dữ liệu trạng thái gần nhất, không gửi lệnh đến TV.",
+  "Advanced metrics and Debug events are available in Settings > Advanced > Developer mode.": "Số liệu nâng cao và sự kiện gỡ lỗi nằm trong Cài đặt > Nâng cao > Chế độ nhà phát triển.",
+  "Capture sanitized event types only when explicitly started.": "Chỉ thu thập loại sự kiện đã lọc khi bạn chủ động bắt đầu.",
+  "Debug event capture requires a connected TV.": "Cần TV đang kết nối để thu thập sự kiện gỡ lỗi.",
+  "Read-only snapshot. Timings are measured requests or matching TV reports, not network RTT. Unreported values are not zero. No TV names, identifiers or media data are exported.": "Báo cáo chỉ đọc. Thời gian đo yêu cầu hoặc phản hồi tương ứng của TV, không phải RTT mạng. Số liệu chưa có không phải bằng 0. Không xuất tên TV, định danh hay dữ liệu video.",
+  "Show advanced diagnostics, support-safe JSON export and sanitized Debug events. No additional polling or logging.": "Hiển thị chẩn đoán nâng cao, xuất JSON an toàn để hỗ trợ và sự kiện gỡ lỗi đã lọc. Không tăng tần suất thăm dò hoặc ghi log."
 }

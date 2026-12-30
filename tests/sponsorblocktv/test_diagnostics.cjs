@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {deviceDiagnosticRows,diagnosticText,tvNameSource,tvNameSourceLabel,pairedNameSource,writeTVName,loadAppLanguage};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {deviceDiagnosticRows,diagnosticText,diagnosticReport,tvNameSource,tvNameSourceLabel,pairedNameSource,writeTVName,loadAppLanguage};';
 const doc={documentElement:{lang:'en'}};
 const app=new Function('rpc','L','document','window',factory)({declare:()=>()=>{}},{resource:s=>s},doc,{fetch:async()=>({ok:true,json:async()=>vi})});
 const core={state:'ready',last_result:'ready',version:'0.2.0',revision:5,protocol_api:1,auto_update:true};
@@ -28,6 +28,15 @@ assert.equal(app.pairedNameSource({name:'YouTube on TV',name_source:'youtube'}),
 assert.equal(app.pairedNameSource({name:'Living Room',name_source:'youtube'}),'youtube');
 assert.equal(app.pairedNameSource({name:'Living Room',name_source:'<bad>'}),'unknown');
 assert.equal(app.tvNameSourceLabel('unknown'),'');
+const advanced=app.deviceDiagnosticRows({...d,reported_name:'PRIVATE_REPORTED_NAME',reported_name_source:'lounge_device_info',reported_name_status:'available',segment_fetch_status:'disabled',command_confirm_ms:0,seek_confirm_ms:'PRIVATE_BAD',_diagnostic_received_at:1234},'custom',core,versions,{developer:true,storedSource:'custom',now:1300});
+const advancedText=app.diagnosticText(advanced),report=app.diagnosticReport(advanced,true),jsonReport=JSON.stringify(report);
+assert.equal(report.schema,1);assert.equal(report.kind,'sponsorblocktv_diagnostics');assert.equal(report.developer_mode,true);
+for(const expected of ['Stored TV name source: Custom name','Runtime TV name source: Device information reported by TV','TV command confirmation: 0 ms','Segment seek confirmation: Not reported by Core','Segment fetch status: Disabled','Snapshot age: 66 ms'])assert(advancedText.includes(expected),expected);
+assert(!jsonReport.includes('PRIVATE'));assert(!jsonReport.includes('screen_id'));assert(!jsonReport.includes('video_id'));assert(!jsonReport.includes('reported_name'));
+for(const m of report.measurements)assert.deepEqual(Object.keys(m).sort(),['key','label','section','state','value']);
+const unavailable=app.deviceDiagnosticRows({...d,connection:'disconnected',reported_name:'SECRET_STALE',reported_name_source:'lounge_receiver',reported_name_status:'available'},'generic',core,versions,{developer:true,storedSource:'generic'});
+assert(!app.diagnosticText(unavailable).includes('600 ms'));assert(!app.diagnosticText(unavailable).includes('SECRET_STALE'));assert.equal(unavailable.filter(r=>r.value==='Unavailable while disconnected').length,6);
+assert.equal(app.diagnosticReport(advanced,false).developer_mode,false);
 let old='Living Room',writes=[];
 let u={get:()=>old,set:(...a)=>writes.push(a),unset:(...a)=>writes.push(a)};
 app.writeTVName(u,'tv',' Living Room ');assert.equal(writes.length,0);

@@ -88,7 +88,7 @@ function checkAdSound(localized){
     for(const useful of ['TV added successfully.', 'Add a TV to start.', 'Add a TV before starting the service.', 'On TV: YouTube > Settings > Link with TV code. Enter the 12-digit code.', 'Scan incomplete. Rescan or pair using the TV code.', 'Scanning local network...'])assert(source.includes(useful));
     assert(css.includes('.sbtv-section-header p:empty'));
     assert(source.includes("var title=chosen?'Statistics'")&&source.includes("periods?'Statistics':'Lifetime statistics'"));
-    assert(source.includes('currentTVName(d).source,lastCoreStatus,componentVersions'));
+    assert(source.includes('resolveName(d).source,lastCoreStatus,componentVersions'));
 
     assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
     for(const [policy,mode] of [

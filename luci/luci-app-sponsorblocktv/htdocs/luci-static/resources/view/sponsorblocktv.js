@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=321',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=350',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -70,6 +70,15 @@ function tvConfiguration(section){
     if(!/^[A-Za-z0-9_]+$/.test(String(section||'')))return null;
     return (uci.sections('sponsorblocktv','device')||[]).find(function(row){return row['.name']===section;})||null;
 }
+function reportedTVName(d){
+    if(d?.connection!=='connected'||!['lounge_receiver','lounge_device_info'].includes(d.reported_name_source)||
+        (d.reported_name_status!=null&&d.reported_name_status!=='available'))return null;
+    var name=d.reported_name;
+    if(typeof name!=='string'||name.length>200||/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(name))return null;
+    name=name.trim();
+    if(!name||/^youtube (?:on )?tv(?: #[0-9]+)?$/i.test(name))return null;
+    return {name:name,source:d.reported_name_source};
+}
 // Reported receiver names are local display metadata, never configuration writes.
 // A known manually named TV is never renamed, even if its name is generic.
 function tvNamePresentation(d, rows){
@@ -85,8 +94,7 @@ function tvNamePresentation(d, rows){
     var screen=config?.screen_id;
     if(!config || typeof screen!=='string' || !/^[A-Za-z0-9_-]{8,128}$/.test(screen) ||
         rows.filter(r=>r.screen_id===screen).length!==1 || !/^[a-f0-9]{32}$/.test(d.id||'') ||
-        d.connection!=='connected' || source==='custom' || !['lounge_receiver','lounge_device_info'].includes(d.reported_name_source) ||
-        (d.reported_name_status!=null && d.reported_name_status!=='available'))return fallback;
+        source==='custom')return fallback;
     // Only repair known placeholders, including our generated duplicate suffix.
     // A non-generic stored or runtime name is safer to retain.
     function placeholder(n){
@@ -94,39 +102,86 @@ function tvNamePresentation(d, rows){
             (['generic','default'].includes(source)&&/^youtube on tv #(?:[2-9]|[1-9][0-9]+)$/i.test(n));
     }
     if(!placeholder(stored)||!placeholder(runtime))return fallback;
-    var name=d.reported_name;
-    if(typeof name!=='string'||name.length>200||/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(name))return fallback;
-    name=name.trim();
-    if(!name || /^youtube (?:on )?tv(?: #[0-9]+)?$/i.test(name))return fallback;
     // Core distinguishes a friendly receiver name from its validated device-information fallback.
-    return {name:name,source:d.reported_name_source};
+    return reportedTVName(d)||fallback;
 }
 function currentTVName(d){
     return tvNamePresentation(d,uci.sections('sponsorblocktv','device')||[]);
 }
+// The native GridSection's textvalue is a display-only cell; its actual
+// editable cfgvalue, write and remove remain the stored UCI name.  Use the
+// same strict resolver as the live card and update only our own overview
+// cells on the existing poll. Never store a receiver name into UCI.
+function createTVNameState(readRows){
+    var runtime=new Map(),owner={};
+    function resolve(section){
+        return tvNamePresentation(runtime.get(section)||{config_section:section},readRows()||[]);
+    }
+    function update(devices){
+        runtime.clear();
+        for(var d of devices||[]){
+            if(!d||!/^[A-Za-z0-9_]+$/.test(d.config_section||''))continue;
+            // Ambiguous runtime association cannot name an overview row.
+            if(runtime.has(d.config_section)){runtime.set(d.config_section,null);continue;}
+            runtime.set(d.config_section,{id:d.id,config_section:d.config_section,name:d.name,connection:d.connection,
+                reported_name:d.reported_name,reported_name_source:d.reported_name_source,reported_name_status:d.reported_name_status});
+        }
+        if(typeof document.querySelectorAll==='function')for(var node of document.querySelectorAll('.sbtv-tv-table-name')){
+            if(node._sbtvNameOwner===owner)stableText(node,resolve(node._sbtvNameSection).name);
+        }
+    }
+    function cell(section){
+        var node=E('span',{class:'sbtv-tv-table-name'});
+        node.textContent=resolve(section).name;
+        node._sbtvNameOwner=owner;node._sbtvNameSection=section;
+        return node;
+    }
+    function forDevice(d){
+        return d&&runtime.has(d.config_section)?resolve(d.config_section):tvNamePresentation(d,readRows()||[]);
+    }
+    return {resolve:resolve,forDevice:forDevice,update:update,cell:cell};
+}
 // Read-only allowlist: no names, IDs, URLs, raw RPC errors, volume, or media data.
-function deviceDiagnosticRows(d,source,core,versions){
-    d=d||{};core=core||{};versions=versions||{};
+function deviceDiagnosticRows(d,source,core,versions,options){
+    d=d||{};core=core||{};versions=versions||{};options=options||{};
+    var developer=options.developer===true;
     var c=connectionPresentation(d.connection,d.connection_reason),rows=[],group='Connection';
-    function add(k,v){rows.push({group:tr(group),label:tr(k),value:String(v),section:group,key:k});}
-    function status(k,v){add(k,tr(v));}
+    function add(k,v,kind){rows.push({group:tr(group),label:tr(k),value:String(v),section:group,key:k,kind:kind||'plain'});}
+    function status(k,v,kind){add(k,tr(v),kind);}
+    function missing(label,message){if(developer)status(label,message||'Not reported by Core','missing');}
     function num(k,label,max,suffix){
-        var n=d[k];if(Number.isSafeInteger(n)&&n>=0&&n<=max)add(label,n+(suffix||''));
+        var n=d[k];if(Number.isSafeInteger(n)&&n>=0&&n<=max)add(label,n+(suffix||''));else missing(label);
     }
     function flag(k,label,yes,no){
-        if(typeof d[k]==='boolean')status(label,d[k]?yes:no);
+        if(typeof d[k]==='boolean')status(label,d[k]?yes:no);else missing(label);
     }
-    status('Connection status',c.connected?'Connected':'Disconnected');
-    if(c.reason)add('Disconnect reason',c.reason);
+    status('Connection status',c.connected?'Connected':'Disconnected',c.connected?'success':'neutral');
+    if(c.reason)add('Disconnect reason',c.reason,'warning');
+    else if(!c.connected)missing('Disconnect reason');
     num('retry_count','Consecutive retries',4294967295);
+    if(developer){
+        var age=Number.isFinite(options.now)&&Number.isFinite(d._diagnostic_received_at)?Math.round(options.now-d._diagnostic_received_at):null;
+        if(Number.isSafeInteger(age)&&age>=0&&age<=86400000)add('Snapshot age',age+' ms');
+        else missing('Snapshot age','Not available');
+    }
     if(!c.connected)num('retry_in_ms','Scheduled retry delay',120000,' ms');
     group='Pairing';
     var sourceLabel=tvNameSourceLabel(source);if(sourceLabel)add('TV name source',sourceLabel);
+    else missing('TV name source','Unknown');
+    if(developer){
+        var stored=tvNameSourceLabel(tvNameSource(options.storedSource));
+        add('Stored TV name source',stored||tr('Unknown'),stored?'plain':'missing');
+        var observed=reportedTVName(d);
+        if(observed)add('Runtime TV name source',tvNameSourceLabel(observed.source));
+        else missing('Runtime TV name source',c.connected?'Not reported by Core':'Unavailable while disconnected');
+    }
     var nameStatus={unobserved:'Receiver name not observed yet',absent:'Receiver name absent',generic:'Receiver returned a generic name',rejected:'Receiver name rejected',ambiguous:'Receiver identity ambiguous',identity_mismatch:'Receiver identity mismatch',available:'Receiver name available'};
-    if(c.connected&&Object.prototype.hasOwnProperty.call(nameStatus,d.reported_name_status))status('Receiver name status',nameStatus[d.reported_name_status]);
+    if(c.connected&&Object.prototype.hasOwnProperty.call(nameStatus,d.reported_name_status))status('Receiver name status',nameStatus[d.reported_name_status],d.reported_name_status==='available'?'success':'neutral');
+    else if(developer)missing('Receiver name status',c.connected?'Not reported by Core':'Unavailable while disconnected');
     // A configured section is proof of stored configuration only, not authentication.
-    status('Pairing record',d._diagnostic_configured===true?'Configured':'Not reported');
-    if(d._diagnostic_configured===true)status('Screen ID format',d._diagnostic_pair_format===true?'Valid':'Invalid');
+    status('Pairing record',d._diagnostic_configured===true?'Configured':'Not reported',d._diagnostic_configured===true?'success':'missing');
+    if(d._diagnostic_configured===true)status('Screen ID format',d._diagnostic_pair_format===true?'Valid':'Invalid',d._diagnostic_pair_format===true?'success':'warning');
+    else missing('Screen ID format','Not available');
     if(c.connected){
         group='Advertisement';
         flag('ad_active','Advertisement detected','Yes','No');
@@ -148,66 +203,99 @@ function deviceDiagnosticRows(d,source,core,versions){
         num('ad_mute_attempts','Mute attempts',3);
         num('ad_mute_blocked_count','Mute guard changes',4294967295);
         var reasons={pre_muted:'Already muted before ad',mode_off:'Auto mute disabled',passive:'Passive controller',shared_controller:'Another controller active',manual:'Manual audio override',suppressed:'Mute suppressed',unknown_volume:'Audio state unknown',stale_volume:'Audio sample stale',roster_missing:'Controller list unavailable',screen_missing:'Screen unavailable',controller_count:'Multiple controllers',navigation_pending:'TV navigation pending',command_pending:'Another command pending',stale_playback:'Playback state stale',throttle:'Request rate limited',attempts_exhausted:'Mute attempts exhausted',eligible:'Mute eligible',skip_pending:'Ad skip pending',dispatched:'Mute request selected',confirmed:'Mute confirmed',transport_failed:'Transport failed'};
-        if(Object.prototype.hasOwnProperty.call(reasons,d.ad_mute_reason))status('Last mute decision',reasons[d.ad_mute_reason]);
+        if(Object.prototype.hasOwnProperty.call(reasons,d.ad_mute_reason))status('Last mute decision',reasons[d.ad_mute_reason]);else missing('Last mute decision');
 
         group='SponsorBlock';
         flag('auto_seek_pending','Segment skip command','Waiting for TV response...','No pending command');
-        if(Array.isArray(d.segments))add('Segments reported',Math.min(d.segments.length,256));
-        var fetchResults={pending:'Fetching segments',ready:'Segments received',empty:'No segments found',failed:'Segment fetch failed'};
-        if(Object.prototype.hasOwnProperty.call(fetchResults,d.segment_fetch_status))status('Segment fetch status',fetchResults[d.segment_fetch_status]);
+        if(Array.isArray(d.segments))add('Segments reported',Math.min(d.segments.length,256));else missing('Segments reported');
+        var fetchResults={pending:'Fetching segments',ready:'Segments received',empty:'No segments found',failed:'Segment fetch failed',disabled:'Disabled'};
+        if(Object.prototype.hasOwnProperty.call(fetchResults,d.segment_fetch_status))status('Segment fetch status',fetchResults[d.segment_fetch_status],{pending:'info',ready:'success',failed:'error',empty:'neutral',disabled:'neutral'}[d.segment_fetch_status]);
+        else missing('Segment fetch status');
         num('seek_confirm_ms','Segment seek confirmation',86400000,' ms');
         group='Control';
         var commands={pending:'Waiting for TV response...',sent:'Command sent',delivered:'Command delivered',unconfirmed:'Command unconfirmed',failed:'Command failed'};
-        if(d.command_pending===true)status('Command status',commands.pending);
-        else if(Object.prototype.hasOwnProperty.call(commands,d.command_status))status('Command status',commands[d.command_status]);
+        if(d.command_pending===true)status('Command status',commands.pending,'info');
+        else if(Object.prototype.hasOwnProperty.call(commands,d.command_status))status('Command status',commands[d.command_status],{pending:'info',sent:'success',delivered:'neutral',unconfirmed:'warning',failed:'error'}[d.command_status]);
+        else missing('Command status');
         num('command_confirm_ms','TV command confirmation',86400000,' ms');
+    }else if(developer){
+        for(var unavailable of ['Advertisement','Audio','SponsorBlock','Control']){
+            group=unavailable;status('Live metrics','Unavailable while disconnected','missing');
+        }
     }
     group='Core and packages';
     for(var entry of [['LuCI App',versions.luci],['Backend',versions.backend]]){
-        if(typeof entry[1]==='string'&&versionParts(entry[1]))add(entry[0],entry[1]);
+        if(typeof entry[1]==='string'&&versionParts(entry[1]))add(entry[0],entry[1]);else if(entry[1]==='missing')status(entry[0],'Not installed','missing');else missing(entry[0],'Not available');
     }
-    var cv=coreVersion(core);if(versionParts(cv))add('Core',cv);
+    var cv=coreVersion(core);if(versionParts(cv))add('Core',cv);else missing('Core','Not available');
     var states={ready:'Ready',downloading:'Downloading',verifying:'Verifying',installing:'Installing',incompatible_core:'Incompatible',update_required:'Incompatible',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core',unsupported_arch:'Unsupported',not_installed:'Not installed',trust_key_missing:'Waiting for a signed SponsorBlockTV Core release'};
-    if(Object.prototype.hasOwnProperty.call(states,core.state))status('Core status',states[core.state]);
-    if(Object.prototype.hasOwnProperty.call(states,core.last_result))status('Last Core operation',states[core.last_result]);
-    if(Number.isInteger(core.protocol_api)&&core.protocol_api>0&&core.protocol_api<=100)add('Core protocol API',core.protocol_api);
+    if(Object.prototype.hasOwnProperty.call(states,core.state))status('Core status',states[core.state],core.state==='ready'?'success':['downloading','verifying','installing'].includes(core.state)?'info':'warning');else missing('Core status','Not available');
+    if(Object.prototype.hasOwnProperty.call(states,core.last_result))status('Last Core operation',states[core.last_result]);else missing('Last Core operation','Not available');
+    if(Number.isInteger(core.protocol_api)&&core.protocol_api>0&&core.protocol_api<=100)add('Core protocol API',core.protocol_api);else missing('Core protocol API');
     var compatible=componentCompatibility(versions);
-    if(compatible==='compatible'&&core.protocol_api===1)status('Component compatibility','Compatible');
-    else if(['backend','luci','missing'].includes(compatible)||(Number.isInteger(core.protocol_api)&&core.protocol_api!==1))status('Component compatibility','Incompatible');
-    if(typeof core.auto_update==='boolean')status('Automatically update Core',core.auto_update?'On':'Off');
+    if(compatible==='compatible'&&core.protocol_api===1)status('Component compatibility','Compatible','success');
+    else if(['backend','luci','missing'].includes(compatible)||(Number.isInteger(core.protocol_api)&&core.protocol_api!==1))status('Component compatibility','Incompatible','warning');
+    else missing('Component compatibility','Not available');
+    if(typeof core.auto_update==='boolean')status('Automatically update Core',core.auto_update?'On':'Off');else missing('Automatically update Core','Not available');
     if(core.auto_update_waiting===true)status('Core activation','Core downloaded. Waiting for safe activation. The update starts automatically when safe, or stop the service to update immediately.');
     group='Performance';
-    num('_diagnostic_rpc_ms','LuCI status response time',120000,' ms');
+    if(Number.isSafeInteger(d._diagnostic_rpc_ms)&&d._diagnostic_rpc_ms>=0&&d._diagnostic_rpc_ms<=120000)add('LuCI status response time',d._diagnostic_rpc_ms+' ms');
+    else missing('LuCI status response time','Not available');
     // Optional telemetry: render only finite, bounded values from Core; old
     // Core releases do not supply these fields.
     var resources=d._diagnostic_resources||{};
     if(Number.isFinite(resources.cpu_percent)&&resources.cpu_percent>=0&&resources.cpu_percent<=10000)add('Core CPU usage',resources.cpu_percent.toFixed(1)+'%');
-    else status('Core CPU usage','Not reported by Core');
+    else status('Core CPU usage','Not reported by Core','missing');
     if(Number.isSafeInteger(resources.memory_rss_bytes)&&resources.memory_rss_bytes>=0&&resources.memory_rss_bytes<=68719476736)add('Core RAM usage',(resources.memory_rss_bytes/1048576).toFixed(2)+' MiB');
-    else status('Core RAM usage','Not reported by Core');
+    else status('Core RAM usage','Not reported by Core','missing');
     if(c.connected&&Number.isSafeInteger(d.segment_fetch_ms)&&d.segment_fetch_ms>=0&&d.segment_fetch_ms<=86400000)add('Segment fetch latency',d.segment_fetch_ms+' ms');
-    else if(c.connected)status('Segment fetch latency','Not reported by Core');
+    else if(c.connected)status('Segment fetch latency','Not reported by Core','missing');
     return rows;
 }
 function diagnosticText(rows){
     return rows.map(function(r){return r.group+' / '+r.label+': '+r.value;}).join('\n');
 }
+// Structured export is derived only from the same sanitized rows that the
+// user can see. No raw RPC payload, identifiers, device names, or log files.
+function diagnosticReport(rows,developer){
+    return {schema:1,kind:'sponsorblocktv_diagnostics',developer_mode:developer===true,measurements:rows.map(function(r){
+        return {section:r.section,key:r.key,label:r.label,value:r.value,state:r.kind};
+    })};
+}
 function developerModeEnabled(){
     return (uci.sections('sponsorblocktv','sponsorblocktv')||[]).some(s=>s.developer_mode==='1');
 }
-function showTVDiagnostics(read,id,name){
-    var rows=[],expanded=new Set(['Connection','Performance']),body=E('div',{class:'sbtv-diagnostics'}),feedback=E('p',{class:'sbtv-debug-copy-feedback',role:'status','aria-live':'polite'});
+function showTVDiagnostics(read,id,name,resolveName){
+    resolveName=resolveName||currentTVName;
+    var rows=[],developer=false,expanded=new Set(['Connection','Performance']),body=E('div',{class:'sbtv-diagnostics'}),feedback=E('p',{class:'sbtv-debug-copy-feedback',role:'status','aria-live':'polite'});
+    var exportButton=E('button',{type:'button',class:'btn cbi-button',click:function(){
+        // Mode may be changed by another view; never export developer-only
+        // rows after the mode is disabled. No network or raw backend log.
+        if(!developerModeEnabled()){refresh();return;}
+        var url,anchor;
+        try{
+            var report=diagnosticReport(rows,developer);
+            url=window.URL.createObjectURL(new window.Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}));
+            anchor=E('a',{href:url,download:'sponsorblocktv-diagnostics.json',style:'display:none'});
+            document.body.appendChild(anchor);anchor.click();
+            noticeState(feedback,tr('Diagnostics download prepared'),'success');
+        }catch(e){noticeState(feedback,tr('Unable to download diagnostics. Use Copy diagnostics instead.'),'error');}
+        finally{if(anchor)anchor.remove();if(url)window.setTimeout(function(){window.URL.revokeObjectURL(url);},10000);}
+    }},[tr('Download JSON')]);
+    var modeNote=E('p',{class:'sbtv-diagnostic-mode-note'});
     function refresh(){
         var d=read()||{},config=tvConfiguration(d.config_section);
-        rows=deviceDiagnosticRows({...d,_diagnostic_configured:!!config,_diagnostic_pair_format:typeof config?.screen_id==='string'&&/^[A-Za-z0-9_-]{8,128}$/.test(config.screen_id)},currentTVName(d).source,lastCoreStatus,componentVersions);
-        var developer=developerModeEnabled();
-        if(!developer) rows=rows.filter(r=>['Connection','Pairing','Core and packages','Performance'].includes(r.section) && !['Consecutive retries','Scheduled retry delay','Core protocol API','Screen ID format','Segment fetch latency'].includes(r.key));
+        developer=developerModeEnabled();
+        rows=deviceDiagnosticRows({...d,_diagnostic_configured:!!config,_diagnostic_pair_format:typeof config?.screen_id==='string'&&/^[A-Za-z0-9_-]{8,128}$/.test(config.screen_id)},resolveName(d).source,lastCoreStatus,componentVersions,{developer:developer,storedSource:config?.name_source,now:window.performance?.now?.()});
+        if(!developer)rows=rows.filter(r=>['Connection','Pairing','Core and packages','Performance'].includes(r.section)&&!['Consecutive retries','Scheduled retry delay','Core protocol API','Screen ID format','Segment fetch latency'].includes(r.key));
+        modeNote.textContent=tr(developer?'Developer mode is read-only. Refresh reuses the latest status snapshot; it sends no TV command.':'Advanced metrics and Debug events are available in Settings > Advanced > Developer mode.');
+        exportButton.hidden=!developer;exportButton.style.display=developer?'':'none';exportButton.disabled=!developer;
         var groups=[];
         for(var row of rows){
             var group=groups[groups.length-1];
-            if(!group||group.title!==row.group){group={title:row.group,id:row.section,items:[]};groups.push(group);}
-            var badge=row.key==='Connection status'||row.key==='Component compatibility';
-            group.items.push(E('div',{class:'sbtv-diagnostic-row'+(badge?' sbtv-diagnostic-badge-row':'')},[E('dt',{},[row.label]),E('dd',badge?{class:'sbtv-diagnostic-badge','data-positive':String(row.key==='Connection status'?d.connection==='connected':row.value===tr('Compatible'))}:{},[row.value])]));
+            if(!group||group.id!==row.section){group={title:row.group,id:row.section,items:[]};groups.push(group);}
+            var badge=row.kind!=='plain'&&row.kind!=='missing';
+            group.items.push(E('div',{class:'sbtv-diagnostic-row'+(badge?' sbtv-diagnostic-badge-row':''),'data-kind':row.kind},[E('dt',{},[row.label]),E('dd',badge?{class:'sbtv-diagnostic-badge','data-kind':row.kind}:{},[row.value])]));
         }
         body.replaceChildren(...groups.map(function(g){
             var attrs={class:'sbtv-diagnostic-group','data-group':g.id,toggle:function(e){
@@ -217,15 +305,18 @@ function showTVDiagnostics(read,id,name){
             if(expanded.has(g.id))attrs.open='';
             return E('details',attrs,[E('summary',{},[E('strong',{},[g.title]),liveIcon('chevron-down')]),E('dl',{class:g.id==='Performance'?'sbtv-performance-grid':''},g.items)]);
         }));
-        if(developer && /^[a-f0-9]{32}$/.test(id||'')){
-            var debug=E('button',{type:'button',class:'btn cbi-button',click:function(){
-                ui.hideModal();showDebugEvents(id,name,function(){showTVDiagnostics(read,id,name);});
+        if(developer){
+            var canCapture=d.connection==='connected'&&/^[a-f0-9]{32}$/.test(id||'');
+            var debug=E('button',{type:'button',class:'btn cbi-button',disabled:!canCapture,click:function(){
+                if(!developerModeEnabled()||read()?.connection!=='connected'||!canCapture)return;
+                ui.hideModal();showDebugEvents(id,name,function(){showTVDiagnostics(read,id,name,resolveName);});
             }},[tr('Debug events')]);
-            body.appendChild(E('section',{class:'sbtv-diagnostic-group sbtv-diagnostic-debug'},[E('strong',{},[tr('Developer mode')]),debug]));
+            body.appendChild(E('section',{class:'sbtv-diagnostic-group sbtv-diagnostic-debug'},[E('div',{class:'sbtv-diagnostic-debug-copy'},[E('strong',{},[tr('Developer mode')]),E('p',{},[tr(canCapture?'Capture sanitized event types only when explicitly started.':'Debug event capture requires a connected TV.')])]),debug]));
         }
         noticeState(feedback,'');
     }
     var copy=E('button',{type:'button',class:'btn cbi-button',click:async function(){
+        if(developer&&!developerModeEnabled())refresh();
         var content=diagnosticText(rows),ok=false,field;
         try{if(window.navigator?.clipboard?.writeText){await window.navigator.clipboard.writeText(content);ok=true;}}catch(e){}
         if(!ok){try{
@@ -236,9 +327,9 @@ function showTVDiagnostics(read,id,name){
     }},[tr('Copy diagnostics')]);
     refresh();
     ui.showModal(tr('TV diagnostics'),[
-        E('p',{class:'sbtv-dialog-intro'},[tr('Read-only snapshot. Timings are last reported ad events or LuCI response time, not network RTT. Missing timings are omitted. No TV identifiers or media data are copied.')]),
-        body,feedback,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[
-            E('button',{type:'button',class:'btn cbi-button',click:refresh},[tr('Refresh snapshot')]),copy,
+        E('p',{class:'sbtv-dialog-intro'},[tr('Read-only snapshot. Timings are measured requests or matching TV reports, not network RTT. Unreported values are not zero. No TV names, identifiers or media data are exported.')]),
+        modeNote,body,feedback,E('div',{class:'button-row sbtv-modal-footer sbtv-diagnostics-actions'},[
+            E('button',{type:'button',class:'btn cbi-button',click:refresh},[tr('Refresh snapshot')]),copy,exportButton,
             E('button',{type:'button',class:'btn cbi-button',click:function(){ui.hideModal();}},[tr('Done')])
         ])
     ]);
@@ -637,7 +728,7 @@ function animatedDetails(label,children,initialOpen) {
     });
     return details;
 }
-function createLivePlayer(openAdd) {
+function createLivePlayer(openAdd,nameState) {
 	var cards = Object.create(null);
 	var summary = E('div', { 'class':'sbtv-live-summary', 'role': 'status', 'aria-live': 'polite' });
 	var content = E('div', {'class':'sbtv-live-grid'});
@@ -667,7 +758,7 @@ function createLivePlayer(openAdd) {
 		var volume = E('input', { 'type': 'range', 'min': 0, 'max': 100, 'step': 1, 'aria-label': tr('Volume'), 'style': 'width:100%;min-width:0;margin:0' });
 		var volText = E('span', {'class':'sbtv-volume-value'}), feedback = E('div', { 'role': 'status', 'aria-live': 'polite', 'style': 'display:none' });
 		var current = {}, busy = false, activeButton = null, seekEditing = false, volumeEditing = false, buttons = [];
-        var diagnosticBtn=E('button',{type:'button',class:'btn cbi-button sbtv-diagnostic-trigger',title:tr('TV diagnostics'),'aria-label':tr('TV diagnostics'),'aria-haspopup':'dialog',click:function(){showTVDiagnostics(function(){return node?.isConnected?current:{connection:'disconnected',connection_reason:'unavailable'};},id,currentTVName(current).name);}},[E('span',{'aria-hidden':'true',class:'sbtv-diagnostic-icon'},['i'])]);
+        var diagnosticBtn=E('button',{type:'button',class:'btn cbi-button sbtv-diagnostic-trigger',title:tr('TV diagnostics'),'aria-label':tr('TV diagnostics'),'aria-haspopup':'dialog',click:function(){showTVDiagnostics(function(){return node?.isConnected?current:{connection:'disconnected',connection_reason:'unavailable'};},id,(nameState?nameState.forDevice(current):currentTVName(current)).name,nameState?nameState.forDevice:currentTVName);}},[E('span',{'aria-hidden':'true',class:'sbtv-diagnostic-icon'},['i'])]);
 		async function send(action, value, button, payload) {
 			if (busy || current.connection !== 'connected' || current.command_pending) return;
 			busy = true; activeButton = button || null;
@@ -1085,7 +1176,7 @@ function createLivePlayer(openAdd) {
 			current = d;
             updateControllers(d);
             if(!policyBusy && d.policy_overrides)policyCache=Object.assign({},d.policy_overrides);
-			var displayName=currentTVName(d);
+			var displayName=nameState?nameState.forDevice(d):currentTVName(d);
             stableText(title,displayName.name);
             var presentation = connectionPresentation(d.connection,d.connection_reason);
             var connected = presentation.connected;
@@ -1159,6 +1250,7 @@ function createLivePlayer(openAdd) {
         return { node: node, update: update };
 	}
 	function renderDevices(devices) {
+        if(nameState)nameState.update(devices);
 		var seen = Object.create(null);
 		devices.forEach(function(d) {
 			if (!d.id) return;
@@ -1187,7 +1279,8 @@ function createLivePlayer(openAdd) {
 			if (!result || !Array.isArray(result.devices)) throw new Error(tr('Invalid live API response'));
 			var elapsed=Number.isFinite(pollStart)?Math.round(window.performance.now()-pollStart):null;
             var resources={cpu_percent:result.resources?.cpu_percent,memory_rss_bytes:result.resources?.memory_rss_bytes};
-            function diagnosticSnapshot(d){return {...d,_diagnostic_rpc_ms:elapsed,_diagnostic_resources:resources};}
+            var receivedAt=window.performance?.now?.();
+            function diagnosticSnapshot(d){return {...d,_diagnostic_rpc_ms:elapsed,_diagnostic_resources:resources,_diagnostic_received_at:receivedAt};}
             var devices = result.devices.map(diagnosticSnapshot);
 			var configured = configuredDevices('inactive').map(diagnosticSnapshot);
 			if (!devices.length) {
@@ -2376,7 +2469,10 @@ return view.extend({
 		};
 
 		var deviceSection = s;
+        var nameState=createTVNameState(function(){return uci.sections('sponsorblocktv','device')||[];});
 		o = s.option(form.Value, 'name', tr('TV name'));
+        // Grid overview only: the edit modal still reads/writes stored UCI.
+        o.textvalue=function(section){return nameState.cell(section);};
 		o.placeholder = 'YouTube on TV';
         o.validate=function(section,value){return !value||(value.length<=200&&!/[\x00-\x1f\x7f]/.test(value))?true:tr('Use up to 200 characters, without control characters.');};
         o.write=function(section,value){writeTVName(this.map.data,section,value);};
@@ -2421,7 +2517,7 @@ return view.extend({
 
 
         o = s.taboption('advanced', form.Flag, 'developer_mode', tr('Developer mode'),
-            tr('Show advanced diagnostics and sanitized Debug events.'));
+            tr('Show advanced diagnostics, support-safe JSON export and sanitized Debug events. No additional polling or logging.'));
         o.default = '0'; o.rmempty = true;
 
         o = s.taboption('advanced', form.Flag, 'debug', tr('Debug logging'),
@@ -2944,7 +3040,7 @@ return view.extend({
 		   render. Hooking renderContents (rather than chaining off render()
 		   only once) keeps them present when LuCI re-renders the map, e.g.
 		   when the page footer "Reset" button calls Map.reset(). */
-		var livePlayer = createLivePlayer(function() { deviceSection.handleAdd(); });
+		var livePlayer = createLivePlayer(function() { deviceSection.handleAdd(); },nameState);
         var dashboardHeading=E('div',{class:'sbtv-dashboard-heading'});
         var corePanel=createCorePanel();
         refreshTVsAfterAdd=async function(){
@@ -2981,7 +3077,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=331'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=350'}),loadingStyle,pageBody]);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;
 		});
