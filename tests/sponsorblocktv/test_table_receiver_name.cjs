@@ -16,6 +16,7 @@ state.update([runtime,other]);assert.equal(cell.textContent,app.tvNamePresentati
 assert.equal(state.cell('tv0').textContent,'Living room <TV>'); // after native grid re-render
 const unrelated=app.createTVNameState(()=>rows).cell('tv0');state.update([runtime]);assert.equal(unrelated.textContent,'YouTube on TV');
 state.update([{...runtime,connection:'disconnected'}]);assert.equal(cell.textContent,'YouTube on TV');
+state.update([{...runtime,connection:'disconnected',reported_name:null,last_reported_name:'Living room TV',last_reported_name_source:'lounge_receiver'}]);assert.equal(cell.textContent,'Living room TV');assert.equal(state.cell('tv0').textContent,'Living room TV');
 state.update([runtime]);assert.equal(cell.textContent,'Living room <TV>');
 state.update([]);assert.equal(cell.textContent,'YouTube on TV'); // RPC failure/no runtime cards
 state.update([runtime,{...runtime,id:'c'.repeat(32),reported_name:'Ambiguous TV'}]);assert.equal(cell.textContent,'YouTube on TV');assert.equal(state.forDevice(runtime).name,'YouTube on TV');

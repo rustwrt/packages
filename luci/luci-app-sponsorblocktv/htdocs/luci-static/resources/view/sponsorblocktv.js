@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=370',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=380',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -56,7 +56,7 @@ function pairedNameSource(r){
     return ['youtube','generic'].includes(r?.name_source)?r.name_source:'unknown';
 }
 function tvNameSourceLabel(v){
-    var labels={youtube:'Name reported by YouTube',generic:'YouTube returned a generic name',default:'Default name',custom:'Custom name',discovered:'Name from discovery',lounge_receiver:'Name reported by connected TV',lounge_device_info:'Device information reported by TV'};
+    var labels={youtube:'Name reported by YouTube',generic:'YouTube returned a generic name',default:'Default name',custom:'Custom name',discovered:'Name from discovery',lounge_receiver:'Name reported by connected TV',lounge_device_info:'Device information reported by TV',last_known_receiver:'Last known TV name',last_known_device_info:'Last known TV device information'};
     return Object.prototype.hasOwnProperty.call(labels,v)?tr(labels[v]):'';
 }
 function writeTVName(data,section,value){
@@ -78,6 +78,18 @@ function reportedTVName(d){
     name=name.trim();
     if(!name||/^youtube (?:on )?tv(?: #[0-9]+)?$/i.test(name))return null;
     return {name:name,source:d.reported_name_source};
+}
+// Last-known identity is not proof of a currently connected receiver.
+// Never substitute it for conflicting/mismatching live evidence.
+function lastKnownTVName(d){
+    if(!d||!['connected','disconnected'].includes(d.connection)||
+        (d.connection==='connected'&&['rejected','ambiguous','identity_mismatch'].includes(d.reported_name_status)))return null;
+    var source=d.last_reported_name_source;
+    if(!['lounge_receiver','lounge_device_info'].includes(source))return null;
+    // Reuse the same safe display validator, but keep provenance distinct.
+    var name=reportedTVName({connection:'connected',reported_name_status:'available',reported_name:d.last_reported_name,reported_name_source:source});
+    if(!name)return null;
+    return {name:name.name,source:source==='lounge_receiver'?'last_known_receiver':'last_known_device_info'};
 }
 // Reported receiver names are local display metadata, never configuration writes.
 // A known manually named TV is never renamed, even if its name is generic.
@@ -103,7 +115,7 @@ function tvNamePresentation(d, rows){
     }
     if(!placeholder(stored)||!placeholder(runtime))return fallback;
     // Core distinguishes a friendly receiver name from its validated device-information fallback.
-    return reportedTVName(d)||fallback;
+    return reportedTVName(d)||lastKnownTVName(d)||fallback;
 }
 function currentTVName(d){
     return tvNamePresentation(d,uci.sections('sponsorblocktv','device')||[]);
@@ -124,7 +136,7 @@ function createTVNameState(readRows){
             // Ambiguous runtime association cannot name an overview row.
             if(runtime.has(d.config_section)){runtime.set(d.config_section,null);continue;}
             runtime.set(d.config_section,{id:d.id,config_section:d.config_section,name:d.name,connection:d.connection,
-                reported_name:d.reported_name,reported_name_source:d.reported_name_source,reported_name_status:d.reported_name_status});
+                reported_name:d.reported_name,reported_name_source:d.reported_name_source,reported_name_status:d.reported_name_status,last_reported_name:d.last_reported_name,last_reported_name_source:d.last_reported_name_source});
         }
         if(typeof document.querySelectorAll==='function')for(var node of document.querySelectorAll('.sbtv-tv-table-name')){
             if(node._sbtvNameOwner===owner)stableText(node,resolve(node._sbtvNameSection).name);
@@ -3177,7 +3189,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=370'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=380'}),loadingStyle,pageBody]);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;
 		});
