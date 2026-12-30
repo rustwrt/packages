@@ -227,6 +227,62 @@ esac
         self.service.write_text("{}")
         self.assertNotEqual(self.invoke("auto-apply").returncode,0)
         self.assertEqual((self.core/"current").readlink(),old)
+    def test_first_install_ignores_update_optout_but_never_updates(self):
+        self.assertEqual(self.invoke("auto-off").returncode,0)
+        self.assertTrue(json.loads(self.invoke("status").stdout)["first_install"])
+        r=self.invoke("first-install")
+        self.assertEqual(r.returncode,0,r.stderr)
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["state"],"ready")
+        self.assertFalse(report["first_install"])
+        self.assertFalse(report["auto_update"])
+        self.assertEqual(report["update_history"][-1]["action"],"install")
+        old=(self.core/"current").readlink()
+        self.make_release(2,2)
+        self.shell("curl",f'#!/bin/sh\ntouch "{self.d}/unexpected-network"\nexit 1\n')
+        self.assertEqual(self.invoke("first-install").returncode,0)
+        self.assertEqual(self.invoke("auto").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertFalse((self.d/"unexpected-network").exists())
+
+    def test_first_install_rejects_existing_broken_release(self):
+        self.assertEqual(self.invoke("ensure").returncode,0)
+        old=(self.core/"current").readlink()
+        (self.core/"current"/ROLE[0]).unlink()
+        report=json.loads(self.invoke("status").stdout)
+        self.assertFalse(report["first_install"])
+        self.assertEqual(report["state"],"update_required")
+        self.shell("curl",f'#!/bin/sh\ntouch "{self.d}/unexpected-network"\nexit 1\n')
+        self.assertEqual(self.invoke("first-install").returncode,0)
+        self.assertNotEqual(self.invoke("auto").returncode,0)
+        self.assertEqual((self.core/"current").readlink(),old)
+        self.assertFalse((self.d/"unexpected-network").exists())
+
+    def test_first_install_signature_and_optout_failure(self):
+        self.assertEqual(self.invoke("auto-off").returncode,0)
+        self.assets.joinpath("manifest.json").write_text("{}")
+        self.assertNotEqual(self.invoke("first-install").returncode,0)
+        report=json.loads(self.invoke("status").stdout)
+        self.assertEqual(report["state"],"signature_invalid")
+        self.assertTrue(report["first_install"])
+        self.assertFalse(report["auto_update"])
+        self.assertFalse((self.core/"current").exists())
+
+    def test_first_install_refuses_procd_uncertainty_and_activation_lock(self):
+        import fcntl
+        self.assertEqual(self.invoke("auto-off").returncode,0)
+        self.service.write_text("not json")
+        self.assertEqual(self.invoke("first-install").returncode,76)
+        self.assertFalse((self.core/"current").exists())
+        self.service.write_text("{}")
+        lock=self.run/"activation.lock";lock.touch(mode=0o600)
+        with lock.open("r+") as f:
+            fcntl.flock(f,fcntl.LOCK_SH)
+            self.assertEqual(self.invoke("first-install").returncode,76)
+            self.assertFalse((self.core/"current").exists())
+        r=self.invoke("first-install");self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(self.status(),"ready")
+
     def test_install_and_noop(self):
         r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(self.status(),"ready")
         old=(self.core/"current").readlink()

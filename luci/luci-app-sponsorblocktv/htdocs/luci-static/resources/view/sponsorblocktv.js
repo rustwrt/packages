@@ -1240,7 +1240,7 @@ function execOutput(path, args) {
 
 // The backend package and Rust Core have independent lifecycles. UI remains
 // usable for status/feedback even when the configuration map is disabled.
-var coreInstallStarted=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false, coreAutoBusy=false, coreAutoAllowed=false;
+var coreInstallStarted=false, coreFirstDispatchFailed=false, corePollBusy=false, corePollTimer=null, lastCoreCheckAt=0, coreUpdateBusy=false, coreCheckBusy=false, coreAutoBusy=false, coreAutoAllowed=false;
 var coreAutoSettingNode=null,coreInstallRequired=false;
 var componentVersions={luci:'unknown',backend:'unknown'}, versionReadAt=0, lastCoreResult='', lastCoreStatus={}, coreBlockReason='SponsorBlockTV Core status unavailable';
 function versionParts(version){
@@ -1523,7 +1523,7 @@ function renderReadyCore(summary,value){
     renderCoreHistory(summary,value);
 }
 // Missing Core is a normal first-install state, not an update or an error.
-// Keep the same verified installer and explicit user intent; never toggle auto-update.
+// Older managers without the first-install capability require an explicit action.
 function renderMissingCore(node,value,failed){
     if(!node)return;
     clearFeedback(node);
@@ -1534,7 +1534,7 @@ function renderMissingCore(node,value,failed){
     ];
     if(failed)copy.push(E('p',{class:'sbtv-core-install-error','role':'status'},[tr('SponsorBlockTV Core installation failed')]));
     var install=E('button',{type:'button',class:'btn cbi-button cbi-button-apply sbtv-core-install',id:'sbtv-core-install',click:async function(){
-        if(coreInstallStarted||install.disabled||!install.isConnected||lastCoreStatus.state!=='not_installed'||lastCoreStatus.auto_update!==false)return;
+        if(coreInstallStarted||install.disabled||!install.isConnected||lastCoreStatus.state!=='not_installed'||lastCoreStatus.first_install===true)return;
         coreInstallStarted=true;
         install.disabled=true;
         setCoreBadge('busy','Preparing');
@@ -1587,7 +1587,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
     if(state==='ready'&&value.protocol_api!==1)state='incompatible_core';
     coreInstallRequired=state==='not_installed'||(coreVersion(value)==='\u2014'&&['downloading','verifying','installing'].includes(state));
     if(state==='ready'){
-        coreInstallStarted=false;
+        coreInstallStarted=false;coreFirstDispatchFailed=false;
         lastCoreResult=value.last_result||'';
         if(activeStage==='awaiting_safe'){
             setCoreBadge('waiting','Waiting for safe activation');
@@ -1618,21 +1618,29 @@ async function coreReadiness(skipAuto,allowOperations=true){
         }
         return true;
     }
-    var manualInstall=state==='not_installed'&&value.auto_update===false&&!activeStage&&!coreInstallStarted;
+    if(activeStage&&value.operation_kind==='first-install')coreFirstDispatchFailed=false;
+    // A rejected RPC must not create an endless preparing spinner or
+    // dispatch an automatic download again on every status poll.
+    if(state==='not_installed'&&value.first_install===true&&coreFirstDispatchFailed)state='failed';
+    var manualInstall=state==='not_installed'&&value.first_install!==true&&!activeStage&&!coreInstallStarted;
     var busy=['downloading','verifying','installing','not_installed'].includes(state)&&!manualInstall;
     var label=manualInstall?'Not installed':Object.prototype.hasOwnProperty.call(coreStates,state)?coreStates[state]:state==='unavailable'?'SponsorBlockTV Core status unavailable':coreStates.failed;
     var badgeLabel=manualInstall?'Not installed':busy?({downloading:'Downloading',verifying:'Verifying',installing:'Installing',not_installed:'Preparing'}[state]):state==='unsupported_arch'?'Unsupported':state==='incompatible_core'||state==='incompatible_backend'||state==='update_required'?'Incompatible':'Unavailable';
     setCoreBadge(busy?'busy':manualInstall?'waiting':'error',badgeLabel);
-    renderComponentSummary(summary,value,coreInstallRequired||state==='unsupported_arch'?'hidden':'disabled',busy&&value.operation_kind==='auto');
+    renderComponentSummary(summary,value,coreInstallRequired||state==='unsupported_arch'?'hidden':'disabled',busy&&['auto','first-install'].includes(value.operation_kind));
     coreBlockReason=label;
     if(manualInstall){
         renderMissingCore(node,value,false);
         return false;
     }
     if(busy)progressCore(node,label,value);else actionFeedback(node,tr(label),'error',true);
-    if(state==='not_installed'&&!coreInstallStarted&&!manualInstall){
+    if(state==='not_installed'&&value.first_install===true&&!coreInstallStarted){
         coreInstallStarted=true;
-        try{await execOutput(installer,['core']);}catch(e){actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
+        try{await execOutput(installer,['first']);}
+        catch(e){
+            coreInstallStarted=false;coreFirstDispatchFailed=true;
+            return coreReadiness(true,allowOperations);
+        }
     }
     if((busy||coreInstallStarted)&&!corePollTimer){
         corePollTimer=window.setTimeout(async function(){
@@ -1650,9 +1658,9 @@ async function coreReadiness(skipAuto,allowOperations=true){
         if(node&&state!=='trust_key_missing'&&state!=='unsupported_arch'&&state!=='incompatible_core'&&state!=='incompatible_backend'&&state!=='update_required'){
             node.appendChild(E('button',{type:'button',class:'btn cbi-button',style:'margin-left:8px',click:async function(){
                 if(coreInstallStarted)return;
-                coreInstallStarted=true;
-                try{await execOutput(installer,['core']);await checkCoreDeps();}
-                catch(e){coreInstallStarted=false;actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
+                coreInstallStarted=true;coreFirstDispatchFailed=false;
+                try{await execOutput(installer,[value.first_install===true?'first':'core']);await checkCoreDeps();}
+                catch(e){coreInstallStarted=false;coreFirstDispatchFailed=value.first_install===true;actionFeedback(node,tr('SponsorBlockTV Core installation failed'),'error',true);}
             }},[tr('Retry')]));
         }
     }
@@ -2401,7 +2409,7 @@ return view.extend({
         // Native LuCI Flag layout; the preference remains manager-owned.
         // Only the explicit change handler persists it, never Save & Apply.
         o = s.taboption('general', form.Flag, '_core_auto_update', tr('Automatically update Core'),
-            tr('Download verified updates in the background; activate only when safe.')+' '+tr('Changes are saved immediately.'));
+            tr('Download verified updates in the background; activate only when safe.')+' '+tr('Core is installed automatically the first time.')+' '+tr('Changes are saved immediately.'));
         o.default = '1';
         o.cfgvalue = function() { return lastCoreStatus.auto_update===true?'1':'0'; };
         var coreFlagRender = o.renderWidget;

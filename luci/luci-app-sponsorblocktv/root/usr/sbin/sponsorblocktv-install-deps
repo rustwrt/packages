@@ -74,17 +74,26 @@ case "${1:-}" in
     case "$state" in RUN*) if flock -n 9; then state='FAIL Installer stopped before verification'; fi;; esac
     printf '%s\n' "$state"
     case "$state" in FAIL*) tail -c 8192 "$dir/log";; esac ;;
- core|check|check-now|update|rollback)
+ core|first|check|check-now|update|rollback)
     action="$1"
     if ! flock -n 9; then
         echo 'Installation already running'
-        [ "$action" = core ] && exit 0
+        { [ "$action" = core ] || [ "$action" = first ]; } && exit 0
         exit 75
     fi
     stage 'RUN Preparing SponsorBlockTV Core'
     (trap lifecycle_leave EXIT
      if [ "$action" = core ]; then
         if install; then stage DONE; else stage FAIL; fi
+     elif [ "$action" = first ]; then
+        rc=0
+        /usr/sbin/sponsorblocktv-core first-install || rc=$?
+        case "$rc" in
+            0) stage DONE;;
+            76) stage DEFERRED;;
+            75) stage BUSY;;
+            *) /usr/sbin/sponsorblocktv-core status; stage FAIL;;
+        esac
      elif [ "$action" = update ] && /usr/sbin/sponsorblocktv-core auto-enabled; then
         # A manual click uses the same strictly verified, opted-in handoff.
         # Never change the user's preference or stop a running service.
@@ -99,5 +108,5 @@ case "${1:-}" in
      else
         if /usr/sbin/sponsorblocktv-core "$action"; then stage DONE; else /usr/sbin/sponsorblocktv-core status; stage FAIL; fi
      fi) </dev/null >"$dir/log" 2>&1 & ;;
- *) echo 'Usage: core|status|check|check-now|update|rollback' >&2; exit 2 ;;
+ *) echo 'Usage: core|first|status|check|check-now|update|rollback' >&2; exit 2 ;;
 esac

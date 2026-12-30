@@ -6,9 +6,37 @@ manager=/usr/sbin/sponsorblocktv-core
 next=0
 retry_apply=0
 legacy_retry=0
+first_active=1
+first_attempts=0
+first_next=0
 while :; do
     read -r up _ < /proc/uptime
     now=${up%%.*}
+    # Provision a genuinely absent Core independently of the update
+    # preference. At most three failed attempts per worker lifetime, with
+    # five-minute backoff; after that only an explicit retry can proceed.
+    # An installed or partially existing Core follows the ordinary policy.
+    if [ "$first_active" = 1 ]; then
+        if [ "$now" -lt "$first_next" ]; then sleep 3; continue; fi
+        needed=0
+        "$manager" first-install-needed || needed=$?
+        if [ "$needed" = 75 ]; then
+            first_next=$((now+30)); sleep 3; continue
+        elif [ "$needed" != 0 ]; then
+            first_active=0
+        elif [ "$first_attempts" -ge 3 ]; then
+            first_next=$((now+300)); sleep 3; continue
+        else
+            rc=0
+            "$manager" first-install || rc=$?
+            case "$rc" in
+                0) first_active=0; next=$((now+1800));;
+                75) first_next=$((now+30));;
+                *) first_attempts=$((first_attempts+1)); first_next=$((now+300));;
+            esac
+            sleep 3; continue
+        fi
+    fi
     if ! "$manager" auto-enabled; then
         next=0; retry_apply=0; legacy_retry=0; sleep 10; continue
     fi

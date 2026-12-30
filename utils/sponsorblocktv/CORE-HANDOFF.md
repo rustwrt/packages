@@ -22,8 +22,18 @@ activation; previous remains available for deliberate local rollback.
 
 ## Automatic update and running-engine handoff
 
-The independent worker checks every 30 minutes by default, with automatic
-updates enabled unless the administrator opts out. A failed check backs off;
+On a genuine first installation, the independent worker provisions the newest
+signed stable Core even when automatic updates are disabled. LuCI can request
+the same bounded, locked first-install operation. The manager proves absence
+of current releases and previous activation records before installing, and
+checks again under its activation lock. It never treats an incompatible or
+partially present Core as absent, never changes the automatic-update preference,
+and never starts or restarts the service while provisioning. Failed background
+provisioning attempts back off for five minutes and are limited to three per
+worker lifetime; the administrator can retry explicitly.
+
+For installed Core, the independent worker checks every 30 minutes by default,
+with automatic updates enabled unless the administrator opts out. A failed check backs off;
 an authenticated candidate may be staged while service is running.
 
 A stopped service can switch the current link under the exclusive activation

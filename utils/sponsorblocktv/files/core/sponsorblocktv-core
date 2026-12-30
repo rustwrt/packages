@@ -196,6 +196,26 @@ installed_id() {
     printf '%s\n' "$id"
 }
 installed() { installed_id >/dev/null; }
+# First provisioning is not an update. Fail closed if any earlier release,
+# activation record or broken current link exists; that requires repair,
+# not an unattended first install. This is cheap and never downloads.
+first_install_needed() {
+    local f
+    if [ -e "$ROOT" ] || [ -L "$ROOT" ]; then
+        private_dir "$ROOT" || return 1
+    else return 0
+    fi
+    for f in current current.new previous previous.new highwater highwater.new update-history; do
+        [ ! -e "$ROOT/$f" ] && [ ! -L "$ROOT/$f" ] || return 1
+    done
+    if [ -e "$ROOT/releases" ] || [ -L "$ROOT/releases" ]; then
+        private_dir "$ROOT/releases" || return 1
+        for f in "$ROOT/releases/"* "$ROOT/releases/".[!.]* "$ROOT/releases/"..?*; do
+            [ ! -e "$f" ] && [ ! -L "$f" ] || return 1
+        done
+    fi
+    return 0
+}
 manifest_compatible() {
     local manifest="$1"
     [ -f "$manifest" ] && [ ! -L "$manifest" ] || return 1
@@ -332,7 +352,7 @@ history_json() {
         END { printf "]" }'
 }
 status() {
-    local result=not_installed operation="" kind="" manifest id api=0 progress="" auto=false waiting=false
+    local result=not_installed operation="" kind="" manifest id api=0 progress="" auto=false waiting=false first=false
     local last_check=0 previous_version='' previous_revision=0 previous manifest_previous
     if [ -f "$RUNTIME/last-check" ] && [ ! -L "$RUNTIME/last-check" ] &&
        [ "$(stat -c '%u:%a' "$RUNTIME/last-check")" = 0:600 ]; then
@@ -350,6 +370,7 @@ status() {
         fi
     fi
     auto_enabled && auto=true
+    first_install_needed && first=true
     if [ "$auto" = true ] && pending_id >/dev/null; then waiting=true; fi
     if [ -f "$RUNTIME/state" ] && [ ! -L "$RUNTIME/state" ]; then
         result=$(cat "$RUNTIME/state")
@@ -360,10 +381,10 @@ status() {
     fi
     if [ -n "$operation" ] && [ -f "$RUNTIME/operation" ] && [ ! -L "$RUNTIME/operation" ]; then
         kind=$(cat "$RUNTIME/operation")
-        case "$kind" in ensure|update|check|auto) ;; *) kind="";; esac
+        case "$kind" in ensure|update|check|auto|first-install) ;; *) kind="";; esac
     fi
     if [ "$operation" = downloading ]; then
-        case "$kind" in ensure|update|auto) progress=$(download_progress);; esac
+        case "$kind" in ensure|update|auto|first-install) progress=$(download_progress);; esac
     fi
     if id=$(installed_id); then
         # Keep metadata from one immutable generation even if current moves.
@@ -382,15 +403,18 @@ status() {
         is_uint "$api" || api=0
         local ready_state=ready
         [ "$(ready_id || :)" = "$id" ] || ready_state=incompatible_core
-        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","auto_update":%s,"auto_update_waiting":%s,"last_checked_at":%s,"previous_version":"%s","previous_revision":%s,"update_history":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$auto" "$waiting" "$last_check" "$previous_version" "$previous_revision" "$(history_json)" "$progress"
+        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","auto_update":%s,"auto_update_waiting":%s,"first_install":false,"last_checked_at":%s,"previous_version":"%s","previous_revision":%s,"update_history":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$auto" "$waiting" "$last_check" "$previous_version" "$previous_revision" "$(history_json)" "$progress"
+    elif [ "$first" = false ] && [ -z "$operation" ]; then
+        # Local remnants or an invalid current are not a fresh installation.
+        printf '{"schema":1,"state":"update_required","arch":"%s","auto_update":%s,"auto_update_waiting":%s,"first_install":false}\n' "$ARCH" "$auto" "$waiting"
     elif [ -f "$RUNTIME/state" ]; then
         [ "$result" != ready ] || result=failed
         if [ "$result" = trust_key_missing ] && trusted_key; then result=not_installed; fi
-        printf '{"schema":1,"state":"%s","arch":"%s","operation_state":"%s","operation_kind":"%s","auto_update":%s,"auto_update_waiting":%s%s}\n' "$result" "$ARCH" "$operation" "$kind" "$auto" "$waiting" "$progress"
+        printf '{"schema":1,"state":"%s","arch":"%s","operation_state":"%s","operation_kind":"%s","auto_update":%s,"auto_update_waiting":%s,"first_install":%s%s}\n' "$result" "$ARCH" "$operation" "$kind" "$auto" "$waiting" "$first" "$progress"
     elif ! trusted_key; then
-        printf '{"schema":1,"state":"trust_key_missing","arch":"%s","auto_update":%s,"auto_update_waiting":%s}\n' "$ARCH" "$auto" "$waiting"
+        printf '{"schema":1,"state":"trust_key_missing","arch":"%s","auto_update":%s,"auto_update_waiting":%s,"first_install":%s}\n' "$ARCH" "$auto" "$waiting" "$first"
     else
-        printf '{"schema":1,"state":"not_installed","arch":"%s","auto_update":%s,"auto_update_waiting":%s}\n' "$ARCH" "$auto" "$waiting"
+        printf '{"schema":1,"state":"not_installed","arch":"%s","auto_update":%s,"auto_update_waiting":%s,"first_install":%s}\n' "$ARCH" "$auto" "$waiting" "$first"
     fi
 }
 download() {
@@ -411,6 +435,12 @@ install_core() {
     exec 9>"$RUNTIME/lock"
     flock -n 9 || return 75
     if [ "${1:-}" = ensure ] && installed_compatible; then return 0; fi
+    if [ "$1" = first-install ]; then
+        # Eligibility must be checked again under the manager lock. In
+        # particular a UI request queued behind a completed install is a no-op.
+        first_install_needed || return 0
+        service_absent || { state failed; return 76; }
+    fi
     rm -f "$RUNTIME/download-progress" "$RUNTIME/download-progress.new"
     printf '%s\n' "$1" > "$RUNTIME/operation"
     if [ "${1:-}" != check ] && [ "${1:-}" != auto ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then
@@ -424,6 +454,8 @@ install_core() {
     fi
     if [ "$1" = auto ]; then
         auto_enabled || return 0
+        # An opted-in updater must not treat a broken installation as absent.
+        installed || first_install_needed || return 1
     fi
     # Manual requests should consume the already staged signed release instead
     # of fetching the mutable stable manifest again. Decide under lock.
@@ -636,6 +668,14 @@ install_core() {
     [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || return 75
     # A service start that raced the download must not be disrupted.
     if [ "$1" != auto ] && /etc/init.d/sponsorblocktv running >/dev/null 2>&1; then state update_required; return 1; fi
+    if [ "$1" = first-install ]; then
+        # Never start/restart anything here. First activation is allowed only
+        # when there is still no old installation or running procd instance.
+        auto_lock activation.lock || { state failed; return 1; }
+        exec 6>>"$RUNTIME/activation.lock"
+        if ! flock -n 6 || ! service_absent; then state failed; return 76; fi
+        if ! first_install_needed; then state update_required; return 1; fi
+    fi
     state installing
     if [ -e "$ROOT/releases/$id" ]; then
         private_dir "$ROOT/releases/$id" || { state failed; return 1; }
@@ -749,6 +789,8 @@ case "${1:-}" in
     ensure|check) [ "$#" = 1 ] && install_core "$1";;
     update) [ "$#" = 1 ] && install_core update prefer-staged;;
     check-now) [ "$#" = 1 ] && install_core check force;;
+    first-install-needed) [ "$#" = 1 ] && first_install_needed;;
+    first-install) [ "$#" = 1 ] && install_core first-install;;
     auto-enabled) [ "$#" = 1 ] && auto_enabled;;
     auto-on|auto-off)
         [ "$#" = 1 ] || exit 2
@@ -758,5 +800,5 @@ case "${1:-}" in
     auto-apply) [ "$#" = 1 ] && install_core auto staged;;
     auto-pending-status) [ "$#" = 1 ] && auto_pending_status;;
     rollback) [ "$#" = 1 ] && rollback_core;;
-    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|auto-on|auto-off|auto|auto-request|auto-apply|auto-pending-status|live-rpc" >&2; exit 2;;
+    *) echo "Usage: sponsorblocktv-core status|ready|ensure|update|check|check-now|rollback|first-install|first-install-needed|auto-on|auto-off|auto|auto-request|auto-apply|auto-pending-status|live-rpc" >&2; exit 2;;
 esac

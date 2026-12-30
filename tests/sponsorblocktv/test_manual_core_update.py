@@ -22,7 +22,7 @@ class ManualCoreUpdate(unittest.TestCase):
             'printf "%s\\n" "$1" >> "$TEST_CALLS"\n'
             'case "$1" in\n'
             ' auto-enabled) exit "$TEST_PREF";;\n'
-            ' auto-request) exit "$TEST_RC";;\n'
+            ' auto-request|first-install) exit "$TEST_RC";;\n'
             ' update|check-now) exit "$TEST_RC";;\n'
             ' status) echo "{\\\"state\\\":\\\"ready\\\"}";;\n'
             ' *) exit 2;;\n'
@@ -70,6 +70,12 @@ class ManualCoreUpdate(unittest.TestCase):
 
     def test_opt_out_is_never_changed(self):
         self.assertEqual(self.invoke(pref=1), ("DONE", ["auto-enabled", "update"]))
+
+    def test_first_provision_does_not_consult_or_change_update_pref(self):
+        self.assertEqual(self.invoke(action="first",pref=1), ("DONE", ["first-install"]))
+
+    def test_first_provision_reports_failed_verification(self):
+        self.assertEqual(self.invoke(action="first",pref=1,result=1), ("FAIL", ["first-install","status"]))
 
     def test_check_keeps_previous_discovery_path(self):
         self.assertEqual(self.invoke(action="check-now"), ("DONE", ["check-now"]))

@@ -47,7 +47,7 @@ const transport={exec:async (cmd,args)=>{
   }
   if(cmd.endsWith('sponsorblocktv-install-deps')){
     if(args[0]==='status')return {code:0,stdout:checkFail||updateFail?'FAIL':updateOutcome};
-    if(args[0]==='core'){
+    if(args[0]==='core'||args[0]==='first'){
       if(coreStartFail)return {code:1,stdout:'fixture failure'};
       if(coreStartReady)value={...value,state:'ready',version:'0.2.0',revision:9,protocol_api:1};
     }
@@ -255,46 +255,47 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert.equal(calls.filter(([p,c])=>p.endsWith('sponsorblocktv-core')&&(c==='auto-on'||c==='auto-off')).length,writesBefore);
  assert(!readOnly._sbtvAutoToggle.checked);
 
- // Opt-out also prevents an implicit first Core installation.
+ // First provisioning starts once even when auto updates are opted out;
+ // subsequent polls and installed Core do not dispatch another install.
  doc.documentElement.lang='en';await app.loadAppLanguage();
- value={schema:1,state:'not_installed',arch:'x86_64',auto_update:false};
- const beforeInstall=calls.filter(([p,c])=>p.endsWith('install-deps')&&c==='core').length;
- assert.equal(await app.coreReadiness(true),false);
- assert.equal(badge.textContent,'Not installed');
- assert(feedback.textContent.includes('Core installation required'));
- assert(feedback.textContent.includes('Download and verify the Core for this router to pair TVs and start the service.'));
- assert(feedback.textContent.includes('Install Core'));
- assert(!summary.textContent.includes('Check for Core updates'));
- assert(nodes.get('sbtv-core-install').attrs.class.includes('cbi-button-apply'));
+ const firstCalls=()=>calls.filter(([p,c])=>p.endsWith('install-deps')&&c==='first').length;
  const manualCalls=()=>calls.filter(([p,c])=>p.endsWith('install-deps')&&c==='core').length;
- assert.equal(manualCalls(),beforeInstall);
  const prefWrites=()=>calls.filter(([p,c])=>p.endsWith('sponsorblocktv-core')&&(c==='auto-on'||c==='auto-off')).length;
- const beforePref=prefWrites();
- // Failed start keeps one retryable primary action; duplicate clicks don't dispatch.
- coreStartFail=true;const oldInstall=nodes.get('sbtv-core-install');
- const first=oldInstall.attrs.click();assert(oldInstall.disabled);await oldInstall.attrs.click();await first;
- assert.equal(manualCalls(),beforeInstall+1);assert.equal(badge.textContent,'Not installed');
- assert(feedback.textContent.includes('SponsorBlockTV Core installation failed'));
- assert(!nodes.get('sbtv-core-install').disabled);assert(prefWrites()===beforePref);
- coreStartFail=false;coreStartReady=true;await nodes.get('sbtv-core-install').attrs.click();
- assert.equal(manualCalls(),beforeInstall+2);assert.equal(badge.textContent,'Ready');
- assert(summary.textContent.includes('Check for Core updates'));assert(!feedback.textContent.includes('Install Core'));
- assert.equal(prefWrites(),beforePref);
- // Localized first-install card, and verified absent-Core busy state has no update button.
- coreStartReady=false;doc.documentElement.lang='vi';await app.loadAppLanguage();
- value={schema:1,state:'not_installed',arch:'x86_64',auto_update:false};
- assert.equal(await app.coreReadiness(true),false);assert(feedback.textContent.includes(vi['Core installation required']));
- assert(feedback.textContent.includes(vi['Install Core']));assert(!summary.textContent.includes(vi['Check for Core updates']));
- doc.documentElement.lang='en';await app.loadAppLanguage();
- value={schema:1,state:'downloading',arch:'x86_64',auto_update:false,operation_kind:'ensure',operation_state:'downloading',download_bytes:512,download_total:1024};
+ const beforeFirst=firstCalls(),beforeManual=manualCalls(),beforePref=prefWrites();
+ value={schema:1,state:'not_installed',arch:'x86_64',auto_update:false,first_install:true};
+ assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,'Preparing');
+ assert(feedback.textContent.includes('Preparing SponsorBlockTV Core'));assert(!feedback.textContent.includes('Install Core'));
+ assert.equal(firstCalls(),beforeFirst+1);assert.equal(manualCalls(),beforeManual);
+ assert.equal(await app.coreReadiness(true),false);assert.equal(firstCalls(),beforeFirst+1);
+ value={...value,state:'downloading',operation_kind:'first-install',operation_state:'downloading',download_bytes:512,download_total:1024};
  assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,'Downloading');
- assert(feedback.children.some(n=>n.tag==='progress'));assert(!summary.textContent.includes('Check for Core updates'));assert(!feedback.textContent.includes('Install Core'));
- value={schema:1,state:'not_installed',arch:'x86_64',auto_update:true};
- assert.equal(await app.coreReadiness(true),false);
- assert.equal(manualCalls(),beforeInstall+3);
- assert.equal(await app.coreReadiness(true),false);
- assert.equal(manualCalls(),beforeInstall+3);assert.equal(prefWrites(),beforePref);
-
+ assert(feedback.children.some(n=>n.tag==='progress'));assert(!summary.textContent.includes('Check for Core updates'));
+ value={...value,state:'failed',operation_state:''};
+ assert.equal(await app.coreReadiness(true),false);assert.equal(firstCalls(),beforeFirst+1);
+ assert(feedback.textContent.includes('SponsorBlockTV Core installation failed'));assert(feedback.textContent.includes('Retry'));
+ // Manager must explicitly attest fresh absence; corrupt/unknown states
+ // never cause unattended installation even with auto_update enabled.
+ value={schema:1,state:'update_required',arch:'x86_64',auto_update:true,first_install:false};
+ assert.equal(await app.coreReadiness(true),false);assert.equal(firstCalls(),beforeFirst+1);
+ value={schema:1,state:'not_installed',arch:'x86_64',auto_update:false}; // old manager
+ assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,'Not installed');
+ assert(feedback.textContent.includes('Install Core'));assert.equal(firstCalls(),beforeFirst+1);
+ assert.equal(manualCalls(),beforeManual);
+ // A genuinely absent new manager with default-on uses the same first path.
+ value={schema:1,state:'not_installed',arch:'x86_64',auto_update:true,first_install:true};
+ assert.equal(await app.coreReadiness(true),false);assert.equal(firstCalls(),beforeFirst+2);
+ value={schema:1,state:'ready',version:'0.2.0',revision:9,arch:'x86_64',protocol_api:1,auto_update:false,first_install:false};
+ assert(await app.coreReadiness(true));assert.equal(badge.textContent,'Ready');
+ assert(summary.textContent.includes('Check for Core updates'));assert.equal(firstCalls(),beforeFirst+2);
+ assert.equal(prefWrites(),beforePref);
+ // A failed installer RPC cannot spin forever or dispatch per refresh.
+ coreStartFail=true;
+ value={schema:1,state:'not_installed',arch:'x86_64',auto_update:false,first_install:true};
+ assert.equal(await app.coreReadiness(true),false);assert.equal(firstCalls(),beforeFirst+3);
+ assert(feedback.textContent.includes('SponsorBlockTV Core installation failed'));assert(feedback.textContent.includes('Retry'));
+ assert.equal(await app.coreReadiness(true),false);assert.equal(firstCalls(),beforeFirst+3);
+ coreStartFail=false;
+ assert(vi['Core is installed automatically the first time.']);
  assert(source.includes("[dashboardHeading,corePanel]),node"));
  assert(source.includes('dashboardHeading.replaceChildren(...headingNodes)'));
  assert(source.includes("class:'sbtv-page-content'"));

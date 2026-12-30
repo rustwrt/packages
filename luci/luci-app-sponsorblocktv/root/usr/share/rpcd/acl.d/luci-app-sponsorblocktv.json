@@ -69,6 +69,9 @@
         "/usr/sbin/sponsorblocktv-install-deps core": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-install-deps first": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-policy set *": [
           "exec"
         ],
