@@ -823,7 +823,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 /* Shared state notices. Read-only repeated samples never replace unchanged DOM. */
 [data-sbtv-notice] {--sbtv-notice-color:var(--sbtv-info,#3479bc);--sbtv-notice-bg:rgba(52,121,188,.09);}
 [data-sbtv-notice]:not([data-sbtv-notice=""]):not(:empty) {
-    display:flex;align-items:flex-start;gap:8px;min-width:0;
+    display:flex;align-items:center;gap:8px;min-width:0;
     padding:8px 10px;line-height:1.45;overflow-wrap:anywhere;
     border-inline-start:3px solid var(--sbtv-notice-color);
     background:var(--sbtv-notice-bg);
@@ -833,7 +833,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 [data-sbtv-notice=warning] {--sbtv-notice-color:var(--sbtv-attention,#b8860b);--sbtv-notice-bg:rgba(184,134,11,.10);}
 [data-sbtv-notice=error] {--sbtv-notice-color:var(--err,#b42318);--sbtv-notice-bg:rgba(180,35,24,.09);}
 [data-sbtv-notice=""],#sbtv-scan-status:empty,.sbtv-live-summary:empty,.sbtv-core-feedback:empty,#sbtv-core-badge:empty {display:none!important;}
-.sbtv-notice-symbol {display:inline-flex;align-items:center;justify-content:center;flex:0 0 17px;width:17px;height:17px;line-height:1;font-size:.8em;font-weight:700;margin-top:.14em;border:1px solid currentColor;border-radius:50%;color:var(--sbtv-notice-color,currentColor);}
+.sbtv-notice-symbol {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 0 18px;width:18px;height:18px;line-height:1;font-size:.8em;font-weight:700;margin:0!important;border:1px solid currentColor;border-radius:50%;color:var(--sbtv-notice-color,currentColor);}
 .sbtv-notice-text {min-width:0;flex:1;overflow-wrap:anywhere;}
 [data-sbtv-feedback=info],[data-sbtv-feedback=warning] {padding:8px 10px!important;line-height:1.45;border-inline-start:3px solid var(--sbtv-info,#3479bc);background:rgba(52,121,188,.09);}
 [data-sbtv-feedback=warning] {border-inline-start-color:var(--sbtv-attention,#b8860b);background:rgba(184,134,11,.10);}

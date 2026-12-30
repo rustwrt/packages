@@ -20,7 +20,7 @@ function check(connected,disconnected,localized){
         assert.deepEqual(app.connectionPresentation('disconnected',code),{connected:false,status:'disconnected',label:disconnected,reason,aria:disconnected+': '+reason});
     }
     assert.deepEqual(app.connectionPresentation('connected','auth_error'),{connected:true,status:'connected',label:connected,reason:'',aria:connected});
-    for(const value of ['checking','unknown','<script>',null])
+    for(const value of ['checking','unknown','<script>',null,['offline'],{toString(){throw new Error('unexpected coercion');}}])
         assert.deepEqual(app.connectionPresentation('disconnected',value),{connected:false,status:'disconnected',label:disconnected,reason:'',aria:disconnected});
 }
 function checkBadge(){
@@ -41,7 +41,7 @@ function checkPlayback(localized){
     const node={textContent:'',style:{},dataset:{},classList:{toggle(name,value){this[name]=value;}}};
     const labels={0:'Buffering',1:'Playing',2:'Paused',3:'Starting',5:'Ready',1081:'Advertisement'};
     const badgeStates={Buffering:'buffering',Playing:'playing',Paused:'paused',Starting:'starting',Ready:'ready',Advertisement:'advertisement'};
-    const cases=[[-1,''],['-1',''],[-2,''],['-2',''],[undefined,''],[null,''],[4,''],[6,''],[999,''],...Object.entries(labels).flatMap(([code,label])=>[[Number(code),label],[code,label]]),[-1,'']];
+    const cases=[[-1,''],['-1',''],[-2,''],['-2',''],[undefined,''],[null,''],[4,''],[6,''],[999,''],[true,''],[[1],''],[{toString(){throw new Error('unexpected coercion');}},''],...Object.entries(labels).flatMap(([code,label])=>[[Number(code),label],[code,label]]),[-1,'']];
     for(const [value,label] of cases){
         app.renderPlaybackState(node,true,value);
         const message=localized&&label?(label==='Advertisement'?'Quảng cáo':vi[label]):label;
@@ -52,6 +52,14 @@ function checkPlayback(localized){
         app.renderPlaybackState(node,false,value);
         assert.equal(node.textContent,'');assert.equal(node.style.display,'none');assert.equal(node.dataset.playback,'');assert.equal(node.classList.label,false);
     }
+    // Polling unchanged state must not touch the badge or restart CSS animation.
+    let writes=0;
+    const tracked={textContent:'',style:new Proxy({}, {set(o,k,v){writes++;o[k]=v;return true;}}),dataset:new Proxy({}, {set(o,k,v){writes++;o[k]=v;return true;}}),classList:{toggle(){writes++;}}};
+    app.renderPlaybackState(tracked,true,3);const first=writes;
+    app.renderPlaybackState(tracked,true,3);assert.equal(writes,first);
+    app.renderPlaybackState(tracked,false,3);assert(writes>first);
+    app.renderPlaybackState(tracked,true,3);assert.equal(tracked.dataset.playback,'starting');
+    app.renderPlaybackState(tracked,'true',3);assert.equal(tracked.dataset.playback,'');
     // Poll transition without recreating node: Playing → Idle → Paused.
     for(const [value,label] of [[1,'Playing'],[-1,''],[2,'Paused']]){
         app.renderPlaybackState(node,true,value);
@@ -128,5 +136,5 @@ function checkAdSound(localized){
     assert(!acl.read.file['/usr/sbin/sponsorblocktv-debug-events *']&&!acl.write.file['/usr/sbin/sponsorblocktvctl *']);
 
     for(const label of ['Auto mute','Normal','Aggressive','Keep the TV muted unless a video is playing.']) assert(vi[label]);
-    console.log('56 EN/VI connection cases + 94 playback presentation cases + 14 mute badge cases PASS (actual LuCI render helper, no browser)');
+    console.log('60 EN/VI connection cases + 106 playback presentation cases + 14 mute badge cases + idempotent polling PASS (actual LuCI render helper, no browser)');
 })().catch(e=>{console.error(e);process.exitCode=1});

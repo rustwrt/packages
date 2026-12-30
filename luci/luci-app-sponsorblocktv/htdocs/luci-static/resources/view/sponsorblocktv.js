@@ -42,7 +42,7 @@ function connectionPresentation(value,connectionReason){
     var label = connected?tr('Connected'):tr('Disconnected');
     var reasons = { network_error: tr('Network error'), offline: tr('Offline / Unavailable'), auth_error: tr('Authentication error'), unavailable: tr('Live status unavailable'), inactive: tr('Not loaded by runtime') };
     // A separately validated failure reason is not a connection state.
-    var reason = !connected && Object.prototype.hasOwnProperty.call(reasons,connectionReason)?reasons[connectionReason]:'';
+    var reason = !connected && typeof connectionReason==='string' && Object.prototype.hasOwnProperty.call(reasons,connectionReason)?reasons[connectionReason]:'';
     return {connected:connected,status:status,label:label,reason:reason,aria:label+(reason?': '+reason:'')};
 }
 // Stored provenance and current receiver metadata are distinct; never infer a hardware name.
@@ -567,13 +567,19 @@ function renderConnectionState(node,presentation){
 // Idle/unknown are internal playback states, not visible playback labels.
 function renderPlaybackState(node,connected,value){
     var playback = { '0': tr('Buffering'), '1': tr('Playing'), '2': tr('Paused'), '3': tr('Starting'), '5': tr('Ready'), '1081': tr('Advertisement') };
-    var label=connected && Object.prototype.hasOwnProperty.call(playback,value)?playback[value]:'';
+    // Accept only actual numeric/string playback codes. Arrays and objects must
+    // not turn into a known code through implicit string conversion.
+    var code=(typeof value==='number'||typeof value==='string')?String(value):'';
+    var label=connected===true && Object.prototype.hasOwnProperty.call(playback,code)?playback[code]:'';
     var states={'0':'buffering','1':'playing','2':'paused','3':'starting','5':'ready','1081':'advertisement'};
-    var emphasis=label?states[String(value)]:'';
-    node.dataset.playback=emphasis;
-    node.classList.toggle('label',!!emphasis);
+    var emphasis=label?states[code]:'';
+    if(node.dataset.playback!==emphasis){
+        node.dataset.playback=emphasis;
+        node.classList.toggle('label',!!emphasis);
+    }
     stableText(node,label);
-    node.style.display=label?'':'none';
+    var display=label?'':'none';
+    if(node.style.display!==display)node.style.display=display;
 }
 var getLiveStatus = rpc.declare({ object: 'sponsorblocktv.live', method: 'status', reject: true, expect: { '': {} } });
 var sendLiveCommand = rpc.declare({ object: 'sponsorblocktv.live', method: 'control', reject: true, params: ['id', 'action', 'value', 'text'], expect: { '': {} } });

@@ -1,6 +1,10 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+const css=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
+const styled=css.match(/\[data-sbtv-notice\]:not\(\[data-sbtv-notice=""\]\):not\(:empty\)\s*\{([^}]+)\}/)[1];
+const symbol=css.match(/\.sbtv-notice-symbol\s*\{([^}]+)\}/)[1];
+assert(styled.includes('align-items:center')&&symbol.includes('box-sizing:border-box')&&symbol.includes('width:18px;height:18px')&&symbol.includes('margin:0!important'));
 const notice=source.slice(source.indexOf('function noticeState('),source.indexOf('function clearFeedback('));
 const startup=source.slice(source.indexOf('function startDashboardCheck('),source.indexOf('return view.extend('));
 function elem(tag,attrs={},children=[]){return {tag,attrs,children,changes:0,isConnected:true,inert:true,setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},replaceChildren(...xs){this.children=xs;this.changes++;},remove(){this.isConnected=false;},get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}};}
