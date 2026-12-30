@@ -48,6 +48,10 @@ while :; do
     if [ "$now" -ge "$next" ]; then
         rc=0
         "$manager" auto || rc=$?
+        # Network/archive verification may outlast the retry interval.
+        # Start the next-check and legacy deadlines at completion.
+        read -r up _ < /proc/uptime
+        now=${up%%.*}
         case "$rc" in
             0|76) next=$((now+1800));;
             *) next=$((now+300));;
@@ -63,6 +67,10 @@ while :; do
         if [ "$hint" = 0 ] || { { [ "$hint" = 2 ] || [ "$hint" = 76 ]; } && [ "$now" -ge "$legacy_retry" ]; }; then
             rc=0
             "$manager" auto-apply || rc=$?
+            # Handoff/verification can also consume a retry interval.
+            # Re-sample uptime so failure and legacy-hint retry are bounded.
+            read -r up _ < /proc/uptime
+            now=${up%%.*}
             case "$rc" in
                 0|76|75) retry_apply=$((now+3));;
                 *) retry_apply=$((now+300));;
