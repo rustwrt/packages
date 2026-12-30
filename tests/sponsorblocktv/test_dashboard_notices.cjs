@@ -26,7 +26,7 @@ async function check(mode){
  const clearFeedback=node=>{node.message='';node._feedbackRevision++;};
  const poll={add:(f,n)=>{assert.equal(n,1);add++;}};
  const main=new Function('window','document','checkCoreDeps','updateControlButtons','actionFeedback','clearFeedback','poll','tr',startup+';return startDashboardCheck;')(win,doc,deps,update,actionFeedback,clearFeedback,poll,x=>x);
- main(wrapper,map,style,{refresh:()=>refresh++});await flush();
+ main(wrapper,map,style,{panel:wrapper,refresh:()=>refresh++});await flush();
  assert.equal(map.inert,true);assert.equal(add,0);assert.equal(wrapper.attrs['data-initializing'],'true');assert.equal(err,0);
  if(mode==='timeout'){timeout();assert.equal(err,1);assert(map.inert);assert.equal(add,0);checkResolve(true);}
  else if(mode==='error')checkReject(new Error('RPC failed PRIVATE_SENTINEL'));

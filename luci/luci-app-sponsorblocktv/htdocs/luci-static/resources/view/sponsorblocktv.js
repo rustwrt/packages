@@ -2564,8 +2564,23 @@ function startDashboardCheck(wrapper,node,loadingStyle,livePlayer){
             wrapper.removeAttribute('data-initializing');
             loadingStyle.remove();
             node.setAttribute('data-sbtv-loaded','true');
-            poll.add(livePlayer.refresh,1);
-            livePlayer.refresh();
+            // Register only after the page is mounted; a detached view must
+            // release its polling callback and the captured TV card DOM.
+            function refreshAttached(){
+                if(!wrapper.isConnected){
+                    // LuCI iterates the queue synchronously. Defer removal so
+                    // it cannot skip the next, unrelated poll entry.
+                    return Promise.resolve().then(function(){
+                        if(!wrapper.isConnected)poll.remove(refreshAttached);
+                    });
+                }
+                // Map.reset can move the same panel through detached DOM.
+                // Keep the callback but do not fetch until it is reinserted.
+                if(!livePlayer.panel.isConnected)return Promise.resolve();
+                return livePlayer.refresh();
+            }
+            poll.add(refreshAttached,1);
+            refreshAttached();
         });
     });
 }
