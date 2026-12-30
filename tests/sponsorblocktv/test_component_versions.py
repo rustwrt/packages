@@ -15,8 +15,17 @@ SH=os.environ.get('SBTV_TEST_SH') or shutil.which('sh')
 class VersionReader(unittest.TestCase):
     def invoke(self, prefix, script=None):
         script=script if script is not None else SCRIPT.read_text(encoding='utf-8')
-        return subprocess.run([SH,'-s'],input=prefix+'\nset -- --versions\n'+script,
-                              text=True,capture_output=True,timeout=15)
+        # Deliberately isolate the fixture from any host package manager.
+        # POSIX sh need not provide Bash's `builtin` command.
+        with tempfile.TemporaryDirectory(prefix="sbtv-version-fixture-") as bin_dir:
+            for name in ("awk", "cat", "mktemp", "rm"):
+                executable=shutil.which(name)
+                if not executable:
+                    self.skipTest("requires " + name)
+                (Path(bin_dir)/name).symlink_to(executable)
+            return subprocess.run([SH,'-s'],input=prefix+'\nset -- --versions\n'+script,
+                                  text=True,capture_output=True,timeout=15,
+                                  env={**os.environ,"PATH":bin_dir})
 
     def test_opkg_only_installed_fixed_names(self):
         fixture="""Package: unrelated
@@ -49,8 +58,7 @@ Status: install ok installed
     def test_apk3_installed_versions_exact(self):
         # APK 3 info -v prints descriptions; only the explicit read-only
         # installed query is permitted for version resolution.
-        prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
-apk(){ case "$*" in
+        prefix="""apk(){ case "$*" in
   "info -e luci-app-sponsorblocktv"|"info -e sponsorblocktv") return 0;;
   "query --installed --match name --fields name,version --format default luci-app-sponsorblocktv") printf 'Name: luci-app-sponsorblocktv\nVersion: 0.2.0-r29\n';;
   "query --installed --match name --fields name,version --format default sponsorblocktv") printf 'Name: sponsorblocktv\nVersion: 0.2.0-r19\n';;
@@ -61,8 +69,7 @@ apk(){ case "$*" in
         self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=0.2.0-r29','sponsorblocktv=0.2.0-r19'])
 
     def test_apk3_missing_and_query_failure(self):
-        prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
-apk(){ case "$*" in
+        prefix="""apk(){ case "$*" in
   "info -e luci-app-sponsorblocktv") return 1;;
   "info -e sponsorblocktv") return 0;;
   "query --installed --match name --fields name,version --format default sponsorblocktv") return 2;;
@@ -73,8 +80,7 @@ apk(){ case "$*" in
         self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=missing','sponsorblocktv=unknown'])
 
     def test_apk3_rejects_wrong_name_and_duplicate_records(self):
-        prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
-apk(){ case "$1" in
+        prefix="""apk(){ case "$1" in
   info) return 0;;
   query) case "$9" in
     luci-app-sponsorblocktv) printf 'Name: luci-app-sponsorblocktv-other\nVersion: 0.1-r1\n';;
@@ -87,8 +93,7 @@ apk(){ case "$1" in
         self.assertEqual(r.stdout.splitlines(),['luci-app-sponsorblocktv=unknown','sponsorblocktv=unknown'])
 
     def test_apk3_rejects_invalid_version_and_unexpected_fields(self):
-        prefix="""command(){ if [ "$1" = -v ] && [ "$2" = opkg ]; then return 1; fi; builtin command "$@"; }
-apk(){ case "$1" in
+        prefix="""apk(){ case "$1" in
   info) return 0;;
   query) case "$9" in
     luci-app-sponsorblocktv) printf 'Name: luci-app-sponsorblocktv\nVersion: <invalid>\n';;
