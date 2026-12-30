@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Only the typed manager route; no general command passthrough.
+case "${1:-}" in send|status) ;; *) exit 2;; esac
+exec /usr/sbin/sponsorblocktv-core live-command "$@"

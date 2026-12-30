@@ -38,6 +38,9 @@
         ],
         "/usr/sbin/sponsorblocktv-debug-events read *": [
           "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command status *": [
+          "exec"
         ]
       },
       "ubus": {
@@ -91,6 +94,9 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-debug-events stop *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command send *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-core auto-on": [

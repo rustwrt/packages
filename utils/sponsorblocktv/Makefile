@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=23
+PKG_RELEASE:=24
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -89,6 +89,7 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-engine $(1)/usr/sbin/sponsorblocktv-engine
 	$(INSTALL_BIN) ./files/core/sponsorblocktvctl $(1)/usr/sbin/sponsorblocktvctl
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-debug-events $(1)/usr/sbin/sponsorblocktv-debug-events
+	$(INSTALL_BIN) ./files/core/sponsorblocktv-command $(1)/usr/sbin/sponsorblocktv-command
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-core $(1)/usr/sbin/sponsorblocktv-core
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-auto-worker $(1)/usr/sbin/sponsorblocktv-auto-worker
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-uninstall $(1)/usr/sbin/sponsorblocktv-uninstall

@@ -6,6 +6,8 @@
   "Playback position": "Vị trí phát",
   "Volume": "Âm lượng",
   "Command rejected": "Lệnh bị từ chối",
+  "Command accepted; confirmation unavailable.": "Đã tiếp nhận lệnh; chưa thể xác nhận kết quả.",
+  "Command delivered; TV confirmation unavailable.": "Đã gửi lệnh; TV chưa xác nhận kết quả.",
   "TV disconnected": "TV đã mất kết nối",
   "Command failed": "Lệnh thất bại",
   "Previous": "Trước",

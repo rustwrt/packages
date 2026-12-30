@@ -103,6 +103,24 @@ class LiveRpcReadiness(unittest.TestCase):
         moved=self.manifest.with_suffix(".moved");self.manifest.rename(moved);self.manifest.symlink_to(moved)
         self.assert_denied();self.manifest.unlink();moved.rename(self.manifest)
         self.assertEqual(self.invoke("call","status")[0],{"ok":True})
+    def test_ticket_status_uses_same_fresh_readiness_lifecycle_lock_and_pinned_release(self):
+        device="b"*32; ticket="c"*32+":9"
+        unavailable={"v":1,"ok":False,"error":{"code":"UNAVAILABLE"}}
+        def invoke(*args, **env):
+            self.calls.write_text("")
+            r=subprocess.run([str(self.manager),"live-command",*args],env=dict(self.env,**env),capture_output=True,text=True,timeout=5)
+            self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+            return json.loads(r.stdout),self.calls.read_text().splitlines()
+        expected=["readiness","engine /dev/null --json command status "+device+" "+ticket]
+        self.assertEqual(invoke("status",device,ticket),({"ok":True},expected))
+        self.assertEqual(invoke("status",device,"invalid"),(unavailable,[]))
+        self.assertEqual(invoke("send",device,"pause","0","malicious"),(unavailable,[]))
+        with self.lock.open("r+") as f:
+            fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            self.assertEqual(invoke("status",device,ticket),(unavailable,[]))
+        self.assertEqual(invoke("status",device,ticket,SHIFT_CURRENT="1"),({"ok":True},expected))
+        self.assertEqual(invoke("status",device,ticket),(unavailable,["readiness"]))
+
     def test_no_arbitrary_command_or_current_path(self):
         self.assertEqual(self.invoke("call","exec"),({"error":"SponsorBlockTV Core unavailable"},[]))
         self.assertEqual(self.invoke("call","status","extra"),({"devices":[]},[]))

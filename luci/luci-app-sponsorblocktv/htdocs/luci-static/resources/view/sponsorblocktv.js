@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=380',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=390',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -657,6 +657,71 @@ function renderPlaybackState(node,connected,value){
 }
 var getLiveStatus = rpc.declare({ object: 'sponsorblocktv.live', method: 'status', reject: true, expect: { '': {} } });
 var sendLiveCommand = rpc.declare({ object: 'sponsorblocktv.live', method: 'control', reject: true, params: ['id', 'action', 'value', 'text'], expect: { '': {} } });
+// The shared device snapshot can be replaced by the next accepted command
+// from another browser/remote. It is never proof of this command's outcome.
+function validCommandTicket(id){
+    return typeof id==='string'&&/^[0-9a-f]{32}:[1-9][0-9]{0,19}$/.test(id);
+}
+function commandReply(response){
+    if(!response||typeof response.stdout!=='string'||response.stdout.length>8192)return null;
+    var reply;
+    try{reply=JSON.parse(response.stdout);}catch(e){return null;}
+    if(!reply||typeof reply!=='object'||Array.isArray(reply))return null;
+    if(response.code===0&&reply.legacy_before_send===true&&Object.keys(reply).length===1)return {legacy:true};
+    if(reply.v!==1||typeof reply.ok!=='boolean')return null;
+    if(reply.ok===true&&response.code===0&&reply.result&&typeof reply.result==='object'&&!Array.isArray(reply.result)&&!Object.prototype.hasOwnProperty.call(reply,'error'))
+        return {result:reply.result};
+    if(reply.ok===false&&!Object.prototype.hasOwnProperty.call(reply,'result')&&typeof reply.error?.code==='string')
+        return {error:reply.error.code};
+    return null;
+}
+async function correlateTVCommand(id,action,value,text,invoke,legacySend,now,delay,pending){
+    var uncertain={kind:'warning',message:'Command not confirmed. Check TV status.'};
+    var acceptedUnknown={kind:'warning',message:'Command accepted; confirmation unavailable.'};
+    var rejected={kind:'error',message:'Command rejected'};
+    if(typeof id!=='string'||!/^[0-9a-f]{32}$/.test(id))return rejected;
+    var reply;
+    try{reply=commandReply(await invoke(['send',id,action,String(value),text]));}
+    catch(e){return uncertain;}
+    if(reply?.legacy===true){
+        // This marker is emitted only before dispatch by the fixed backend.
+        // A timeout/error/invalid ticket can never authorize a second action.
+        try{
+            var legacy=await legacySend(id,action,value,text);
+            if(legacy?.accepted===true)return acceptedUnknown;
+            return legacy?.error?rejected:uncertain;
+        }catch(e){return uncertain;}
+    }
+    if(!reply)return uncertain;
+    if(reply.error){
+        if(reply.error==='OFFLINE')return {kind:'error',message:'TV disconnected'};
+        if(['BUSY','INVALID_ARGUMENT','PERMISSION_DENIED','CONFLICT','RESOURCE_LIMIT','UNSUPPORTED'].includes(reply.error))return rejected;
+        return uncertain;
+    }
+    if(reply.result?.accepted!==true)return uncertain;
+    var ticket=reply.result.command_id;
+    if(!validCommandTicket(ticket))return acceptedUnknown;
+    pending();
+    var started=now(),deadline=started+15000;
+    while(now()<deadline){
+        var status;
+        try{status=commandReply(await invoke(['status',id,ticket]));}
+        catch(e){return uncertain;}
+        if(now()>=deadline)return uncertain;
+        if(!status||!status.result||status.result.command_id!==ticket)return uncertain;
+        switch(status.result.state){
+            case 'sent': return {kind:'success',message:''};
+            case 'delivered': return {kind:'info',message:'Command delivered; TV confirmation unavailable.'};
+            case 'unconfirmed':return {kind:'warning',message:'TV did not confirm the command.'};
+            case 'failed':return {kind:'error',message:'Command failed'};
+            case 'pending':break;
+            default:return uncertain;
+        }
+        await delay(Math.min(now()-started<2000?150:500,Math.max(0,deadline-now())));
+    }
+    return uncertain;
+}
+
 var saveLivePolicy = rpc.declare({object:'sponsorblocktv.live',method:'policy',reject:true,params:['id','key','value'],expect:{'':{}}});
 
 // Only known, localized user-facing messages; raw diagnostic errors stay internal.
@@ -879,26 +944,16 @@ function createLivePlayer(openAdd,nameState) {
             if (button) button.setAttribute('aria-busy', 'true');
 			updateControls();
 			try {
-                var result = await sendLiveCommand(id, action, Math.round(value || 0), payload || '');
-                if (!result || !result.accepted) throw new Error(result && result.error || tr('Command rejected'));
-                actionFeedback(feedback,tr('Waiting for TV response...'),'busy',true);
-                var started = Date.now(), deadline = started + 15000;
-                do {
-                    var snapshot = await getLiveStatus();
-                    var device = (snapshot.devices || []).find(function(d) { return d.id === id; });
-                    if (!device || device.connection !== 'connected') throw new Error(tr('TV disconnected'));
-                    if (!device.command_pending) {
-                        if (device.command_status === 'unconfirmed') throw new Error(tr('TV did not confirm the command.'));
-                        if (device.command_status !== 'sent' && !(action === 'dpad' && device.command_status === 'delivered')) throw new Error(tr('Command failed'));
-                        update(device);
-                        clearFeedback(feedback);
-                        return;
-                    }
-                    await new Promise(function(resolve) { window.setTimeout(resolve, Date.now()-started<2000?150:500); });
-                } while (Date.now() < deadline);
-                throw new Error(tr('Command not confirmed. Check TV status.'));
+                var result=await correlateTVCommand(id,action,Math.round(value||0),payload||'',
+                    function(args){return fs.exec('/usr/sbin/sponsorblocktv-command',args);},
+                    sendLiveCommand,
+                    function(){return typeof window.performance?.now==='function'?window.performance.now():Date.now();},
+                    function(ms){return new Promise(function(resolve){window.setTimeout(resolve,ms);});},
+                    function(){actionFeedback(feedback,tr('Waiting for TV response...'),'busy',true);});
+                if(result.kind==='success')clearFeedback(feedback);
+                else actionFeedback(feedback,tr(result.message),result.kind);
             } catch (err) {
-                actionFeedback(feedback, safeUIMessage(err?.message,['Command rejected','TV disconnected','TV did not confirm the command.','Command failed','Command not confirmed. Check TV status.'],'Command failed'), 'error');
+                actionFeedback(feedback,tr('Command not confirmed. Check TV status.'),'warning');
             } finally {
                 busy = false; activeButton = null;
                 if (button) button.removeAttribute('aria-busy');
@@ -3189,7 +3244,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=380'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=390'}),loadingStyle,pageBody]);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;
 		});
