@@ -689,7 +689,7 @@
 .sbtv-core-history p { margin:8px 0; font-size:.9em; white-space:normal; }
 .sbtv-core-history-list { padding:0; list-style:none; margin:8px 0; }
 .sbtv-core-history-list li { display:flex; flex-direction:column; gap:3px; border-bottom:1px solid var(--border-color,#ccc); padding:8px 0; }
-.sbtv-core-history-list span { font-size:.85em; opacity:.78; }
+.sbtv-core-history-list .sbtv-core-history-date { font-size:.85em; opacity:.78; }
 .sbtv-core-rollback { width:100%; min-height:44px; white-space:normal!important; }
 
 .sbtv-tv-header-actions {display:flex;gap:6px;align-items:center;flex:none;}
@@ -868,3 +868,26 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     .sbtv-diagnostic-row {grid-template-columns:1fr;gap:4px;}
     .sbtv-diagnostic-row dd {text-align:start;justify-self:start;}
 }
+
+/* Compact native status hierarchy for ad skip, update history and discovery. */
+.sbtv-ad-details .sbtv-ad-skip-status[data-sbtv-notice]:not([data-sbtv-notice='']) { display:inline-flex; align-items:center; justify-content:flex-start; flex:1 1 min(190px,100%); padding:4px 7px; gap:5px; max-width:100%; font-size:.86em; line-height:1.35; }
+.sbtv-ad-skip-status .sbtv-notice-symbol { margin-top:0; flex:none; }
+.sbtv-core-history > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; list-style:none; }
+.sbtv-core-history > summary::-webkit-details-marker { display:none; }
+.sbtv-core-history > summary > .sbtv-live-icon { width:16px!important; height:16px!important; flex:none; }
+.sbtv-core-history[open] > summary > .sbtv-live-icon { transform:rotate(180deg); }
+.sbtv-core-history-title { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; }
+.sbtv-core-history-title strong { overflow-wrap:anywhere; }
+.sbtv-core-history-list .sbtv-history-kind { opacity:1; font-weight:600; color:inherit; border:1px solid var(--sbtv-border); padding:2px 6px; white-space:normal; }
+.sbtv-history-kind[data-action=install] { background:rgba(46,125,50,.10); border-color:var(--ok,#2e8540); }
+.sbtv-history-kind[data-action=update] { background:rgba(52,121,188,.10); border-color:var(--primary,#3479bc); }
+.sbtv-history-kind[data-action=rollback] { background:rgba(184,134,11,.10); border-color:var(--sbtv-attention,#b8860b); }
+.sbtv-discover-badges { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
+.sbtv-discover-badges .label { display:inline-flex; max-width:100%; min-width:0; color:inherit; white-space:normal; overflow-wrap:anywhere; border:1px solid var(--sbtv-border); padding:2px 6px; height:auto; }
+.sbtv-discover-protocol { background:var(--sbtv-soft); }
+.sbtv-discover-app-state[data-state=running] { background:rgba(46,125,50,.10); border-color:var(--ok,#2e8540); }
+.sbtv-discover-app-state[data-state=hidden] { background:rgba(184,134,11,.10); border-color:var(--sbtv-attention,#b8860b); }
+.sbtv-discover-more > summary { display:inline-flex; align-items:center; gap:6px; min-height:44px; list-style:none; }
+.sbtv-discover-more > summary::-webkit-details-marker { display:none; }
+.sbtv-discover-more > summary > .sbtv-live-icon { width:16px!important; height:16px!important; }
+.sbtv-discover-more[open] > summary > .sbtv-live-icon { transform:rotate(180deg); }

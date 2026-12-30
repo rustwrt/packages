@@ -524,5 +524,21 @@
   "Capture sanitized event types only when explicitly started.": "Chỉ thu thập loại sự kiện đã lọc khi bạn chủ động bắt đầu.",
   "Debug event capture requires a connected TV.": "Cần TV đang kết nối để thu thập sự kiện gỡ lỗi.",
   "Read-only snapshot. Timings are measured requests or matching TV reports, not network RTT. Unreported values are not zero. No TV names, identifiers or media data are exported.": "Báo cáo chỉ đọc. Thời gian đo yêu cầu hoặc phản hồi tương ứng của TV, không phải RTT mạng. Số liệu chưa có không phải bằng 0. Không xuất tên TV, định danh hay dữ liệu video.",
-  "Show advanced diagnostics, support-safe JSON export and sanitized Debug events. No additional polling or logging.": "Hiển thị chẩn đoán nâng cao, xuất JSON an toàn để hỗ trợ và sự kiện gỡ lỗi đã lọc. Không tăng tần suất thăm dò hoặc ghi log."
+  "Show advanced diagnostics, support-safe JSON export and sanitized Debug events. No additional polling or logging.": "Hiển thị chẩn đoán nâng cao, xuất JSON an toàn để hỗ trợ và sự kiện gỡ lỗi đã lọc. Không tăng tần suất thăm dò hoặc ghi log.",
+  "Some scan details could not be verified.": "Không thể xác minh một số chi tiết quét.",
+  "Scan deadline reached; results may be incomplete": "Đã hết thời gian quét; kết quả có thể chưa đầy đủ",
+  "Scan progress could not be saved": "Không thể lưu tiến trình quét",
+  "Open YouTube on the TV and retry or use a TV code.": "Mở YouTube trên TV và thử lại hoặc dùng mã TV.",
+  "Unable to start Cast connection. Use the TV code.": "Không thể bắt đầu kết nối Cast. Hãy dùng mã TV.",
+  "Unable to obtain YouTube Screen ID. Open YouTube on the TV or use the TV code.": "Không thể lấy Screen ID của YouTube. Mở YouTube trên TV hoặc dùng mã TV.",
+  "Another network scan is running. Retry when it finishes.": "Đang có lượt quét mạng khác. Thử lại khi hoàn tất.",
+  "Unable to confirm TV save. Reload the list before retrying.": "Chưa xác nhận đã lưu TV. Tải lại danh sách trước khi thử lại.",
+  "Updating signed package indexes": "Đang cập nhật chỉ mục gói đã ký",
+  "Checking available packages": "Đang kiểm tra các gói khả dụng",
+  "Installing packages": "Đang cài đặt gói",
+  "Verifying installation": "Đang xác minh cài đặt",
+  "Waiting for the package manager": "Đang chờ trình quản lý gói",
+  "Installation failed. Check logs and retry.": "Cài đặt thất bại. Kiểm tra nhật ký và thử lại.",
+  "Unable to check installation progress.": "Không thể kiểm tra tiến độ cài đặt.",
+  "Service action failed. Check logs.": "Thao tác dịch vụ thất bại. Kiểm tra nhật ký."
 }

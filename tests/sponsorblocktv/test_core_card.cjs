@@ -115,11 +115,17 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(summary.textContent.includes('LuCI App0.2.0-r15Backend0.2.0-r19Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
  assert(!nodes.has('sbtv-core-update'));
  value={...value,last_checked_at:1798500000,previous_version:'0.2.0',previous_revision:1,revision:2,auto_update:true,
-    update_history:[{at:1798500000,action:'update',from:'0.2.0-r1',to:'0.2.0-r2'},{at:1798500000,action:'bogus',from:'<bad>',to:'0.2.0-r2'}]};
+    update_history:[{at:1798499900,action:'install',from:'none',to:'0.2.0-r1'},{at:1798500000,action:'update',from:'0.2.0-r1',to:'0.2.0-r2'},{at:1798500100,action:'rollback',from:'0.2.0-r2',to:'0.2.0-r1'},{at:1798500000,action:'bogus',from:'<bad>',to:'0.2.0-r2'}]};
  assert(await app.coreReadiness(true));
  assert(summary.textContent.includes('Core update history'));
  assert(summary.textContent.includes('Last successful check'));
  assert(!summary.textContent.includes('<bad>'));
+ const flatten=n=>typeof n==='string'?[]:[n,...n.children.flatMap(flatten)];
+ const all=flatten(summary); const kinds=all.filter(n=>n.attrs.class?.includes('sbtv-history-kind'));
+ assert.deepEqual(kinds.map(n=>[n.attrs['data-action'],n.textContent]),[['rollback','Restored'],['update','Updated'],['install','Installed']]);
+ const dates=all.filter(n=>n.attrs.class==='sbtv-core-history-date'); assert.equal(dates.length,3);assert(dates.every(n=>n.textContent.length>0));
+ assert.equal((summary.textContent.match(/0\.2\.0-r1 → 0\.2\.0-r2/g)||[]).length,1);
+ assert(all.some(n=>n.tag==='details'&&n.attrs.class==='sbtv-core-history'&&flatten(n).some(x=>x.attrs.class==='sbtv-live-icon')));
  assert(nodes.get('sbtv-core-rollback').disabled);
  value={...value,auto_update:false};assert(await app.coreReadiness(true));assert(!nodes.get('sbtv-core-rollback').disabled);
  value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}; await app.coreReadiness(true);

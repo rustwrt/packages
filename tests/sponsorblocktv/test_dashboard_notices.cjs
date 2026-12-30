@@ -25,7 +25,7 @@ async function check(mode){
  main(wrapper,map,style,{refresh:()=>refresh++});await flush();
  assert.equal(map.inert,true);assert.equal(add,0);assert.equal(wrapper.attrs['data-initializing'],'true');assert.equal(err,0);
  if(mode==='timeout'){timeout();assert.equal(err,1);assert(map.inert);assert.equal(add,0);checkResolve(true);}
- else if(mode==='error')checkReject(new Error('RPC failed'));
+ else if(mode==='error')checkReject(new Error('RPC failed PRIVATE_SENTINEL'));
  else if(mode==='missing')checkResolve(false);
  else if(mode==='detached'){wrapper.isConnected=false;checkResolve(true);}
  else checkResolve(true);
@@ -35,7 +35,7 @@ async function check(mode){
  assert.equal(wrapper.attrs['data-initializing'],undefined);assert.equal(style.isConnected,false);assert.equal(add,1);assert.equal(refresh,1);
  assert.equal(map.inert,mode==='error'||mode==='missing');
  if(mode==='timeout')assert.equal(feedback.message,'');
- if(mode==='error')assert.equal(feedback.message,'RPC failed');
+ if(mode==='error')assert.equal(feedback.message,'Unable to check service status');
 }
 (async()=>{for(const mode of ['success','timeout','error','missing','detached'])await check(mode);
 assert(!source.includes('Checking service status...'));assert(!source.includes("renderDevices(configuredDevices('unavailable'))"));assert(!source.includes("renderDevices(configuredDevices('inactive'))"));
