@@ -6,7 +6,7 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {sho
 let mode,modal,title,calls=[],hidden=0,exported=[],copied="",downloads=0,connection="connected",offlineCap=false,runtimeId;
 const id='b'.repeat(32);
 function E(tag,attrs={},children=[]){
- return {tag,attrs,disabled:attrs.disabled===true,children:children.flat(Infinity).filter(x=>x!=null),style:{},isConnected:true,click(){if(tag==='a')downloads++;},remove(){this.isConnected=false;},setAttribute(k,v){this.attrs[k]=v},replaceChildren(...xs){this.children=xs},appendChild(x){this.children.push(x)},
+ return {tag,attrs,get disabled(){return Object.prototype.hasOwnProperty.call(this.attrs,'disabled')&&this.attrs.disabled!=null;},set disabled(v){if(v)this.attrs.disabled='';else delete this.attrs.disabled;},children:children.flat(Infinity).filter(x=>x!=null),style:{},isConnected:true,click(){if(tag==='a')downloads++;},remove(){this.isConnected=false;},setAttribute(k,v){this.attrs[k]=v},replaceChildren(...xs){this.children=xs},appendChild(x){this.children.push(x)},
  get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('');},set textContent(v){this.children=[v]}};
 }
 function find(node,txt){
@@ -27,7 +27,7 @@ const read=()=>({id:runtimeId===undefined?id:runtimeId,debug_capture_offline_sup
   await find(modal,'Copy diagnostics').attrs.click();assert(!copied.includes('TV audio status'));assert(!copied.includes('SECRET'));
   assert(!modal.textContent.includes('TV audio status'));assert(modal.textContent.includes('Core CPU usage'));assert(!modal.textContent.includes('SECRET'));find(modal,'Done').attrs.click();
  }
- mode='1';assert(runtime.developerModeEnabled());runtime.showTVDiagnostics(read,id,'TV');assert(find(modal,'Debug events'));assert(modal.textContent.includes('TV audio status'));
+ mode='1';assert(runtime.developerModeEnabled());runtime.showTVDiagnostics(read,id,'TV');assert(find(modal,'Debug events'));assert(!find(modal,'Debug events').disabled,'HTML disabled attribute must be absent for connected TV');assert(modal.textContent.includes('TV audio status'));
  assert(!find(modal,'Download JSON').hidden);find(modal,'Download JSON').attrs.click();assert.equal(downloads,1);assert.equal(exported.length,1);assert(exported[0].developer_mode);assert(exported[0].measurements.some(r=>r.key==='Stored TV name source'));assert(exported[0].measurements.some(r=>r.key==='Runtime TV name source'));
  for(const secret of ['PRIVATE_NAME','SECRET','privateScreenId','privateVideo',id,'tv0'])assert(!JSON.stringify(exported[0]).includes(secret),secret);
  await find(modal,'Copy diagnostics').attrs.click();assert(copied.includes('TV audio status'));assert(!copied.includes('PRIVATE_NAME'));
@@ -35,6 +35,9 @@ const read=()=>({id:runtimeId===undefined?id:runtimeId,debug_capture_offline_sup
  offlineCap=true;find(modal,'Refresh snapshot').attrs.click();assert(!find(modal,'Debug events').disabled);
  runtimeId='wrong';find(modal,'Refresh snapshot').attrs.click();assert(find(modal,'Debug events').disabled);runtimeId=undefined;offlineCap=false;
  connection='connected';find(modal,'Refresh snapshot').attrs.click();assert(!find(modal,'Debug events').disabled);
+ // Click guard still rechecks readiness after rendering an enabled button.
+ connection='disconnected';find(modal,'Debug events').attrs.click();assert.equal(title,'TV diagnostics');assert.equal(calls.length,0);
+ connection='connected';find(modal,'Refresh snapshot').attrs.click();
  mode='0';find(modal,'Download JSON').attrs.click();assert.equal(downloads,1);assert(find(modal,'Download JSON').hidden);
  mode='1';find(modal,'Refresh snapshot').attrs.click();find(modal,'Debug events').attrs.click();
  assert(title.startsWith('Debug events'));assert(find(modal,'Back'));assert.equal(calls.length,0);await find(modal,'Back').attrs.click();

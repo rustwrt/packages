@@ -328,10 +328,12 @@ function showTVDiagnostics(read,id,name,resolveName){
         }));
         if(developer){
             var canCapture=canDebugCapture(d,id);
-            var debug=E('button',{type:'button',class:'btn cbi-button',disabled:!canCapture,click:function(){
+            var debug=E('button',{type:'button',class:'btn cbi-button',click:function(){
                 if(!developerModeEnabled()||!canDebugCapture(read(),id))return;
                 ui.hideModal();showDebugEvents(id,name,function(){showTVDiagnostics(read,id,name,resolveName);});
             }},[tr('Debug events')]);
+            // LuCI E() sets attributes even for false; use the DOM boolean property.
+            debug.disabled=!canCapture;
             body.appendChild(E('section',{class:'sbtv-diagnostic-group sbtv-diagnostic-debug'},[E('div',{class:'sbtv-diagnostic-debug-copy'},[E('strong',{},[tr('Developer mode')]),E('p',{},[tr(canCapture?(d.debug_capture_offline_supported===true?'Capture includes connection attempts, TV events and device information field types.':'Capture sanitized event types only when explicitly started.'):(d.id===id&&d.connection==='disconnected'?'Update Core to capture while disconnected.':'Debug events unavailable'))])]),debug]));
         }
         noticeState(feedback,'');
