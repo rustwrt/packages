@@ -67,6 +67,10 @@ async function run(responses,{action='pause',device=id,legacyResult={accepted:tr
  assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command *'],undefined);
  assert.equal(acl.write.file['/usr/sbin/sponsorblocktv-command *'],undefined);
  assert(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8').includes('sponsorblocktv (>=0.2.0-r24)'));
- assert(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/Makefile'),'utf8').includes('luci-app-sponsorblocktv (>=0.2.0-r39)'));
+ const viRecipe=fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/Makefile'),'utf8');
+ const uiRecipe=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8');
+ const minUi=viRecipe.match(/luci-app-sponsorblocktv \(>=0\.2\.0-r(\d+)\)/);
+ const currentUi=uiRecipe.match(/^PKG_RELEASE:=(\d+)$/m);
+ assert(minUi&&currentUi&&Number(minUi[1])>=39&&Number(currentUi[1])>=Number(minUi[1]));
  console.log('PASS exact command ticket, stale/other-tab/cross-device, timeout, no-ticket, malformed, one legacy fallback, typed ACL and version guards');
 })().catch(e=>{console.error(e);process.exitCode=1});
