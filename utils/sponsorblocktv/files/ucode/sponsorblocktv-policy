@@ -4,6 +4,7 @@
 import * as config from '/usr/lib/sponsorblocktv/config.uc';
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
 import * as fs from 'fs';
+import {writer_enter} from '/usr/lib/sponsorblocktv/restore_gate.uc';
 let ubus=require('ubus');
 function main(args){
     let op=args[0],section=args[1],key=args[2],value=args[3];
@@ -59,4 +60,8 @@ function main(args){
     }
     return {saved:true,policies:next,deferred:true};
 }
-try{printf('%.J\n',main(ARGV));}catch(e){printf('%.J\n',{error:''+e});exit(1);}
+let guard=null,result=null,error=null;
+try{if(ARGV[0]=='set')guard=writer_enter();result=main(ARGV);}catch(e){error=e;}
+if(guard)guard.close();
+if(error){printf('%.J\n',{error:''+error});exit(1);}
+printf('%.J\n',result);

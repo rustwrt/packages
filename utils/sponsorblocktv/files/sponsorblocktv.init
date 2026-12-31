@@ -70,6 +70,7 @@ start_service() {
         procd_close_service() { return 0; }
         return 0
     fi
+    [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] || return 1
     config_load sponsorblocktv
 
 	local has_device=0
@@ -106,6 +107,7 @@ start_service() {
 }
 
 reload_service() {
+    [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] || return 1
     local mode="${1:-}"
     # Pairing uses rc.common's ordinary reload command and its procd lock,
     # but must never start a stopped service, even if autostart is enabled.

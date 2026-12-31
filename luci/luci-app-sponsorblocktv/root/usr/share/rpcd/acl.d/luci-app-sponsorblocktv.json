@@ -140,6 +140,24 @@
         ],
         "/usr/sbin/sponsorblocktv-core auto-off": [
           "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-backup status": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-backup create": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-backup preview": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-backup restore *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-backup recover": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-backup export-portable": [
+          "exec"
         ]
       },
       "ubus": {

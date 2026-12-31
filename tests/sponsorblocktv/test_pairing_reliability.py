@@ -48,6 +48,12 @@ class PairingReliability(unittest.TestCase):
             shutil.copyfile(LIB/name,tmp/name)
         for name,body in {'fs.uc':FS,'digest.uc':'function md5(s){return s;} function sha256(s){return s;} export {md5,sha256};', 'dial.uc':'function get_local_ip(){die("LAN forbidden in fixture");} export {get_local_ip};', 'uloop.uc':'return {init:()=>{die("LAN forbidden in fixture");}};'}.items():
             (tmp/name).write_text(body)
+        # The production pair store now acquires a shared writer-admission
+        # guard. Exercise lock/release order while forbidding real /var/run.
+        (tmp/'restore_gate.uc').write_text("import * as fs from 'fs'; function writer_enter(){let closed=false;push(fs.calls,'lock');return {close:()=>{if(closed)die('guard closed twice');closed=true;push(fs.calls,'unlock');}};} function production_gate(){die('backup gate forbidden in pairing fixture');} export {writer_enter,production_gate};")
+        (tmp/'restore_fs.uc').write_text("function production_storage(){die('backup storage forbidden in pairing fixture');} export {production_storage};")
+        (tmp/'restore_codec.uc').write_text("function make_codec(){die('backup codec forbidden in pairing fixture');} export {make_codec};")
+        (tmp/'staged_restore.uc').write_text("function prepare_portable_staged(){die('unexpected portable import');} function prepare_repair_staged(){die('unexpected repair');} function execute_staged(){die('unexpected restore');} export {prepare_portable_staged,prepare_repair_staged,execute_staged};")
 
     def run_fixture(self, source):
         with tempfile.TemporaryDirectory() as folder:
@@ -123,6 +129,7 @@ fs.reset(old,0,0);
 let r=store.store_device_result('', 'screen_new_123','TV');
 check(r.changed && r.activation=='reload_requested' && r.section=='tvnew','new TV');
 check(index(fs.calls,event)>index(fs.calls,"'uci' 'commit' 'sponsorblocktv'"),'event after commit');
+check(index(fs.calls,'lock')<index(fs.calls,"'uci' 'commit' 'sponsorblocktv'")&&index(fs.calls,'unlock')>index(fs.calls,"'uci' 'commit' 'sponsorblocktv'")&&index(fs.calls,event)>index(fs.calls,'unlock'),'guard spans commit and releases before reload');
 check(length(filter(fs.calls,(x)=>x==event))==1,'exact one package event');
 fs.reset(old,0,0);
 r=store.store_device_result('', 'screen_old_123','TV');
@@ -141,7 +148,7 @@ r=store.store_device_result('', 'screen_new_123','TV');
 check(r.changed && r.activation=='stopped','saved for manually stopped service');
 fs.reset(old,1,0);
 let failed=false;try{store.store_device_result('', 'screen_new_123','TV');}catch(e){failed=true;}
-check(failed && index(fs.calls,event)<0,'failed commit never reloads');
+check(failed && index(fs.calls,event)<0&&length(filter(fs.calls,x=>x=='unlock'))==1,'failed commit releases guard and never reloads');
 printf('PASS');
 ''')
 

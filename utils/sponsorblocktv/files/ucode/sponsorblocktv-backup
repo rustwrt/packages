@@ -1,0 +1,9 @@
+#!/usr/bin/env ucode
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+import {production_gate} from '/usr/lib/sponsorblocktv/restore_gate.uc';
+import {production_storage} from '/usr/lib/sponsorblocktv/restore_fs.uc';
+import {make_codec} from '/usr/lib/sponsorblocktv/restore_codec.uc';
+import {dispatch} from '/usr/lib/sponsorblocktv/backup_command.uc';
+function open(){let gate=production_gate(true),io=null;try{let codec=make_codec((k)=>io.read(k));io=production_storage(gate,codec);return {io,close:gate.release};}catch(e){gate.release();die('Restore unavailable');}}
+let r=dispatch(ARGV,open);printf('%.J\n',r);exit(index(['available','created','exported','preview','restored','restored-config-changed','unchanged','rolled-back','no-journal','no-backup','pairing-required'],r.status)>=0?0:1);

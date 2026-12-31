@@ -4,6 +4,7 @@
 'use strict';
 
 import * as fs from 'fs';
+import {writer_enter} from './restore_gate.uc';
 import * as util from './util.uc';
 import {parse_uci_show,NEW_TV_POLICY} from './config.uc';
 
@@ -119,15 +120,9 @@ function request_reload() {
 }
 
 function store_device_result(section,screen_id,name,name_source) {
-    let lock='/tmp/sbtv-pair-lock';
-    if(!fs.mkdir(lock,0700)) {
-        let st=fs.lstat(lock);
-        if(!st || st.uid!=0 || st.type!='directory' || time()-st.mtime<60 || !fs.rmdir(lock) || !fs.mkdir(lock,0700))
-            die('Another pairing operation is active');
-    }
-    let result,error;
-    try {result=store_locked(section,screen_id,name,name_source);} catch(e){error=e;}
-    fs.rmdir(lock);
+    let guard=writer_enter(),result,error;
+    try{result=store_locked(section,screen_id,name,name_source);}catch(e){error=e;}
+    guard.close();
     if(error)die(error);
     result.activation='unchanged';
     if(result.changed){
