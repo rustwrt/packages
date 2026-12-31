@@ -49,7 +49,8 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   btn('TV settings').click();await tick();
   const auto=q('select[aria-label="Auto mute"]'),early=q('input[aria-label="Restore audio early"]'),row=early.closest('.sbtv-policy-suboption');
   check(row.closest('.sbtv-policy-row')===auto.closest('.sbtv-policy-row'),'same Auto mute frame');
-  const cb=early.getBoundingClientRect(), lb=early.parentElement.getBoundingClientRect(), rb=row.getBoundingClientRect();check(cb.width>=16&&cb.width<=22&&cb.left>=lb.left-1&&cb.right<lb.right&&rb.width>cb.width*5,'checkbox has native-sized left aligned full-row layout');
+  const cb=early.getBoundingClientRect(), lb=early.parentElement.getBoundingClientRect(), rb=row.getBoundingClientRect();check(early.getAttribute('role')==='switch'&&cb.width>=42&&cb.width<=46&&cb.right>=lb.right-2&&rb.width>cb.width*3,'right-aligned accessible switch');
+  const group=q('.sbtv-segment-settings');check(group&&group.textContent.includes('Video segments')&&group.textContent.includes('Segment categories')&&group.textContent.includes('Minimum segment length'),'one shared segment settings frame');
   check(getComputedStyle(row).display!=='none'&&!early.disabled,'visible in Normal');
   check(!early.checked&&row.textContent.includes('May briefly play advertisement audio'),'default unchecked and warning');
   check(!/default off|m?c ??nh t?t|youtube/i.test(row.textContent),'warning neutral');

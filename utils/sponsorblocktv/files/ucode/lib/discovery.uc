@@ -30,13 +30,44 @@ function valid_ipv4(ip){
     for(let part in split(ip,'.'))if(int(part)>255 || (length(part)>1 && substr(part,0,1)=='0'))return false;
     let first=int(split(ip,'.')[0]);return first>0 && first<224 && first!=127;
 }
-function discover_youtube_devices(opts) {
+function scan_ips(){
     let ips=[];
     try {
         let p=fs.popen('/usr/sbin/sponsorblocktv-cast-bridge interfaces','r');
         if(p) { let out=p.read('all'); p.close(); let data=json(out); if(type(data?.ipv4)=='array') for(let ip in data.ipv4)if(valid_ipv4(ip) && index(ips,ip)<0 && length(ips)<16)push(ips,ip); }
     } catch(e) {}
     if(!length(ips)) { let ip=dial.get_local_ip(); if(valid_ipv4(ip)) ips=[ip]; }
+    return ips;
+}
+// Match only the actual discovery bind addresses, never advertise WAN/default
+// routes or invent a /24. A matching prefix of 1..30 has usable IPv4 peers.
+function scope_from_dump(ips,dump){
+    let ranges=[],by_ip={},ambiguous={};
+    if(type(ips)!='array'||type(dump?.interface)!='array')return ranges;
+    for(let iface in slice(dump.interface,0,128)){
+        if(iface?.up!==true||iface.interface=='wan'||iface.interface=='wan6'||type(iface['ipv4-address'])!='array')continue;
+        for(let addr in slice(iface['ipv4-address'],0,128)){
+            let ip=addr?.address, mask=addr?.mask;
+            if(!valid_ipv4(ip)||index(ips,ip)<0)continue;
+            if(type(mask)=='string'){if(!match(mask,/^[0-9]{1,2}$/))continue;mask=int(mask);}
+            if(type(mask)!='int'||mask<1||mask>30)continue;
+            let n=0;for(let v in split(ip,'.'))n=n*256+int(v);
+            let block=1;for(let i=mask;i<32;i++)block*=2;
+            let network=int(n/block)*block;
+            let cidr=sprintf('%d.%d.%d.%d/%d',int(network/16777216)%256,int(network/65536)%256,int(network/256)%256,network%256,mask);
+            if(by_ip[ip]&&by_ip[ip]!=cidr)ambiguous[ip]=true;else by_ip[ip]=cidr;
+        }
+    }
+    for(let ip in ips){let cidr=by_ip[ip];if(cidr&&!ambiguous[ip]&&index(ranges,cidr)<0&&length(ranges)<16)push(ranges,cidr);}
+    return ranges;
+}
+function local_scope(){
+    let ips=scan_ips(),ranges=[];
+    try{let p=fs.popen('timeout 4 /bin/ubus call network.interface dump','r');if(p){let raw=p.read('all');p.close();if(length(raw||'')<=1048576)ranges=scope_from_dump(ips,json(raw));}}catch(e){}
+    return {ips,ranges};
+}
+function discover_youtube_devices(opts) {
+    let ips=opts.scope?.ips||scan_ips();
     let pending=1+length(ips), finished=false, seen={}, candidates={}, scans=[];
     function emit(d) {
         d=normalize_device(d,true);
@@ -171,4 +202,4 @@ function select_add_target(snapshot,scan_id,selector){
     let device=select_scan_device(snapshot,scan_id,selector);
     return device?(ambiguous_screen(snapshot,device)?{ambiguous:true}:{device:device}):null;
 }
-export { discover_youtube_devices, normalize_device, valid_ipv4, select_scan_device, select_scan_candidate, select_add_target, scan_device_info, ambiguous_screen, has_ambiguous_screens };
+export { discover_youtube_devices, local_scope, scope_from_dump, normalize_device, valid_ipv4, select_scan_device, select_scan_candidate, select_add_target, scan_device_info, ambiguous_screen, has_ambiguous_screens };

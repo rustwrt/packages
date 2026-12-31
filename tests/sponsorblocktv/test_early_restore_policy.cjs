@@ -1,7 +1,7 @@
 const fs=require('fs'),assert=require('assert'),path=require('path');
 const root=path.resolve(__dirname,'../..');
 const js=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-assert(js.includes("type:'checkbox','aria-label':tr('Restore audio early')"));
+assert(js.includes("type:'checkbox',role:'switch','class':'sbtv-toggle-switch','aria-label':tr('Restore audio early')"));
 assert(js.includes("earlyRow.style.display=saved.auto_mute_mode==='off'?'none':''"));
 assert(js.includes("earlyBox.checked=earlyValue.value==='1'"));
 assert(js.includes(".row.appendChild(earlyRow)"));

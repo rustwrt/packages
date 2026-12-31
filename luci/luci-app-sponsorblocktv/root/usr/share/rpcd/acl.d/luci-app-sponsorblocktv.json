@@ -27,6 +27,9 @@
         "/usr/sbin/sponsorblocktv-install-deps status": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-discover --networks": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-discover --scan *": [
           "exec"
         ],

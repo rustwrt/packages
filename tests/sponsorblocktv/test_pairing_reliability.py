@@ -247,7 +247,7 @@ printf('PASS');
             # Mock only discovery transport and timers. Actual run_scan must
             # generate the complete:false final snapshot when its 35s deadline fires.
             (tmp/'uloop.uc').write_text("let callback; return {init:()=>{},timer:(ms,cb)=>{callback=cb;return {cancel:()=>{}};},run:()=>callback(),end:()=>{}};")
-            mock="""function discover_youtube_devices(opts){opts.on_device({screen_id:'screen_mock_123',name:'TV'});if(getenv('TEST_SCAN_MODE')=='complete')opts.on_done();else if(getenv('TEST_SCAN_MODE')=='partial'){opts.on_warning('mDNS incomplete');opts.on_done();}return {stop:()=>{}};} function scan_device_info(d,p){return d;} function has_ambiguous_screens(d){return false;} function select_add_target(d,i,s){die('incomplete scan must never select an Add target');} export {discover_youtube_devices,scan_device_info,has_ambiguous_screens,select_add_target};"""
+            mock="""function local_scope(){return {ips:['192.168.1.1'],ranges:['192.168.1.0/24']};} function discover_youtube_devices(opts){opts.on_device({screen_id:'screen_mock_123',name:'TV'});if(getenv('TEST_SCAN_MODE')=='complete')opts.on_done();else if(getenv('TEST_SCAN_MODE')=='partial'){opts.on_warning('mDNS incomplete');opts.on_done();}return {stop:()=>{}};} function scan_device_info(d,p){return d;} function has_ambiguous_screens(d){return false;} function select_add_target(d,i,s){die('incomplete scan must never select an Add target');} export {local_scope,discover_youtube_devices,scan_device_info,has_ambiguous_screens,select_add_target};"""
             (tmp/'discovery.uc').write_text(mock)
             scan_id='a'*32
             env={**os.environ,'TEST_SCAN_DEADLINE':'1'}

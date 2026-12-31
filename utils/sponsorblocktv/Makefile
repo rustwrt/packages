@@ -44,11 +44,8 @@ define Package/sponsorblocktv
 endef
 
 define Package/sponsorblocktv/description
-  SponsorBlockTV automatically skips advertisements and selected video segments,
-  mutes advertisements, restores audio, and provides live playback control for
-  paired YouTube TV and Cast devices. Managed through UCI (/etc/config/sponsorblocktv) and procd.
-
-  Devices are paired through the LuCI app or /usr/sbin/sponsorblocktv-pair.
+  Skips advertisements and selected segments, mutes ads, restores audio, and controls
+  paired YouTube TV and Cast devices. Managed through LuCI or UCI/procd.
   Author (OpenWrt edition): Khải Phan.
 endef
 

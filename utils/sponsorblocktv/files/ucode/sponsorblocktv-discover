@@ -72,6 +72,7 @@ function run_scan(id,add) {
     let dir=ROOT+id;
     if(!fs.mkdir(dir,0700) || !safe_dir(dir)) return reply({error:'Scan already exists'},1);
     uloop.init();
+    let scope=discovery.local_scope();
     let devices={}, candidates={}, warnings=[], pending=true, complete=false, incomplete=false, publish_error=false;
     function snapshot() {
         let out=[], unpaired=[], ready_names={}, ready_ids={};
@@ -89,7 +90,7 @@ function run_scan(id,add) {
             if(ready_ids[d.id] || (d.source=='DIAL' && d.host && d.name && (cast_names[d.host+'|'+lc(d.name)] || ready_names[d.host+'|'+lc(d.name)]))) continue;
             let info=discovery.scan_device_info(d,false);if(info)push(unpaired,info);
         }
-        let result={devices:out,unpaired:unpaired,pending:pending,complete:!pending && complete && !incomplete && !publish_error,warnings:[...warnings],scan_id:id};
+        let result={devices:out,unpaired:unpaired,pending:pending,complete:!pending && complete && !incomplete && !publish_error,warnings:[...warnings],scan_id:id,networks:scope.ranges};
         if(discovery.has_ambiguous_screens(result)){
             for(let d in result.devices)if(discovery.ambiguous_screen(result,d))d.pair_code_required=true;
             push(result.warnings,AMBIGUOUS);
@@ -107,7 +108,7 @@ function run_scan(id,add) {
     let scan;
     let deadline=uloop.timer(35000,()=>{warn('Scan deadline reached; results may be incomplete');pending=false;if(scan)scan.stop();uloop.end();});
     scan=discovery.discover_youtube_devices({
-        cast_path:dir+'/cast.json',
+        cast_path:dir+'/cast.json',scope:scope,
         on_device:(d)=>{if(pending && type(d?.screen_id)=='string' && match(d.screen_id,/^[A-Za-z0-9_-]{8,128}$/) && (length(keys(devices))<128 || devices[d.screen_id])){devices[d.screen_id]=d;publish();}},
         on_candidate:(d)=>{if(pending && type(d?.id)=='string' && length(d.id)<=256 && (length(keys(candidates))<128 || candidates[d.id])){candidates[d.id]=d;publish();}},
         on_warning:(e)=>{if(pending){warn(e);publish();}},
@@ -132,6 +133,7 @@ function run_scan(id,add) {
 function main(argv) {
     let id=null, add=null, status=false, name_override=null;
     // Keep read-only RPC command shapes disjoint from the write-only add shape.
+    if(length(argv)==1 && argv[0]=='--networks')return reply({networks:discovery.local_scope().ranges});
     if(length(argv)==2 && argv[0]=='--scan') id=argv[1];
     else if(length(argv)==2 && argv[0]=='--status') {status=true;id=argv[1];}
     else if(length(argv)==2 && argv[0]=='--add') add=argv[1];
