@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=29
+PKG_RELEASE:=30
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -44,8 +44,7 @@ define Package/sponsorblocktv
 endef
 
 define Package/sponsorblocktv/description
-  Skips advertisements and selected segments, mutes ads, restores audio, and controls
-  paired YouTube TV and Cast devices. Managed through LuCI or UCI/procd.
+  Skips ads and selected segments, mutes ads, restores audio, and controls paired TVs.
   Author (OpenWrt edition): Khải Phan.
 endef
 

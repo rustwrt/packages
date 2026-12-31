@@ -36,7 +36,7 @@ check({...cached,last_reported_name_source:'invalid'},[row],'TV','generic');
 check({...cached,last_reported_name:'YouTube on TV'},[row],'TV','generic');
 check(cached,[{...row,name:'My TV',name_source:'custom'}],'My TV','custom');
 check(cached,[row,{...row,'.name':'other'}],'TV','generic');
-const cachedDiagnostic=app.diagnosticText(app.deviceDiagnosticRows(cached,'last_known_receiver',{},{}));
+const cachedDiagnostic=app.diagnosticText(app.deviceDiagnosticRows(cached,'last_known_receiver'));
 assert(cachedDiagnostic.includes('Last known TV name')&&!cachedDiagnostic.includes('Phòng khách'));
 const hardware={...live,reported_name:'Fixture Brand Model X',reported_name_source:'lounge_device_info'};
 check(hardware,[row],'Fixture Brand Model X','lounge_device_info');
@@ -48,22 +48,22 @@ check(hardware,[{...row,name:'Stored name',name_source:'youtube'}],'Stored name'
 check(hardware,[row,{...row,'.name':'other'}],'TV','generic');
 check(hardware,[{...row,name:'YouTube on TV #2'}],'Fixture Brand Model X','lounge_device_info');
 assert(!source.includes('sbtv-tv-name-source'));
-const deviceDiagnostic=app.diagnosticText(app.deviceDiagnosticRows({...hardware,device_info:{brand:'Fixture Brand',model:'Model X'},token:'secret'},app.tvNamePresentation(hardware,[row]).source,{},{}));
+const deviceDiagnostic=app.diagnosticText(app.deviceDiagnosticRows({...hardware,device_info:{brand:'Fixture Brand',model:'Model X'},token:'secret'},app.tvNamePresentation(hardware,[row]).source));
 assert(deviceDiagnostic.includes('Device information reported by TV'));
 for(const privateData of ['Fixture Brand','Model X','secret',hardware.id])assert(!deviceDiagnostic.includes(privateData));
-const diagnostic=app.diagnosticText(app.deviceDiagnosticRows({...live,token:'secret'},'lounge_receiver',{},{}));
+const diagnostic=app.diagnosticText(app.deviceDiagnosticRows({...live,token:'secret'},'lounge_receiver'));
 assert(diagnostic.includes('Receiver name available'));
 assert(!diagnostic.includes('Phòng khách')&&!diagnostic.includes('secret')&&!diagnostic.includes(live.id));
 for(const status of ['unobserved','absent','generic','rejected','ambiguous','identity_mismatch','available'])
-    assert(app.deviceDiagnosticRows({...live,reported_name_status:status},'generic',{},{}).some(r=>r.key==='Receiver name status'));
-assert(!app.deviceDiagnosticRows({...live,reported_name_status:'private'},'generic',{},{}).some(r=>r.key==='Receiver name status'));
-assert(!app.deviceDiagnosticRows({...live,connection:'disconnected'},'generic',{},{}).some(r=>r.key==='Receiver name status'));
+    assert(app.deviceDiagnosticRows({...live,reported_name_status:status},'generic').some(r=>r.key==='Receiver name status'));
+assert(!app.deviceDiagnosticRows({...live,reported_name_status:'private'},'generic').some(r=>r.key==='Receiver name status'));
+assert(!app.deviceDiagnosticRows({...live,connection:'disconnected'},'generic').some(r=>r.key==='Receiver name status'));
 (async()=>{
     document.documentElement.lang='vi';await app.loadAppLanguage();
     assert.equal(app.tvNameSourceLabel('lounge_receiver'),'Tên do TV đang kết nối cung cấp');
     assert.equal(app.tvNameSourceLabel('lounge_device_info'),'Thông tin thiết bị do TV cung cấp');
-    const hwText=app.diagnosticText(app.deviceDiagnosticRows(hardware,'lounge_device_info',{},{}));
+    const hwText=app.diagnosticText(app.deviceDiagnosticRows(hardware,'lounge_device_info'));
     assert(hwText.includes('Thông tin thiết bị do TV cung cấp')&&!hwText.includes(hardware.reported_name));
-    assert(app.diagnosticText(app.deviceDiagnosticRows(live,'lounge_receiver',{},{})).includes('Đã nhận tên TV'));
+    assert(app.diagnosticText(app.deviceDiagnosticRows(live,'lounge_receiver')).includes('Đã nhận tên TV'));
     console.log('Receiver display/provenance, preservation, loss, bounds, diagnostics privacy EN/VI PASS');
 })().catch(e=>{console.error(e);process.exit(1);});

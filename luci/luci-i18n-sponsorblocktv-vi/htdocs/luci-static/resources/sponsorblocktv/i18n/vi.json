@@ -460,7 +460,6 @@
   "Command sent": "Lệnh đã gửi",
   "Command delivered": "Lệnh đã chuyển",
   "Command unconfirmed": "Lệnh chưa được xác nhận",
-  "Core and packages": "Core và các gói",
   "Core status": "Trạng thái Core",
   "Last Core operation": "Thao tác Core gần nhất",
   "Core protocol API": "API giao tiếp Core",

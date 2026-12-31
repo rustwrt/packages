@@ -155,8 +155,8 @@ function createTVNameState(readRows){
     return {resolve:resolve,forDevice:forDevice,update:update,cell:cell};
 }
 // Read-only allowlist: no names, IDs, URLs, raw RPC errors, volume, or media data.
-function deviceDiagnosticRows(d,source,core,versions,options){
-    d=d||{};core=core||{};versions=versions||{};options=options||{};
+function deviceDiagnosticRows(d,source,options){
+    d=d||{};options=options||{};
     var developer=options.developer===true;
     var c=connectionPresentation(d.connection,d.connection_reason),rows=[],group='Connection';
     function add(k,v,kind){rows.push({group:tr(group),label:tr(k),value:String(v),section:group,key:k,kind:kind||'plain'});}
@@ -259,40 +259,15 @@ function deviceDiagnosticRows(d,source,core,versions,options){
             group=unavailable;status('Live metrics','Unavailable while disconnected','missing');
         }
     }
-    group='Core and packages';
-    for(var entry of [['LuCI App',versions.luci],['Backend',versions.backend]]){
-        if(typeof entry[1]==='string'&&versionParts(entry[1]))add(entry[0],entry[1]);else if(entry[1]==='missing')status(entry[0],'Not installed','missing');else missing(entry[0],'Not available');
-    }
-    var cv=coreVersion(core);if(versionParts(cv))add('Core',cv);else missing('Core','Not available');
-    var states={ready:'Ready',downloading:'Downloading',verifying:'Verifying',installing:'Installing',incompatible_core:'Incompatible',update_required:'Incompatible',signature_invalid:'Core signature verification failed; keeping installed Core',failed:'Core operation failed; keeping installed Core',unsupported_arch:'Unsupported',not_installed:'Not installed',trust_key_missing:'Waiting for a signed SponsorBlockTV Core release'};
-    if(Object.prototype.hasOwnProperty.call(states,core.state))status('Core status',states[core.state],core.state==='ready'?'success':['downloading','verifying','installing'].includes(core.state)?'info':'warning');else missing('Core status','Not available');
-    if(Object.prototype.hasOwnProperty.call(states,core.last_result))status('Last Core operation',states[core.last_result]);else missing('Last Core operation','Not available');
-    if(Number.isInteger(core.protocol_api)&&core.protocol_api>0&&core.protocol_api<=100)add('Core protocol API',core.protocol_api);else missing('Core protocol API');
-    var compatible=componentCompatibility(versions);
-    if(compatible==='compatible'&&core.protocol_api===1)status('Component compatibility','Compatible','success');
-    else if(['backend','luci','missing'].includes(compatible)||(Number.isInteger(core.protocol_api)&&core.protocol_api!==1))status('Component compatibility','Incompatible','warning');
-    else missing('Component compatibility','Not available');
-    if(typeof core.auto_update==='boolean')status('Automatically update Core',core.auto_update?'On':'Off');else missing('Automatically update Core','Not available');
-    if(core.auto_update_waiting===true)status('Core activation','Core downloaded. Waiting for safe activation. The update starts automatically when safe, or stop the service to update immediately.');
-    group='Performance';
-    if(Number.isSafeInteger(d._diagnostic_rpc_ms)&&d._diagnostic_rpc_ms>=0&&d._diagnostic_rpc_ms<=120000)add('LuCI status response time',d._diagnostic_rpc_ms+' ms');
-    else missing('LuCI status response time','Not available');
-    // Optional telemetry: render only finite, bounded values from Core; old
-    // Core releases do not supply these fields.
-    var resources=d._diagnostic_resources||{};
-    if(Number.isFinite(resources.cpu_percent)&&resources.cpu_percent>=0&&resources.cpu_percent<=10000)add('Core CPU usage',resources.cpu_percent.toFixed(1)+'%');
-    else status('Core CPU usage','Not reported by Core','missing');
-    if(Number.isSafeInteger(resources.memory_rss_bytes)&&resources.memory_rss_bytes>=0&&resources.memory_rss_bytes<=68719476736)add('Core RAM usage',(resources.memory_rss_bytes/1048576).toFixed(2)+' MiB');
-    else status('Core RAM usage','Not reported by Core','missing');
-
     return rows;
 }
 function diagnosticVisibleRows(rows,developer){
-    var globalOnly=['Core status','Last Core operation','Automatically update Core','Core activation'];
-    if(developer)return rows.filter(r=>r.section!=='Performance'&&!globalOnly.includes(r.key));
+    // Global service/component data does not belong to a TV or its export.
+    rows=rows.filter(r=>!['Core and packages','Performance'].includes(r.section));
+    if(developer)return rows;
     var basic=['Connection status','Disconnect reason','Playback status','Pairing record','Screen ID format','TV audio status','Auto mute','Audio restore mode','Restore to matching unmute report','Advertisement detected','Skip availability','Ad skip confirmation','Connected controllers','Controller mode','Command status','TV command confirmation','Segment fetch status','Last mute decision'];
     return rows.filter(function(r){
-        if(['Core and packages','Performance'].includes(r.section)||!basic.includes(r.key)||r.kind==='missing')return false;
+        if(!basic.includes(r.key)||r.kind==='missing')return false;
         if((r.key==='Pairing record'&&r.value===tr('Configured'))||(r.key==='Screen ID format'&&r.value===tr('Valid')))return false;
         if(r.key==='Command status'&&[tr('Command sent'),tr('Command delivered')].includes(r.value))return false;
         if(r.key==='Last mute decision'&&[tr('Mute eligible'),tr('Mute confirmed'),tr('Mute request selected')].includes(r.value))return false;
@@ -344,7 +319,7 @@ function showTVDiagnostics(read,id,name,resolveName){
     function refresh(){
         var d=read()||{},config=tvConfiguration(d.config_section);
         developer=developerModeEnabled();
-        rows=deviceDiagnosticRows({...d,_diagnostic_configured:!!config,_diagnostic_pair_format:typeof config?.screen_id==='string'&&/^[A-Za-z0-9_-]{8,128}$/.test(config.screen_id)},resolveName(d).source,lastCoreStatus,componentVersions,{developer:developer,storedSource:config?.name_source,now:window.performance?.now?.()});
+        rows=deviceDiagnosticRows({...d,_diagnostic_configured:!!config,_diagnostic_pair_format:typeof config?.screen_id==='string'&&/^[A-Za-z0-9_-]{8,128}$/.test(config.screen_id)},resolveName(d).source,{developer:developer,storedSource:config?.name_source,now:window.performance?.now?.()});
         rows=diagnosticVisibleRows(rows,developer);
         modeNote.textContent=tr(developer?'Developer mode is read-only. Refresh reuses the latest status snapshot; it sends no TV command.':'Advanced metrics and Debug events are available in Settings > Advanced > Developer mode.');
         exportButton.hidden=!developer;exportButton.style.display=developer?'':'none';exportButton.disabled=!developer;
@@ -361,7 +336,7 @@ function showTVDiagnostics(read,id,name,resolveName){
                 if(e.target.open)expanded.add(g.id);else expanded.delete(g.id);
             }};
             if(expanded.has(g.id))attrs.open='';
-            return E('details',attrs,[E('summary',{},[E('strong',{},[g.title]),liveIcon('chevron-down')]),E('dl',{class:g.id==='Performance'?'sbtv-performance-grid':''},g.items)]);
+            return E('details',attrs,[E('summary',{},[E('strong',{},[g.title]),liveIcon('chevron-down')]),E('dl',{},g.items)]);
         }));
         if(developer){
             var background=backgroundDebugCapture(id),canCapture=!!background||canDebugCapture(d,id);
@@ -1685,7 +1660,7 @@ function createLivePlayer(openAdd,nameState) {
             var resources={cpu_percent:result.resources?.cpu_percent,memory_rss_bytes:result.resources?.memory_rss_bytes};
             renderComponentPerformance(resources,elapsed,performanceTicket);
             var receivedAt=window.performance?.now?.();
-            function diagnosticSnapshot(d){return {...d,_diagnostic_rpc_ms:elapsed,_diagnostic_resources:resources,_diagnostic_received_at:receivedAt};}
+            function diagnosticSnapshot(d){return {...d,_diagnostic_received_at:receivedAt};}
             var devices = result.devices.map(diagnosticSnapshot);
 			var configured = configuredDevices('inactive').map(diagnosticSnapshot);
 			if (!devices.length) {
