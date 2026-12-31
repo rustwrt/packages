@@ -28,4 +28,4 @@ const check=()=>{
  console.log('PASS localized safe messages, installer stages, ad skip semantics, protocol allowlist');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
-assert(/s\.option\(form\.Value, 'screen_id',[\s\S]{0,500}?o\.readonly = true;/.test(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8')),'Screen ID edit must remain read-only');
+assert(/s\.option\(form\.Value, 'screen_id',[\s\S]{0,900}?o\.readonly = true;/.test(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8')),'Screen ID edit must remain read-only');

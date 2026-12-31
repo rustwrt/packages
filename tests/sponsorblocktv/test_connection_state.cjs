@@ -104,7 +104,7 @@ function checkAdSound(localized){
     const deviceGrid=source.slice(source.indexOf("m.section(form.GridSection, 'device'"),source.indexOf('var deviceSection = s;'));
     assert(deviceGrid.includes('s.addremove = true;')&&deviceGrid.includes('s.sortable = true;')&&deviceGrid.includes('s.handleAdd = function()')&&deviceGrid.includes('s.renderSectionAdd=function(){return E([]);};'));
     assert.equal((source.match(/s\.renderSectionAdd=/g)||[]).length,1);
-    assert(source.includes('createLivePlayer(function() { deviceSection.handleAdd(); },nameState)'));
+    assert(source.includes('createLivePlayer(function() { deviceSection.handleAdd(); },nameState,function(read,id)'));
     for(const [policy,mode] of [
       [{mute_ads:'1'},'normal'],[{mute_ads:true},'normal'],
       [{mute_ads:'0'},'off'],[{},'off'],[null,'off'],

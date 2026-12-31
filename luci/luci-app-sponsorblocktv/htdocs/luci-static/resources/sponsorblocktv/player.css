@@ -971,3 +971,9 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 
 .sbtv-undo-actions { display:flex; gap:6px; align-items:center; }
 .sbtv-undo-actions:empty { display:none; }
+
+.sbtv-activity-panel { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:8px 0; }
+.sbtv-activity-health:empty { display:none; }
+.sbtv-live-header-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; justify-content:flex-end; }
+.sbtv-controller-self { white-space:nowrap; }
+.sbtv-controller-row { gap:8px; flex-wrap:wrap; }

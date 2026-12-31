@@ -269,6 +269,9 @@ live_command() {
         channel-context)
             [ "$#" = 2 ] || { live_command_unavailable; return 0; }
             set -- --json channel-context "$device";;
+        observe)
+            [ "$#" = 2 ] || { live_command_unavailable; return 0; }
+            set -- --json observability "$device";;
         status)
             [ "$#" = 3 ] && live_ticket_id "$3" || { live_command_unavailable; return 0; }
             set -- --json command status "$device" "$3";;

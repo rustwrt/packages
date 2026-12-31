@@ -2,7 +2,8 @@
 // Actual LuCI live player and dashboard lifecycle, with a counted read-only RPC.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const live=source.slice(source.indexOf('function createLivePlayer('),source.indexOf('var categoryLabels ='));
+const ordering=source.slice(source.indexOf('function orderedLiveDevices('),source.indexOf('var P4_HEALTH='));
+const live=ordering+'\n'+source.slice(source.indexOf('function createLivePlayer('),source.indexOf('var categoryLabels ='));
 const performance=source.slice(source.indexOf('function servicePerformanceVisible('),source.indexOf('function createCorePanel('));
 const locking=source.slice(source.indexOf('function setDashboardFooterLocked('),source.indexOf('function checkCoreDeps()'));
 const startup=source.slice(source.indexOf('function startDashboardCheck('),source.indexOf('return view.extend('));
