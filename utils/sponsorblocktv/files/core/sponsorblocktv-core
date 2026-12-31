@@ -269,6 +269,10 @@ live_command() {
         status)
             [ "$#" = 3 ] && live_ticket_id "$3" || { live_command_unavailable; return 0; }
             set -- --json command status "$device" "$3";;
+        snooze)
+            [ "$#" = 3 ] || { live_command_unavailable; return 0; }
+            case "$3" in off|15m|1h|video) ;; *) live_command_unavailable; return 0;; esac
+            set -- --json snooze "$device" "$3";;
         send)
             [ "$#" = 5 ] || { live_command_unavailable; return 0; }
             action=$3; value=$4; text=$5

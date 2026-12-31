@@ -29,6 +29,8 @@ case "$*" in
   '--json playback '*)
     [ "$MODE" != send_timeout ] || { printf '%s\n' '{"v":1,"ok":false,"error":{"code":"TIMEOUT"}}'; exit 5; }
     printf '%s\n' '{"v":1,"ok":true,"result":{"accepted":true,"command_id":"cccccccccccccccccccccccccccccccc:9"}}';;
+  '--json snooze '*)
+    printf '%s\n' '{"v":1,"ok":true,"result":{"snooze":{"mode":"15m","active":true,"remaining_ms":900000}}}' ;;
   '--json command status '*)
     printf '%s\n' '{"v":1,"ok":true,"result":{"command_id":"cccccccccccccccccccccccccccccccc:9","state":"sent"}}';;
   *) exit 99;;
@@ -75,6 +77,12 @@ bad status "$device" 'bad:1'
 bad status "$device" cccccccccccccccccccccccccccccccc:0
 bad status "$device" "$ticket" extra
 bad unsupported "$device"
+bad snooze "$device" '1h;echo'
+bad snooze "$device" 15m extra
+bad snooze 'bad;echo' 15m
+: > "$CALLS"
+live_command snooze "$device" 15m >/dev/null
+[ "$(cat "$CALLS")" = "--json snooze $device 15m" ]
 MODE=not_ready; bad send "$device" pause 0 ''; MODE=normal
 : > "$CALLS"
 result=$(live_command send "$device" pause 0 '')

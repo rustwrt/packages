@@ -586,5 +586,14 @@
   "Early": "Sớm",
   "Connected controllers": "Thiết bị điều khiển đang kết nối",
   "Ended": "Đã kết thúc",
-  "TV diagnostics snapshot. Timings are confirmed requests or TV reports, not network RTT. No names, identifiers or media data are exported.": "Ảnh chụp chẩn đoán TV. Thời gian đo dựa trên lệnh hoặc phản hồi xác nhận, không phải độ trễ mạng. Không xuất tên, mã định danh hoặc dữ liệu video."
+  "TV diagnostics snapshot. Timings are confirmed requests or TV reports, not network RTT. No names, identifiers or media data are exported.": "Ảnh chụp chẩn đoán TV. Thời gian đo dựa trên lệnh hoặc phản hồi xác nhận, không phải độ trễ mạng. Không xuất tên, mã định danh hoặc dữ liệu video.",
+  "Automation active": "Tự động đang bật",
+  "Pause for 15 minutes": "Tạm dừng 15 phút",
+  "Pause for 1 hour": "Tạm dừng 1 giờ",
+  "Pause for current video": "Tạm dừng trong video hiện tại",
+  "Pauses automatic actions only. Manual control remains available. Resets when the service restarts.": "Chỉ tạm dừng thao tác tự động. Vẫn có thể điều khiển thủ công. Tự đặt lại khi dịch vụ khởi động lại.",
+  "Pause automation": "Tạm dừng tự động",
+  "Automation setting applied": "Đã áp dụng cài đặt tự động",
+  "Unable to change automation pause": "Không thể thay đổi chế độ tạm dừng tự động",
+  "Automation paused": "Tự động đang tạm dừng"
 }

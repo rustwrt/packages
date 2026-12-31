@@ -64,9 +64,10 @@ async function run(responses,{action='pause',device=id,legacyResult={accepted:tr
  assert.deepEqual(acl.read.file['/usr/sbin/sponsorblocktv-command status *'],['exec']);
  assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-command send *'],['exec']);
  assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command send *'],undefined);
+ assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-command snooze *'],['exec']);assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command snooze *'],undefined);
  assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command *'],undefined);
  assert.equal(acl.write.file['/usr/sbin/sponsorblocktv-command *'],undefined);
- assert(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8').includes('sponsorblocktv (>=0.2.0-r28)'));
+ assert(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8').includes('sponsorblocktv (>=0.2.0-r29)'));
  const viRecipe=fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/Makefile'),'utf8');
  const uiRecipe=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8');
  const minUi=viRecipe.match(/luci-app-sponsorblocktv \(>=0\.2\.0-r(\d+)\)/);
