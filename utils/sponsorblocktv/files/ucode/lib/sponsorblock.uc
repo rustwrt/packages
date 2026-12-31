@@ -417,17 +417,21 @@ function refresh_auth(screen_id, on_result, on_error) {
 	let url = LOUNGE_API_BASE + '/pairing/get_lounge_token_batch';
 	http.post_form({
 		url: url,
-		data: { screen_ids: screen_id },
+		data: { screen_ids: screen_id },timeout_ms:8000,max_body_bytes:65536,
 		on_done: (data, status) => {
 			if (status != 200 || type(data?.screens)!='array' || !length(data.screens)) {
 				if (on_result) on_result(null);
 				return;
 			}
-			let screen=filter(data.screens,(x)=>type(x)=='object' && x.screenId==screen_id)[0];
+			let matches=filter(data.screens,(x)=>type(x)=='object' && x.screenId==screen_id);
+			let screen=length(matches)==1?matches[0]:null;
 			if(!screen || type(screen.loungeToken)!='string' || !length(screen.loungeToken) || length(screen.loungeToken)>4096){if(on_result)on_result(null);return;}
+			let metadata=normalize_pair_response({screen:screen});
 			if (on_result)
 				on_result({
 					screen_id: screen.screenId,
+                    name: metadata?.name,
+                    name_source: metadata?.name_source,
 					lounge_token: screen.loungeToken,
 				});
 		},

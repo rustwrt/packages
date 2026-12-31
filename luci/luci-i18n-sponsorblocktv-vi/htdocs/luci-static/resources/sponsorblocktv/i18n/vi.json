@@ -562,5 +562,10 @@
   "Capture for 60 seconds. Expand events to inspect connection phases, safe playback and audio values, command reports and device information field types. No private data or raw strings are stored or uploaded.": "Ghi trong 60 giây. Mở rộng sự kiện để xem các giai đoạn kết nối, giá trị phát và âm thanh an toàn, phản hồi lệnh và kiểu trường thông tin thiết bị. Không lưu hoặc tải lên dữ liệu riêng tư hay chuỗi thô.",
   "Record in background": "Ghi trong nền",
   "Recording in background. Open Debug events before the timer ends.": "Đang ghi trong nền. Mở Sự kiện gỡ lỗi trước khi hết thời gian.",
-  "To record Live TV control actions, start capture, choose Record in background, then reopen Debug events before the 60-second window ends.": "Để ghi thao tác Điều khiển TV trực tiếp, hãy bắt đầu ghi, chọn Ghi trong nền, rồi mở lại Sự kiện gỡ lỗi trước khi hết 60 giây."
+  "To record Live TV control actions, start capture, choose Record in background, then reopen Debug events before the 60-second window ends.": "Để ghi thao tác Điều khiển TV trực tiếp, hãy bắt đầu ghi, chọn Ghi trong nền, rồi mở lại Sự kiện gỡ lỗi trước khi hết 60 giây.",
+  "Confirm TV": "Xác nhận TV",
+  "Review the reported TV name or enter a custom name.": "Kiểm tra tên TV được báo cáo hoặc nhập tên tùy chỉnh.",
+  "TV name unavailable. Enter a name or leave blank to use the default.": "Không lấy được tên TV. Nhập tên hoặc để trống để dùng tên mặc định.",
+  "Checking TV name...": "Đang kiểm tra tên TV...",
+  "Scan result expired or incomplete; rescan": "Kết quả quét đã hết hạn hoặc chưa hoàn tất; hãy quét lại."
 }

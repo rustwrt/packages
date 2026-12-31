@@ -32,17 +32,21 @@ function clean_old() {
         fs.rmdir(dir);
     }
 }
-function verify_and_store(d) {
+function verify_and_store(d,name_override) {
     if (!match(d.screen_id||'',/^[A-Za-z0-9_-]{8,128}$/)) return reply({error:'Invalid Screen ID'},1);
     let pipe=fs.popen('/usr/sbin/sponsorblocktv-engine verify '+d.screen_id,'r');
     if(!pipe)return reply({error:'Unable to verify screen'},1);
     let status=pipe.read('all');
     pipe.close();
     if(util.trim(status||'')!='online')return reply({error:'Open YouTube on the TV and retry or use a TV code.'},1);
-    try {let result=pair_store.store_device_result('',d.screen_id,d.name,util.trim(d.name||'')&&lc(util.trim(d.name))!='youtube on tv'?'discovered':'default');return reply({added:true,name:d.name,changed:result.changed,activation:result.activation});}
+    let reported=util.trim(d.name||'');
+    let specific=reported && !match(lc(reported),/^(youtube (on )?tv|tv)$/);
+    let name=name_override==null?(specific?reported:''):name_override;
+    let source=!name?'default':name_override!=null&&name!=reported?'custom':specific?'discovered':'custom';
+    try {let result=pair_store.store_device_result('',d.screen_id,name,source);return reply({added:true,name:name,changed:result.changed,activation:result.activation});}
     catch(e){return reply({error:''+e},1);}
 }
-function connect_candidate(d,snapshot) {
+function connect_candidate(d,snapshot,name_override) {
     // The target is a validated IPv4 from a fresh root-owned scan snapshot,
     // never a user-supplied URL, host or command line.
     let p=fs.popen('/usr/sbin/sponsorblocktv-cast-bridge query-lan '+d.host,'r');
@@ -54,7 +58,7 @@ function connect_candidate(d,snapshot) {
         return reply({error:'Unable to obtain YouTube Screen ID. Open YouTube on the TV or use the TV code.'},1);
     let resolved={...d,screen_id:found.screen_id};
     if(discovery.ambiguous_screen(snapshot,resolved))return reply({error:AMBIGUOUS},1);
-    return verify_and_store(resolved);
+    return verify_and_store(resolved,name_override);
 }
 function acquire_scan() {
     if(fs.mkdir(LOCK,0700))return true;
@@ -126,12 +130,13 @@ function run_scan(id,add) {
     return reply(snapshot());
 }
 function main(argv) {
-    let id=null, add=null, status=false;
+    let id=null, add=null, status=false, name_override=null;
     // Keep read-only RPC command shapes disjoint from the write-only add shape.
     if(length(argv)==2 && argv[0]=='--scan') id=argv[1];
     else if(length(argv)==2 && argv[0]=='--status') {status=true;id=argv[1];}
     else if(length(argv)==2 && argv[0]=='--add') add=argv[1];
     else if(length(argv)==4 && argv[0]=='--add' && argv[2]=='--scan') {add=argv[1];id=argv[3];}
+    else if(length(argv)==6 && argv[0]=='--add' && argv[2]=='--scan' && argv[4]=='--name') {add=argv[1];id=argv[3];name_override=argv[5];if(type(name_override)!='string'||length(name_override)>200||match(name_override,/[[:cntrl:]]/))return reply({error:'Invalid device name'},1);name_override=util.trim(name_override);}
     else if(length(argv)!=0) return reply({error:'Invalid arguments'},1);
     if(id!=null && !match(id,/^[a-f0-9]{32}$/)) return reply({error:'Invalid scan ID'},1);
     if(status) {
@@ -148,8 +153,8 @@ function main(argv) {
         if(snap.pending!==false || snap.complete!==true)return reply({error:INCOMPLETE},1);
         let target=discovery.select_add_target(snap,id,add);
         if(target?.ambiguous)return reply({error:AMBIGUOUS},1);
-        if(target?.device)return verify_and_store(target.device);
-        if(target?.candidate)return connect_candidate(target.candidate,snap);
+        if(target?.device)return verify_and_store(target.device,name_override);
+        if(target?.candidate)return connect_candidate(target.candidate,snap,name_override);
         return reply({error:'TV was not found in this scan or scan is incomplete; rescan'},1);
     }
     if(!acquire_scan())return reply({error:'Another network scan is running. Retry when it finishes.'},1);

@@ -4,7 +4,8 @@
 //
 // Usage:
 //   sponsorblocktv-pair --code TV_CODE [--section @device[0]] [--name "Living room"]
-//   sponsorblocktv-pair --list
+//   sponsorblocktv-pair --list --code TV_CODE
+//   sponsorblocktv-pair --list --screen SCREEN_ID
 
 'use strict';
 
@@ -17,22 +18,24 @@ let uloop = require('uloop');
 const PACKAGE = 'sponsorblocktv';
 
 function parse_args(argv) {
-    let args={code:null,section:'',name:'',list:false};
+    let args={code:null,screen:null,section:'',name:'',list:false};
     let seen={};
     for(let i=0;i<length(argv);i++){
         let key=argv[i];
-        if(seen[key] || index(['--list','--code','--section','--name'],key)<0)return null;
+        if(seen[key] || index(['--list','--code','--screen','--section','--name'],key)<0)return null;
         seen[key]=true;
         if(key=='--list'){args.list=true;continue;}
         let val=argv[++i];if(val==null)return null;
         if(key=='--code')args.code=val;
+        else if(key=='--screen')args.screen=val;
         else if(key=='--section')args.section=val;
         else args.name=val;
     }
     if(args.list && (seen['--section']||seen['--name']))return null;
     if(seen['--section'] && !match(args.section,/^([A-Za-z0-9_]+|@device\[[0-9]+\])$/))return null;
     if(length(args.name)>200 || match(args.name,/[[:cntrl:]]/))return null;
-    if(!args.code || !match(replace(args.code,/[- ]/g,''),/^[0-9]{12}$/))return null;
+    if(seen['--screen']){if(!args.list||seen['--code']||!match(args.screen||'',/^[A-Za-z0-9_-]{8,128}$/))return null;}
+    else if(!args.code || !match(replace(args.code,/[- ]/g,''),/^[0-9]{12}$/))return null;
     return args;
 }
 // --- main -----------------------------------------------------------------
@@ -40,7 +43,7 @@ function parse_args(argv) {
 function main(argv) {
 	let args = parse_args(argv);
 	if (!args) {
-		util.error('pair', 'Expected a 12-digit TV code; invalid arguments');
+		util.error('pair', 'Invalid arguments; expected a TV code or read-only Screen ID lookup');
 		return 2;
 	}
 
@@ -49,6 +52,14 @@ function main(argv) {
 	let result = null;
 	let error = null;
 
+    // Screen ID lookup is read-only: return just identity-bound name metadata, never a token.
+    if(args.screen){
+        sb.refresh_auth(args.screen,(device)=>{result=device;uloop.end();},()=>{error=true;uloop.end();});
+        uloop.run();
+        if(error||!result||result.screen_id!=args.screen)return 1;
+        printf('%.J\n',{screen_id:result.screen_id,name:result.name,name_source:result.name_source});
+        return 0;
+    }
 	sb.pair_with_code(args.code, (device) => {
 		result = device;
 		uloop.end();

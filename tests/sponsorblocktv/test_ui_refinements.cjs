@@ -23,7 +23,7 @@ const check=()=>{
 (async()=>{check();doc.documentElement.lang='vi';await app.loadAppLanguage();check();
  assert(src.includes("(inAd?' - '+skipState.label:'')"));
  assert(!src.includes('data.warnings.map(tr)')&&!src.includes('tr(response.error)')&&!src.includes("err.message.length <= 60"));
- assert(src.includes("actionFeedback(status,message,'error',true)"));
+ assert(src.includes("Unable to confirm TV save. Reload the list before retrying.")&&src.includes("draft.finished=true;"));
  for(const key of ['Some scan details could not be verified.','Waiting for the package manager','Unable to confirm TV save. Reload the list before retrying.','Service action failed. Check logs.'])assert(vi[key]);
  console.log('PASS localized safe messages, installer stages, ad skip semantics, protocol allowlist');
 })().catch(e=>{console.error(e);process.exitCode=1});

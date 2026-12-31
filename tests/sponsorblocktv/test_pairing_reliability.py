@@ -35,7 +35,7 @@ function popen(cmd,mode){
  else if(index(cmd,'/etc/init.d/sponsorblocktv reload running-only')==0)rc=event_rc;
  else if(index(cmd,'cast-bridge interfaces')>=0)text='{"ipv4":["192.168.1.1"]}';
  else if(index(cmd,'query-lan')>=0)text=getenv('TEST_QUERY')||'';
- else if(index(cmd,'engine verify')>=0)die('unexpected verification in ambiguity rejection');
+ else if(index(cmd,'engine verify')>=0){if(!getenv('TEST_VERIFY'))die('unexpected verification in ambiguity rejection');text=getenv('TEST_VERIFY');}
  return {read:(kind)=>text,close:()=>rc};
 }
 export {calls,stderr,reset,mkdir,rmdir,chmod,lstat,readfile,lsdir,writefile,rename,unlink,popen};
@@ -254,6 +254,93 @@ printf('PASS');
                 result=subprocess.run(args+['--scan',scan_id],cwd=tmp,capture_output=True,text=True,timeout=10,env=env)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr);data=json.loads(result.stdout)
                 self.assertFalse(data['pending']);self.assertEqual(data['complete'],mode=='complete')
+
+
+    def test_screen_lookup_returns_only_exact_screen_metadata(self):
+        source=(LIB/'sponsorblock.uc').read_text(encoding='utf-8')
+        parser=source[source.index('function normalize_pair_response(data){'):source.index('// Pair with a code')]
+        lookup=source[source.index('function refresh_auth('):source.index('// Check screen availability.')]
+        with tempfile.TemporaryDirectory() as folder:
+            script=Path(folder)/'test.uc'
+            script.write_text(r'''
+let util={trim:(s)=>trim(s)};
+const LOUNGE_API_BASE='https://fixture.invalid';
+let response;
+let http={post_form:(opts)=>{
+ if(opts.data.screen_ids!='screen_fixture_01'||opts.timeout_ms!=8000||opts.max_body_bytes!=65536)die('unbounded or mismatched request');
+ opts.on_done(response,200);
+}};
+'''+parser+lookup+r'''
+let result;
+let screen={screenId:'screen_fixture_01',name:'Reported TV',loungeToken:'fixture-private'};
+response={screens:[{screenId:'screen_other_01',name:'Other TV',loungeToken:'other-fixture'},screen]};
+refresh_auth('screen_fixture_01',r=>result=r);
+if(result.screen_id!='screen_fixture_01'||result.name!='Reported TV'||result.name_source!='youtube')die('specific name');
+response={screens:[screen,{...screen,name:'Conflicting TV'}]};
+refresh_auth('screen_fixture_01',r=>result=r);
+if(result!=null)die('duplicate exact IDs must fail closed');
+response={screens:[{...screen,name:'YouTube on TV'}]};
+refresh_auth('screen_fixture_01',r=>result=r);
+if(result.name_source!='generic')die('generic name is not specific');
+response={screens:[{...screen,name:null}]};
+refresh_auth('screen_fixture_01',r=>result=r);
+if(result.name_source!='default')die('missing name');
+response={screens:[{...screen,screenId:'screen_other_01'}]};
+refresh_auth('screen_fixture_01',r=>result=r);
+if(result!=null)die('mismatched screen');
+printf('PASS');
+''',encoding='utf-8')
+            run=subprocess.run([UCODE,str(script)],capture_output=True,text=True,timeout=10)
+            self.assertEqual(run.returncode,0,run.stdout+run.stderr);self.assertEqual(run.stdout.strip(),'PASS')
+
+    def test_screen_lookup_cli_is_read_only_and_never_returns_token(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tmp=Path(folder);self.setup_fixture(tmp)
+            (tmp/'sponsorblocktv-pair.uc').write_text((LIB.parent/'sponsorblocktv-pair').read_text().replace('/usr/lib/sponsorblocktv/','./'))
+            (tmp/'uloop.uc').write_text('return {init:()=>{},run:()=>{},end:()=>{}};')
+            (tmp/'sponsorblock.uc').write_text(r'''
+function refresh_auth(id,ok,fail){ok({screen_id:getenv('TEST_MISMATCH')?'wrong_fixture_01':id,name:'Reported TV',name_source:'youtube',lounge_token:'PRIVATE_FIXTURE_TOKEN'});}
+function pair_with_code(){die('unexpected pair');}
+export {refresh_auth,pair_with_code};
+''')
+            (tmp/'pair_store.uc').write_text("function store_device(){die('read-only lookup attempted store');} export {store_device};")
+            args=[UCODE,'-L',str(tmp),'--',str(tmp/'sponsorblocktv-pair.uc')]
+            good=subprocess.run(args+['--list','--screen','screen_fixture_01'],cwd=tmp,capture_output=True,text=True,timeout=10)
+            self.assertEqual(good.returncode,0,good.stdout+good.stderr)
+            self.assertEqual(json.loads(good.stdout),{'screen_id':'screen_fixture_01','name':'Reported TV','name_source':'youtube'})
+            self.assertNotIn('PRIVATE_FIXTURE_TOKEN',good.stdout+good.stderr)
+            mismatch=subprocess.run(args+['--list','--screen','screen_fixture_01'],cwd=tmp,capture_output=True,text=True,timeout=10,env={**os.environ,'TEST_MISMATCH':'1'})
+            self.assertEqual(mismatch.returncode,1);self.assertFalse(mismatch.stdout.strip())
+            for invalid in [['--screen','screen_fixture_01'],['--list','--screen','bad'],['--list','--screen','screen_fixture_01','--code','123456789012'],['--list','--screen','screen_fixture_01','--name','Evil'],['--list','--screen','screen_fixture_01','--section','tv']]:
+                bad=subprocess.run(args+invalid,cwd=tmp,capture_output=True,text=True,timeout=10)
+                self.assertEqual(bad.returncode,2,bad.stdout+bad.stderr);self.assertNotIn('PRIVATE_FIXTURE_TOKEN',bad.stdout+bad.stderr)
+
+    def test_scan_name_override_requires_fresh_completed_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tmp=Path(folder);self.setup_fixture(tmp)
+            (tmp/'discover.uc').write_text((LIB.parent/'sponsorblocktv-discover').read_text().replace('/usr/lib/sponsorblocktv/','./'))
+            (tmp/'pair_store.uc').write_text(r'''
+function store_device_result(section,screen,name,source){
+ if(screen!='screen_fixture_01'||name!=(getenv('TEST_EXPECTED_NAME')||'')||source!=getenv('TEST_EXPECTED_SOURCE'))die('wrong name or provenance');
+ return {changed:true,activation:'stopped'};
+}
+export {store_device_result};
+''')
+            scan_id='a'*32;device={'screen_id':'screen_fixture_01','name':'Living room','source':'DIAL'}
+            snap={'scan_id':scan_id,'pending':False,'complete':True,'devices':[device],'unpaired':[]}
+            args=[UCODE,'-L',str(tmp),'--',str(tmp/'discover.uc')]
+            env={**os.environ,'TEST_SNAPSHOT':json.dumps(snap),'TEST_VERIFY':'online'}
+            for name,provenance in [('Living room','discovered'),('My TV','custom'),('','default')]:
+                result=subprocess.run(args+['--add',device['screen_id'],'--scan',scan_id,'--name',name],cwd=tmp,capture_output=True,text=True,timeout=10,env={**env,'TEST_EXPECTED_NAME':name,'TEST_EXPECTED_SOURCE':provenance})
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr);self.assertTrue(json.loads(result.stdout)['added'])
+            for bad_args in [['--add',device['screen_id'],'--name','custom'],['--add',device['screen_id'],'--scan',scan_id,'--name','x'*201],['--add',device['screen_id'],'--scan',scan_id,'--name','bad\nname']]:
+                result=subprocess.run(args+bad_args,cwd=tmp,capture_output=True,text=True,timeout=10,env=env)
+                self.assertEqual(result.returncode,1,result.stdout+result.stderr)
+            for change in [{'pending':True},{'complete':False}]:
+                result=subprocess.run(args+['--add',device['screen_id'],'--scan',scan_id,'--name','custom'],cwd=tmp,capture_output=True,text=True,timeout=10,env={**env,'TEST_SNAPSHOT':json.dumps({**snap,**change})})
+                self.assertEqual(result.returncode,1,result.stdout+result.stderr);self.assertIn('Scan incomplete',json.loads(result.stdout)['error'])
+            expired=subprocess.run(args+['--add',device['screen_id'],'--scan',scan_id,'--name','custom'],cwd=tmp,capture_output=True,text=True,timeout=10,env={**env,'TEST_EXPIRED':'1'})
+            self.assertEqual(expired.returncode,1);self.assertIn('expired',json.loads(expired.stdout)['error'])
 
 class InitReload(unittest.TestCase):
     def test_running_only_preserves_manual_stop_even_when_enabled(self):

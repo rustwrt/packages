@@ -1,69 +1,123 @@
-/* Run real LuCI scan/Add handlers in Chromium with only OS/RPC mocked. */
+
+/* Shared Add TV confirmation and scan guards: real C\u1ed1c C\u1ed1c DOM, mocked OS/RPC only. */
 'use strict';
-const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
-const {chromium}=require('playwright');
-const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const start=source.indexOf('var scanButton, scanBusy = false;');
-const end=source.indexOf("var pairBox = E('section'",start);
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../..');
+const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
+const start=source.indexOf('var scanButton, scanBusy = false;'),end=source.indexOf('var initialAutostart=autostartPresentation();',start);
 assert(start>=0&&end>start);
-const locks=source.slice(source.indexOf('var pairingBusy = false, manualBusy = false'),source.indexOf('// Validate only the active method'));
-const fixture=locks+'\n'+source.slice(start,end)+'\nreturn {discoverBox,startPair:()=>{pairingBusy=true;lockDeviceModal(true)},endPair:()=>{pairingBusy=false;lockDeviceModal(false)},mutationBusy:deviceActionBusy};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+source.slice(start,end)+'\nsbtvCoreReady=true; return {discoverBox,pairBox,confirmBox:createDeviceConfirmationPanel(),setPairMethod,closeDeviceConfirmation,beginManualDevice,validateDraftIdentity,startPair:()=>{pairingBusy=true;lockDeviceModal(true)},endPair:()=>{pairingBusy=false;lockDeviceModal(false)},mutationBusy:deviceActionBusy};';
 (async()=>{
- const browser=await chromium.launch({headless:!process.env.SBTV_HEADED,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
- try {
-  const page=await browser.newPage();await page.setContent('<main><input id="sbtv-pair-code"><select id="sbtv-add-method"><option>Pair</option></select><button id="sbtv-close-device">Close</button></main>');
-  await page.evaluate(fixture=>{
-   const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
-   let scanId,resolveScan,rejectScan,added=0,scans=0,recovery=false,recoveryReads=0;
-   const tv={screen_id:'mock_screen_123',source:'DIAL',name:'TV'};
-   function response(complete,pending=false,ambiguous=false){return {code:0,stdout:JSON.stringify({scan_id:scanId,devices:[{...tv,pair_code_required:ambiguous}],unpaired:[],pending,complete,warnings:[]})};}
-   const os={exec:(_,args)=>{if(args[0]==='--scan'){scanId=args[1];scans++;return new Promise((r,j)=>{resolveScan=r;rejectScan=j;});}if(args[0]==='--status'){
-      if(args[1]!==scanId)throw Error('wrong scan ID');
-      if(recovery){recoveryReads++;if(recoveryReads===1)return Promise.reject(new Error('No related RPC reply'));if(recoveryReads>=3)return Promise.resolve(response(true,false));}
-      return Promise.resolve(response(false,true));
-     }if(args[0]==='--add'){added++;return Promise.resolve({code:0,stdout:JSON.stringify({added:true,changed:true,activation:'stopped'})});}throw Error('unexpected RPC');}};
-   const setup=new Function('E','fs','tr','actionFeedback','refreshAddedTV',fixture);
-   const app=setup(E,os,x=>x,(el,t)=>el.textContent=t,()=>Promise.resolve());
-   document.querySelector('main').append(app.discoverBox);app.discoverBox.open=true;
-   window.test={startPair:app.startPair,endPair:app.endPair,mutationBusy:app.mutationBusy,finish:(c,a)=>resolveScan(response(c,false,a)),added:()=>added,scans:()=>scans,recoveryReads:()=>recoveryReads,loseReply:()=>{recovery=true;rejectScan(new Error('No related RPC reply'));},scan:()=>document.querySelector('#sbtv-scan-button').click(),button:()=>document.querySelector('.sbtv-discover-device button'),forceAdd:()=>window.test.button().dispatchEvent(new MouseEvent('click'))};
-  },fixture);
-  for(const scenario of [{complete:false,ambiguous:false},{complete:true,ambiguous:true},{complete:true,ambiguous:false}]){
-   await page.evaluate(()=>window.test.scan());
-   await page.waitForFunction(()=>!!window.test.button());
-   assert(await page.evaluate(()=>window.test.button().disabled));
-   assert(await page.evaluate(()=>!document.querySelector('#sbtv-pair-code').disabled&&!window.test.mutationBusy()));
-   await page.evaluate(()=>window.test.startPair());
-   assert(await page.evaluate(()=>document.querySelector('#sbtv-pair-code').disabled&&window.test.mutationBusy()));
-   await page.evaluate(()=>window.test.endPair());
-   assert(await page.evaluate(()=>!document.querySelector('#sbtv-pair-code').disabled&&document.querySelector('#sbtv-scan-button').disabled));
-   await page.evaluate(()=>window.test.forceAdd());assert.equal(await page.evaluate(()=>window.test.added()),0);
-   await page.evaluate(s=>window.test.finish(s.complete,s.ambiguous),scenario);
-   await page.waitForFunction(()=>!document.querySelector('#sbtv-scan-button').hasAttribute('aria-busy'));
-   assert.equal(await page.evaluate(()=>window.test.button().disabled),!scenario.complete||scenario.ambiguous);
-   if(!scenario.complete) assert((await page.locator('#sbtv-scan-status').textContent()).includes('Scan incomplete'));
-   await page.evaluate(()=>window.test.forceAdd());
-   if(!scenario.complete||scenario.ambiguous) assert.equal(await page.evaluate(()=>window.test.added()),0);
-   else {await page.waitForFunction(()=>window.test.added()===1);await page.waitForFunction(()=>document.querySelector('#sbtv-discover-results').textContent.includes('Start the service to connect.'));}
+ const epath=process.env.CHROMIUM_PATH;
+ let browser,page,puppeteer=false;
+ try{
+  try{const {chromium}=require('playwright');browser=await chromium.launch({headless:!process.env.SBTV_HEADED,...(epath?{executablePath:epath}:{})});page=await browser.newPage();await page.route('**/*',r=>r.abort());}
+  catch(error){if(!epath)throw error;const pp=require('puppeteer-core');puppeteer=true;browser=await pp.launch({executablePath:epath,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});page=await browser.newPage();await page.setRequestInterception(true);page.on('request',r=>r.abort());}
+  for(const width of [320,390,1024]){
+   if(puppeteer)await page.setViewport({width,height:900});else await page.setViewportSize({width,height:900});
+   await page.setContent('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><body><main class="sbtv-add-modal"><button id="sbtv-close-device">Close</button></main></body></html>');
+   const result=await page.evaluate(async ({factory,full})=>{
+    const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
+    const q=s=>document.querySelector(s),check=(ok,msg)=>{if(!ok)throw Error(msg);};
+    const timer=window.setTimeout.bind(window),clear=window.clearTimeout.bind(window);
+    let deadline=null;window.setTimeout=(cb,ms,...args)=>{if(ms===45000){deadline=cb;return 100001;}return timer(cb,ms,...args);};window.clearTimeout=n=>{if(n!==100001)clear(n);};
+    const wait=async(pred,msg)=>{let end=Date.now()+6000;while(Date.now()<end){if(pred())return;await new Promise(r=>timer(r,25));}throw Error('wait: '+msg);};
+    let rows=[],saves=0,applies=0,added=0,scans=0,lookups=0,pairReads=0,scanId,resolveScan,rejectScan,recovery=false,recoveryReads=0,lastAdd=null,pairFail=false,scanWriteFail=false;
+    let pair={screen_id:'pair_fixture_001',name:'Bedroom screen',name_source:'youtube'};
+    let lookup={screen_id:'manual_fixture_001',name:'Office screen',name_source:'youtube'};
+    const tv={screen_id:'scan_fixture_001',source:'DIAL',name:'Pending name'};
+    const cast={id:'01234567-89ab-cdef-0123-456789abcdef',source:'Cast',host:'192.0.2.10',port:8009,name:'Cast receiver'};
+    let castOnly=false;
+    const snapshot=(complete,pending=false,ambiguous=false)=>({code:0,stdout:JSON.stringify({scan_id:scanId,devices:castOnly?[]:[{...tv,name:pending?'Pending name':'Actual living room',pair_code_required:ambiguous}],unpaired:castOnly?[cast]:[],pending,complete,warnings:[]})});
+    const uci={sections:()=>rows,add:()=>{let id='row'+rows.length;rows.push({'.name':id,'.type':'device'});return id;},set:(_p,id,k,v)=>{rows.find(r=>r['.name']===id)[k]=v;},save:async()=>{saves++;},apply:async()=>{applies++;},state:{values:{sponsorblocktv:{}}},callLoad:async()=>Object.fromEntries(rows.map(r=>[r['.name'],r]))};
+    const os={exec:(cmd,args)=>{
+      if(cmd.endsWith('sponsorblocktv-pair')){
+       if(args[1]==='--code'){pairReads++;return Promise.resolve(pairFail?{code:1,stderr:'Invalid TV code'}:{code:0,stdout:JSON.stringify(pair)});}
+       if(args[1]==='--screen'){lookups++;return Promise.resolve(lookup?{code:0,stdout:JSON.stringify(lookup)}:{code:1,stderr:'PRIVATE_FIXTURE'});}
+      }
+      if(cmd.endsWith('sponsorblocktv-discover')){
+       if(args[0]==='--scan'){scanId=args[1];scans++;recovery=false;recoveryReads=0;return new Promise((r,j)=>{resolveScan=r;rejectScan=j;});}
+       if(args[0]==='--status'){
+        check(args[1]===scanId,'stale scan ID');
+        if(recovery){recoveryReads++;if(recoveryReads===1)return Promise.reject(Error('No related RPC reply'));if(recoveryReads>=3)return Promise.resolve(snapshot(true,false));}
+        return Promise.resolve(snapshot(false,true));
+       }
+       if(args[0]==='--add'){
+        added++;lastAdd=args.slice();check(args.length===6&&args[2]==='--scan'&&args[3]===scanId&&args[4]==='--name','exact fresh scan + user name');
+        if(scanWriteFail)return Promise.reject(Error('PRIVATE_FIXTURE'));
+        return Promise.resolve({code:0,stdout:JSON.stringify({added:true,changed:true,activation:'stopped'})});
+       }
+      }
+      throw Error('unexpected fixture OS command');
+    }};
+    const rpc={declare:()=>()=>Promise.resolve({devices:[]})},poll={add(){},remove(){}},L={resource:s=>s},ui={showModal(){},hideModal(){},addNotification(){}};
+    const app=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,os,rpc,uci,poll,L,ui);
+    const main=q('main');main.append(app.pairBox,app.discoverBox,app.confirmBox);app.discoverBox.open=true;app.setPairMethod('pair',false);
+    const panel=()=>q('#sbtv-confirm-panel'),visible=()=>panel().style.display!=='none',name=()=>q('#sbtv-manual-name'),status=()=>q('#sbtv-confirm-status'),submit=()=>q('#sbtv-confirm-submit'),back=()=>q('#sbtv-confirm-back').click(),rowButton=()=>q('.sbtv-discover-device button'),force=()=>rowButton().dispatchEvent(new MouseEvent('click'));
+    const enterCode=()=>{app.setPairMethod('pair',false);const f=q('#sbtv-pair-code');f.value='123456789012';f.dispatchEvent(new Event('input',{bubbles:true}));};
+    const enterScreen=(id)=>{app.setPairMethod('manual',false);q('#sbtv-manual-screen').value=id;q('#sbtv-manual-submit').click();};
+    const noSave=(msg)=>check(saves===0&&applies===0&&rows.length===0&&added===0,msg);
+    enterCode();await wait(visible,'pair confirm');noSave('pair lookup must not persist');
+    check(name().value==='Bedroom screen'&&q('#sbtv-device-pair-panel').style.display==='none','specific pair name');
+    check(name().getBoundingClientRect().width>0&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'confirmation fits viewport');
+    back();check(!visible(),'back shows first step');noSave('cancel pair must not persist');
+    enterCode();await wait(visible,'pair confirm again');name().value='My bedroom';submit().click();submit().dispatchEvent(new MouseEvent('click'));
+    await wait(()=>submit().disabled&&!app.mutationBusy(),'pair saved');
+    check(rows[0].name==='My bedroom'&&rows[0].name_source==='custom'&&saves===1&&applies===1,'one final pair store');
+    back();
+    if(!full){window.setTimeout=timer;window.clearTimeout=clear;return{passed:2};}
+    pair={screen_id:'pair_fixture_002',name:'YouTube on TV',name_source:'generic'};
+    enterCode();await wait(visible,'generic pair confirm');check(name().value===''&&q('#sbtv-confirm-name-hint').textContent.includes('unavailable'),'generic pair must be blank');
+    submit().click();await wait(()=>!app.mutationBusy()&&submit().disabled,'blank default saved');
+    check(rows[1].name==='YouTube on TV'&&rows[1].name_source==='default','blank fallback explicit');back();
+    enterScreen('manual_fixture_001');await wait(visible,'manual confirm');check(name().value==='Office screen'&&lookups===1&&saves===2,'manual lookup no save');
+    q('#sbtv-manual-offset').value='120';submit().click();await wait(()=>submit().disabled&&!app.mutationBusy(),'manual saved');
+    check(rows[2].name==='Office screen'&&rows[2].name_source==='youtube'&&rows[2].offset==='120'&&saves===3,'unchanged reported name provenance');back();
+    lookup={screen_id:'wrong_fixture_001',name:'Not this TV',name_source:'youtube'};
+    enterScreen('manual_fixture_002');await wait(visible,'mismatch fallback');check(name().value===''&&saves===3,'mismatched ID cannot prefill');back();
+    enterScreen('manual_fixture_001');await new Promise(r=>timer(r,30));check(!visible()&&lookups===2&&saves===3,'duplicate rejected before lookup');
+    lookup=null;enterScreen('manual_fixture_003');await wait(visible,'offline manual confirm');check(name().value===''&&saves===3,'offline can enter name');back();
+    // Pending, incomplete, ambiguous and valid scans. Ready row is never committed until the shared confirm.
+    for(const scenario of [{complete:false,ambiguous:false},{complete:true,ambiguous:true},{complete:true,ambiguous:false}]){
+      q('#sbtv-scan-button').click();await wait(()=>!!rowButton(),'scan row');
+      check(rowButton().disabled&&!q('#sbtv-pair-code').disabled&&!app.mutationBusy(),'pending scan gates, typing independent');
+      app.startPair();check(q('#sbtv-pair-code').disabled&&rowButton().disabled&&app.mutationBusy(),'pair lock blocks scan');app.endPair();
+      force();check(added===0&&!visible(),'pending forced add blocked');
+      resolveScan(snapshot(scenario.complete,false,scenario.ambiguous));
+      await wait(()=>!q('#sbtv-scan-button').hasAttribute('aria-busy'),'scan completes');
+      check(rowButton().disabled===(!scenario.complete||scenario.ambiguous),'completed/conflicting row guard');
+      if(!scenario.complete)check(q('#sbtv-scan-status').textContent.includes('Scan incomplete'),'partial scan warning');
+      force();
+      if(!scenario.complete||scenario.ambiguous)check(added===0&&!visible(),'incomplete/ambiguous add blocked');
+      else{
+        await wait(visible,'scan confirm');check(name().value==='Actual living room'&&added===0,'latest final scan name/no immediate commit');
+        back();check(added===0&&!visible(),'back from scan no add');force();await wait(visible,'scan repeat confirm');
+        name().value='My scanned TV';submit().click();submit().dispatchEvent(new MouseEvent('click'));
+        await wait(()=>submit().disabled&&!app.mutationBusy(),'scan committed');
+        check(added===1&&lastAdd[1]===tv.screen_id&&lastAdd[5]==='My scanned TV'&&status().textContent.includes('Start the service to connect.'),'scan confirmed name, one add');
+        back();check(rowButton().disabled,'added row remains disabled');
+      }
+    }
+    castOnly=true;q('#sbtv-scan-button').click();await wait(()=>!!rowButton(),'cast candidate row');resolveScan(snapshot(true,false));
+    await wait(()=>!q('#sbtv-scan-button').hasAttribute('aria-busy'),'cast scan complete');force();await wait(visible,'cast confirm');
+    check(name().value==='Cast receiver'&&added===1,'cast step does not launch YouTube before confirmation');
+    submit().click();await wait(()=>!app.mutationBusy()&&submit().disabled,'cast confirmed');
+    check(added===2&&lastAdd[1]==='cast:'+cast.id&&lastAdd[5]==='Cast receiver','exact selected candidate and name');back();
+    // Recovery reuses one scan, protects stale callbacks; timeout forces incomplete and late reply ignored.
+    castOnly=false;const before=scans;q('#sbtv-scan-button').click();await wait(()=>!!rowButton(),'recovery row');
+    recovery=true;rejectScan(Error('No related RPC reply'));await wait(()=>!q('#sbtv-scan-button').hasAttribute('aria-busy'),'recover same scan');
+    check(scans===before+1&&recoveryReads>=3&&!rowButton().disabled,'aborted request recovered same scan');
+    app.startPair();force();check(!visible()&&rowButton().disabled,'interleaved lock');app.endPair();
+    force();await wait(visible,'recovered scan confirm');scanWriteFail=true;submit().click();await wait(()=>!app.mutationBusy()&&submit().disabled,'uncertain save blocked');
+    check(added===3&&!status().textContent.includes('PRIVATE_FIXTURE'),'safe failure, no retry');submit().dispatchEvent(new MouseEvent('click'));check(added===3,'no uncertain reentry');back();
+    q('#sbtv-scan-button').click();check(typeof deadline==='function','deadline installed');deadline();await wait(()=>!q('#sbtv-scan-button').hasAttribute('aria-busy'),'expired');
+    resolveScan(snapshot(true,false));await new Promise(r=>timer(r,50));
+    check(q('#sbtv-scan-status').textContent.includes('Scan incomplete'),'late completion stays incomplete');
+    check(saves===3&&applies===3,'only final manual/pair saves, scan path backend only');
+    window.setTimeout=timer;window.clearTimeout=clear;return{passed:14};
+   },{factory,full:width===390});
+   console.log('PASS',width,result.passed,'user-like confirmation/scan checks, real DOM mocked OS');
   }
-  const before=await page.evaluate(()=>window.test.scans());
-  await page.evaluate(()=>window.test.scan());
-  await page.waitForFunction(()=>!!window.test.button());
-  await page.evaluate(()=>window.test.loseReply());
-  await page.waitForFunction(()=>!document.querySelector('#sbtv-scan-button').hasAttribute('aria-busy'),{},{timeout:15000});
-  assert.equal(await page.evaluate(()=>window.test.scans()),before+1);
-  assert((await page.evaluate(()=>window.test.recoveryReads()))>=3);
-  assert((await page.locator('#sbtv-scan-status').textContent()).includes('Scan completed successfully.'));
-  assert.equal(await page.evaluate(()=>window.test.button().disabled),false);
-  await page.evaluate(()=>window.test.startPair());
-  assert(await page.evaluate(()=>window.test.button().disabled));await page.evaluate(()=>window.test.forceAdd());
-  await page.evaluate(()=>window.test.endPair());
-  assert.equal(await page.evaluate(()=>window.test.button().disabled),false);
-  await page.clock.install();
-  await page.evaluate(()=>window.test.scan());
-  await page.clock.fastForward(46000);
-  assert(await page.evaluate(()=>!document.querySelector('#sbtv-scan-button').hasAttribute('aria-busy')));
-  await page.evaluate(()=>window.test.finish(true,false));
-  assert((await page.locator('#sbtv-scan-status').textContent()).includes('Scan incomplete'));
-  console.log('5/5 scan Add/recovery cases + independent pairing + timeout/stale reply (real Chromium, mocked RPC)');
- } finally {await browser.close();}
-})().catch(e=>{console.error(e);process.exit(1);});
+ }finally{if(browser)await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});
