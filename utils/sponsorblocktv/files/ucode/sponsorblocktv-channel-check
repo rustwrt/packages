@@ -29,14 +29,14 @@ function api_check(id,key){
     }catch(e){}
     return result;
 }
-function public_check(id){
+function public_check(id,watch){
     // Same fixed-host, credential-free distribution curl policy as the
     // existing watch-page worker. One bounded request, no redirects.
     let args=['/usr/bin/curl','-q','--silent','--fail','--proto','=https',
         '--cacert','/etc/ssl/certs/ca-certificates.crt','--connect-timeout','4','--max-time','6',
-        '--max-filesize',''+identity.MAX_PUBLIC_BODY,'--header','Accept: text/html',
+        '--max-filesize',''+identity.MAX_PUBLIC_BODY,'--user-agent','Mozilla/5.0','--header','Accept: text/html',
         '--header','Accept-Encoding: identity','--write-out','%{http_code}',
-        '--','https://www.youtube.com/channel/'+id];
+        '--',watch?'https://www.youtube.com/watch?v='+id:'https://www.youtube.com/channel/'+id];
     let p=null,body='',tail='';
     try{
         p=fs.popen('exec '+join(' ',map(args,arg=>"'"+replace(arg,"'","'\\''")+"'")),'r');
@@ -49,10 +49,47 @@ function public_check(id){
             body+=substr(part,0,n);tail=substr(part,n);
         }
         let rc=p.close();p=null;
-        return rc==0 && tail=='200'?identity.public_identity(body,200,id):null;
+        return rc==0 && tail=='200'?(watch?identity.current_video_identity(body,200,id):identity.public_identity(body,200,id)):null;
     }catch(e){if(p)try{p.close();}catch(e2){}return null;}
 }
+function valid_device(id){return type(id)=='string'&&!!match(id,/^[a-f0-9]{32}$/);}
+function local_context(id){
+    if(!valid_device(id))return null;
+    let p=null;
+    try{
+        // Exact device hex and fixed typed route. Never pass a caller video ID.
+        p=fs.popen('exec /usr/sbin/sponsorblocktv-command channel-context '+id,'r');
+        if(!p)return null;
+        let raw='',chunk;
+        while((chunk=p.read(1024))!=null&&length(chunk)){
+            if(length(raw)+length(chunk)>4096){p.close();return null;}
+            raw+=chunk;
+        }
+        let rc=p.close();p=null;
+        if(rc!=0)return null;
+        let o=json(raw),v=o?.result;
+        return o?.v===1&&o.ok===true&&identity.valid_video(v?.video_id)&&identity.valid_context(v?.context)?v:null;
+    }catch(e){if(p)try{p.close();}catch(e2){}return null;}
+}
+function current_check(id,context){
+    let first=local_context(id);
+    if(!first){printf('%.J\n',{error:'CURRENT_UNAVAILABLE'});return 1;}
+    if(context!==null){
+        if(first.context!==context){printf('%.J\n',{error:'STALE_VIDEO'});return 1;}
+        printf('%.J\n',{ok:true,context});return 0;
+    }
+    // Bounded fixed-host identity lookup only after an explicit click.
+    let result=public_check(first.video_id,true);
+    if(result?.status!='verified'){printf('%.J\n',{error:'UNVERIFIED'});return 1;}
+    let last=local_context(id);
+    if(!last||last.context!==first.context||last.video_id!==first.video_id){
+        printf('%.J\n',{error:'STALE_VIDEO'});return 1;
+    }
+    printf('%.J\n',{channel_id:result.channel_id,name:result.name,source:'current_video',context:first.context});return 0;
+}
 function main(){
+    if(length(ARGV)==2&&ARGV[0]=='--current'&&valid_device(ARGV[1]))return current_check(ARGV[1],null);
+    if(length(ARGV)==3&&ARGV[0]=='--current-guard'&&valid_device(ARGV[1])&&identity.valid_context(ARGV[2]))return current_check(ARGV[1],ARGV[2]);
     if(length(ARGV)!=1||!identity.valid_id(ARGV[0]))return 2;
     let id=ARGV[0],key=local_key(),result=key?api_check(id,key):null;
     if(!result)result=public_check(id);

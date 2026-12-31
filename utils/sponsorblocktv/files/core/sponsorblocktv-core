@@ -266,6 +266,9 @@ live_command() {
     op=$1; device=$2
     live_device_id "$device" || { live_command_unavailable; return 0; }
     case "$op" in
+        channel-context)
+            [ "$#" = 2 ] || { live_command_unavailable; return 0; }
+            set -- --json channel-context "$device";;
         status)
             [ "$#" = 3 ] && live_ticket_id "$3" || { live_command_unavailable; return 0; }
             set -- --json command status "$device" "$3";;

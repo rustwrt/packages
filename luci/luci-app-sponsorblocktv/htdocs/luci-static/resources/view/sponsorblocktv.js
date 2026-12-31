@@ -1067,7 +1067,7 @@ function animatedDetails(label,children,initialOpen) {
     });
     return details;
 }
-function createLivePlayer(openAdd,nameState) {
+function createLivePlayer(openAdd,nameState,quickChannel) {
 	var cards = Object.create(null);
 	var summary = E('div', { 'class':'sbtv-live-summary', 'role': 'status', 'aria-live': 'polite', 'aria-busy':'true' },[E('span',{class:'sbtv-skeleton sbtv-skeleton-summary','aria-hidden':'true'})]);
     function initialCards(unavailable){
@@ -1108,6 +1108,9 @@ function createLivePlayer(openAdd,nameState) {
 		var title = E('strong', {'class':'sbtv-tv-name'}), state = E('span', {'class':'label sbtv-tv-status','role':'status','aria-live':'polite','aria-atomic':'true'}), playbackState = E('span', {'class':'sbtv-tv-playback'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer' });
 		var mediaQuality=E('span',{'class':'label sbtv-media-quality'});
 		var author = E('div', { 'class':'sbtv-author','style': 'opacity:.75;font-size:.9em' });
+        var whitelistChannel=E('button',{type:'button',class:'btn cbi-button sbtv-whitelist-current',hidden:true,click:function(){
+            if(!whitelistChannel.disabled&&typeof quickChannel==='function')quickChannel(function(){return node?.isConnected?current:{};},id);
+        }},[tr('Whitelist channel')]);
 		var image = E('img', { 'alt': tr('Video thumbnail'), 'referrerpolicy': 'no-referrer', 'style': 'width:clamp(88px,30%,140px);flex:0 0 auto;aspect-ratio:16/9;object-fit:cover;display:none' });
 		image.addEventListener('error', function() { image.style.display = 'none'; });
 		var time = E('span', { 'class':'sbtv-time','style': 'font-variant-numeric:tabular-nums' });
@@ -1595,7 +1598,7 @@ function createLivePlayer(openAdd,nameState) {
             controllerNotice.style.display=controllerNotice.textContent?'':'none';
         }
         var connectedBody = E('div',{'class':'sbtv-live-body','hidden':true,'style':'display:none'},[
-			E('div', { 'class':'sbtv-media','style': 'display:flex;gap:12px;align-items:flex-start' }, [image, E('div', { 'style': 'flex:1;min-width:0;overflow-wrap:anywhere' }, [video, E('div',{'class':'sbtv-media-meta'},[author,mediaQuality])])]),
+			E('div', { 'class':'sbtv-media','style': 'display:flex;gap:12px;align-items:flex-start' }, [image, E('div', { 'style': 'flex:1;min-width:0;overflow-wrap:anywhere' }, [video, E('div',{'class':'sbtv-media-meta'},[author,mediaQuality]),whitelistChannel])]),
 			adBox, feedbackSlots.ad, E('div', { 'class':'sbtv-timeline','style': 'margin-top:10px' }, [seekWrap, E('div', {'class':'sbtv-time-row','style':'display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:1.5em;font-size:.9em'},[time,E('div',{class:'sbtv-undo-actions'},[skipSegment,undoSegment])]),feedbackSlots.timeline,segmentLegend,segmentDetails]),
 			E('div', { 'class':'sbtv-transport','style': 'display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0' }, [previous, back10, playPause, forward10, next]),feedbackSlots.transport,
 			E('div', { 'class':'sbtv-volume','style': 'display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px' }, [mute, volume, volText, remoteToggle]),feedbackSlots.volume,
@@ -1632,6 +1635,9 @@ function createLivePlayer(openAdd,nameState) {
 			if (vid) video.href = 'https://www.youtube.com/watch?v=' + vid;
 			else video.removeAttribute('href');
 			stableText(author,vid ? (d.author || '') : '');
+            whitelistChannel.hidden=!(vid&&typeof d.current_channel_ready==='boolean'&&typeof quickChannel==='function');
+            whitelistChannel.style.display=whitelistChannel.hidden?'none':'';
+            whitelistChannel.disabled=whitelistChannel.hidden||d.current_channel_ready!==true;
 			if (image._vid !== vid) {
 				image._vid = vid;
 				image.style.display = vid ? 'block' : 'none';
@@ -2847,6 +2853,82 @@ function openWhitelistDraft(section,parent,nameOption,idOption){
         E('div',{class:'button-row sbtv-modal-footer sbtv-add-footer'},[dismiss,' ',submit]),saveStatus
     ]);
 }
+function currentWhitelistResult(reply){
+    if(reply?.source!=='current_video'||typeof reply.channel_id!=='string'||!/^UC[A-Za-z0-9_-]{22}$/.test(reply.channel_id)||
+        typeof reply.context!=='string'||!(/^[a-f0-9]{32}:[1-9][0-9]{0,19}$/).test(reply.context))return null;
+    var name=typeof reply.name==='string'?reply.name.trim():'';
+    if(!name||whitelistNameValidation(null,name)!==true)name=reply.channel_id;
+    return {id:reply.channel_id,name:name,context:reply.context};
+}
+function openCurrentWhitelist(section,parent,read,id){
+    if(parent.readonly||section._sbtvWhitelistSaving||section._sbtvWhitelistLookup||
+        !/^[a-f0-9]{32}$/.test(id)||read()?.current_channel_ready!==true)return;
+    var closed=false,busy=false,failed=false,proof=null,data=parent.data||uci;
+    var status=E('div',{role:'status','aria-live':'polite',style:'display:none;overflow-wrap:anywhere'});
+    var details=E('div',{},[]);
+    function close(){if(!busy&&!closed){closed=true;ui.hideModal();}}
+    var dismiss=E('button',{type:'button',class:'btn cbi-button',click:close},[tr('Dismiss')]);
+    function conflict(id){
+        var local=uci.sections('sponsorblocktv','whitelist')||[];
+        var pending=typeof data.sections==='function'?(data.sections('sponsorblocktv','whitelist')||[]):[];
+        if([...local,...pending].some(r=>r.id===id))return tr('This channel is already added');
+        if(local.length>=1024||pending.length>=1024)return tr('Maximum 1024 whitelisted channels.');
+        return '';
+    }
+    function message(res){
+        if(res?.error==='STALE_VIDEO')return tr('The current video changed. Try again.');
+        if(res?.error==='CURRENT_UNAVAILABLE')return tr('Confirmed current video unavailable.');
+        return tr('Could not verify current channel. Try again.');
+    }
+    var submit=E('button',{type:'button',class:'btn cbi-button cbi-button-positive important',click:async function(){
+        if(!proof||busy||closed||failed||parent.readonly||section._sbtvWhitelistSaving||read()?.current_channel_ready!==true)return;
+        var error=conflict(proof.id);
+        if(error){actionFeedback(status,error,'error',true);submit.disabled=true;return;}
+        busy=section._sbtvWhitelistSaving=true;dismiss.disabled=true;buttonBusy(submit,true,tr('Saving...'));
+        var saving=false;
+        try{
+            // Recheck the exact video generation after user confirmation;
+            // this second request is local-only and never fetches media.
+            var res=await fs.exec('/usr/sbin/sponsorblocktv-channel-check',['--current-guard',id,proof.context]);
+            var answer;try{answer=JSON.parse(res.stdout||'{}');}catch(e){}
+            if(res.code!==0||answer?.ok!==true||answer.context!==proof.context||read()?.current_channel_ready!==true){
+                actionFeedback(status,message(answer),'error',true);proof=null;return;
+            }
+            error=conflict(proof.id);
+            if(error){actionFeedback(status,error,'error',true);proof=null;return;}
+            saving=true;
+            var sid=data.add('sponsorblocktv','whitelist');
+            data.set('sponsorblocktv',sid,'name',proof.name);
+            data.set('sponsorblocktv',sid,'id',proof.id);
+            await data.save();await refreshGrid(section,parent);
+            proof=null;
+            actionFeedback(status,tr('Channel added. Save & Apply to activate.'),'success',true);
+        }catch(e){
+            failed=saving;proof=null;
+            actionFeedback(status,saving?tr('Unable to confirm channel save. Reload the page before retrying.'):tr('Could not verify current channel. Try again.'),'error',true);
+        }finally{
+            busy=section._sbtvWhitelistSaving=false;dismiss.disabled=false;
+            buttonBusy(submit,false,tr('Save'));submit.disabled=!proof||failed||closed;
+        }
+    }},[tr('Save')]);
+    submit.disabled=true;
+    ui.showModal(tr('Whitelist current channel'),[details,status,E('div',{class:'button-row sbtv-modal-footer'},[dismiss,' ',submit])]);
+    actionFeedback(status,tr('Verifying channel...'),'busy',true);
+    var task=Promise.resolve().then(()=>fs.exec('/usr/sbin/sponsorblocktv-channel-check',['--current',id])).then(function(res){
+        if(closed||!details.isConnected)return;
+        var reply;try{reply=JSON.parse(res.stdout||'{}');}catch(e){}
+        if(res.code!==0||!(proof=currentWhitelistResult(reply))||read()?.current_channel_ready!==true){
+            proof=null;actionFeedback(status,message(reply),'error',true);return;
+        }
+        var error=conflict(proof.id);
+        if(error){proof=null;actionFeedback(status,error,'error',true);return;}
+        details.replaceChildren(E('p',{},[tr('Channel name')+': '+proof.name]),E('p',{},[tr('Channel ID')+': '+proof.id]),E('p',{},[tr('Exclude this channel from automatic segment skipping.')]));
+        actionFeedback(status,tr('Channel verified.'),'success',true);submit.disabled=false;
+    }).catch(function(){
+        if(!closed&&details.isConnected)actionFeedback(status,tr('Could not verify current channel. Try again.'),'error',true);
+    }).finally(function(){if(section._sbtvWhitelistLookup===task)section._sbtvWhitelistLookup=null;});
+    section._sbtvWhitelistLookup=task;return task;
+}
 function validateDeviceField(field,kind,force) {
     var value=String(field.value||'').trim(), message='';
     if(kind==='code'){
@@ -3395,6 +3477,7 @@ return view.extend({
         var whitelistIdOption=o;
         deferSectionValidation(s);
         s.handleAdd=function(){return openWhitelistDraft(this,m,whitelistNameOption,whitelistIdOption);};
+        var whitelistSection=s;
         var scanButton, scanBusy = false;
         var scanNetworkInfo=E('div',{class:'sbtv-scan-networks','aria-live':'polite'},[tr('LAN IP ranges unavailable. Check the router LAN settings.')]);
         var scanScopeLoading=false,scanScopeEpoch=0;
@@ -3814,7 +3897,7 @@ return view.extend({
 		   render. Hooking renderContents (rather than chaining off render()
 		   only once) keeps them present when LuCI re-renders the map, e.g.
 		   when the page footer "Reset" button calls Map.reset(). */
-		var livePlayer = createLivePlayer(function() { deviceSection.handleAdd(); },nameState);
+		var livePlayer = createLivePlayer(function() { deviceSection.handleAdd(); },nameState,function(read,id){return openCurrentWhitelist(whitelistSection,m,read,id);});
         var dashboardHeading=E('div',{class:'sbtv-dashboard-heading'});
         var corePanel=createCorePanel();
         refreshTVsAfterAdd=async function(){

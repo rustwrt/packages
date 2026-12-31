@@ -614,5 +614,12 @@
   "Mark only": "Chỉ đánh dấu",
   "Ignore": "Không xử lý",
   "Mark only shows the range without auto-skipping.": "Chỉ đánh dấu hiển thị đoạn, không tự động bỏ qua.",
-  "Update Core to use Mark only.": "Cập nhật Core để dùng Chỉ đánh dấu."
+  "Update Core to use Mark only.": "Cập nhật Core để dùng Chỉ đánh dấu.",
+  "Whitelist channel": "Thêm kênh vào danh sách cho phép",
+  "Whitelist current channel": "Thêm kênh đang phát",
+  "The current video changed. Try again.": "Video hiện tại đã thay đổi. Vui lòng thử lại.",
+  "Confirmed current video unavailable.": "Không có video hiện tại đã xác nhận.",
+  "Could not verify current channel. Try again.": "Không thể xác minh kênh hiện tại. Vui lòng thử lại.",
+  "Channel added. Save & Apply to activate.": "Đã thêm kênh. Lưu & Áp dụng để kích hoạt.",
+  "Exclude this channel from automatic segment skipping.": "Không tự động bỏ qua các phân đoạn video của kênh này."
 }

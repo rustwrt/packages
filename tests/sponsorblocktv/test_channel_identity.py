@@ -34,6 +34,20 @@ let deep='<script>var ytInitialData = {"contents":'+nested+',"metadata":'+metada
 check(m.public_identity(deep,200,id)?.name=='Deep root','deep unrelated metadata ignored');
 check(m.public_identity('<script>var ytInitialData = {"contents": [oops], "metadata":'+metadata+'};</script>',200,id)==null,'malformed unrelated subtree fails');
 check(m.public_identity('<script>var ytInitialData = {"metadata":'+metadata+',"metadata":'+metadata+'};</script>',200,id)==null,'duplicate root metadata rejected');
+let vid='abcdefghijk', context='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1';
+function watch(v,c,a){return '<script>var ytInitialPlayerResponse = '+sprintf('%.J',{videoDetails:{videoId:v,channelId:c,author:a},suggestions:{channelId:id}})+';</script>';}
+check(m.valid_video(vid)&&m.valid_context(context)&&!m.valid_video('../bad'),'video and proof shape');
+check(!m.valid_context('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0')&&!m.valid_context('bad:1'),'bad proof shape');
+check(m.current_video_identity(watch(vid,id,'Actual uploader'),200,vid)?.channel_id==id,'exact video and UC identity');
+check(m.current_video_identity(watch('zzzzzzzzzzz',id,'Wrong'),200,vid)==null,'wrong video');
+check(m.current_video_identity(watch(vid,'bad!','Wrong'),200,vid)==null,'bad UC id');
+check(m.current_video_identity(watch(vid,other,'Different uploader'),200,vid)?.channel_id==other,'nested suggestion not trusted');
+check(m.current_video_identity(watch(vid,id,'bad\nname'),200,vid)?.name=='','unsafe name blank');
+check(m.current_video_identity(watch(vid,id,'A'),403,vid)==null,'HTTP status');
+check(m.current_video_identity(watch(vid,id,'A')+watch(vid,id,'B'),200,vid)==null,'ambiguous watch response');
+let details=sprintf('%.J',{videoId:vid,channelId:id,author:'Fixture'});
+check(m.current_video_identity('<script>var ytInitialPlayerResponse = {"videoDetails":'+details+',"videoDetails":'+details+'};</script>',200,vid)==null,'duplicate videoDetails');
+check(m.current_video_identity('<script>var ytInitialPlayerResponse = {"metadata":{"videoDetails":'+details+'}};</script>',200,vid)==null,'nested videoDetails not proof');
 printf('PASS\n');
 ''',encoding='utf-8')
             r=subprocess.run([UCODE,str(p/'fixture.uc')],cwd=p,text=True,capture_output=True,timeout=10)
@@ -93,3 +107,52 @@ export {popen};
                     elif source:
                         import json
                         self.assertEqual(json.loads(r.stdout),{'error':source})
+    def test_current_channel_cli_bound_to_context(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)
+            shutil.copyfile(LIB/'channel-identity.uc',p/'channel-identity.uc')
+            src=(LIB.parent/'sponsorblocktv-channel-check').read_text(encoding='utf8')
+            for a,b in [("import * as fs from 'fs';","import * as fs from './fs-mock.uc';"),
+                        ("'/usr/lib/sponsorblocktv/http.uc'","'./http-mock.uc'"),
+                        ("'/usr/lib/sponsorblocktv/channel-identity.uc'","'./channel-identity.uc'"),
+                        ("let uloop=require('uloop');","let uloop={init:()=>null,run:()=>null,end:()=>null};")]:
+                self.assertEqual(src.count(a),1);src=src.replace(a,b)
+            (p/'cli.uc').write_text(src,encoding='utf8')
+            (p/'http-mock.uc').write_text("function get_json(x){die('no API key or generic API path for current lookup');} export {get_json};",encoding='utf8')
+            (p/'fs-mock.uc').write_text(r"""
+let n=0,vid='video123456',id='UCabcdefghijklmnopqrstuv',ctx='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1';
+function popen(command,mode){
+  let scenario=getenv('TEST_MODE'),body='',matched='exec /usr/sbin/sponsorblocktv-command channel-context '+'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  if(command==matched){
+    n++;
+    if(scenario=='invalid')die('invalid device touched IPC');
+    let context=scenario=='stale'&&n>1?'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:2':ctx;
+    body=scenario=='offline'?'{"v":1,"ok":false,"error":{"code":"OFFLINE"}}':sprintf('%.J',{v:1,ok:true,result:{context,video_id:vid}});
+  }else{
+    if(scenario=='guard'||scenario=='stale_guard'||scenario=='offline'||scenario=='invalid')die('unexpected network');
+    if(index(command,'https://www.youtube.com/watch?v='+vid)<0||index(command,'youtube.com/channel/')>=0||index(command,'X-Goog-Api-Key')>=0)die('wrong scope');
+    let actual=scenario=='wrong_video'?'zzzzzzzzzzz':vid;
+    body='<script>var ytInitialPlayerResponse = '+sprintf('%.J',{videoDetails:{videoId:actual,channelId:id,author:'Verified fixture'}})+';</script>200';
+  }
+  let done=false;return {read:(n)=>{if(done)return '';done=true;return body;},close:()=>0};
+}
+export {popen};
+""",encoding='utf8')
+            import json
+            device='b'*32;context='a'*32+':1'
+            for scenario,args,rc,error in [
+                ('ok',['--current',device],0,None),
+                ('stale',['--current',device],1,'STALE_VIDEO'),
+                ('wrong_video',['--current',device],1,'UNVERIFIED'),
+                ('offline',['--current',device],1,'CURRENT_UNAVAILABLE'),
+                ('guard',['--current-guard',device,context],0,None),
+                ('stale_guard',['--current-guard',device,'a'*32+':2'],1,'STALE_VIDEO'),
+                ('invalid',['--current','bad!'],2,None)]:
+                with self.subTest(scenario=scenario):
+                    r=subprocess.run([UCODE,str(p/'cli.uc'),*args],cwd=p,env={**os.environ,'TEST_MODE':scenario},text=True,capture_output=True,timeout=10)
+                    self.assertEqual(r.returncode,rc,r.stdout+r.stderr)
+                    self.assertNotIn('video123456',r.stdout+r.stderr)
+                    self.assertNotIn(device,r.stdout+r.stderr)
+                    if error:self.assertEqual(json.loads(r.stdout),{'error':error})
+                    elif scenario=='ok':self.assertEqual(json.loads(r.stdout),{'channel_id':'UCabcdefghijklmnopqrstuv','name':'Verified fixture','source':'current_video','context':context})
+                    elif scenario=='guard':self.assertEqual(json.loads(r.stdout),{'ok':True,'context':context})

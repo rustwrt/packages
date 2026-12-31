@@ -12,6 +12,12 @@
         "/usr/sbin/sponsorblocktv-channel-check *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-channel-check --current *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-channel-check --current-guard *": [
+          "exec"
+        ],
         "/etc/init.d/sponsorblocktv running": [
           "exec"
         ],

@@ -77,7 +77,7 @@ function value_end(s,start){
     }
     return i;
 }
-function root_metadata(raw){
+function root_member(raw,member){
     let n=length(raw),i=ws(raw,0),metadata=null,seen=false;
     if(substr(raw,i,1)!='{')return null;i=ws(raw,i+1);
     if(substr(raw,i,1)=='}')return null;
@@ -86,7 +86,7 @@ function root_metadata(raw){
         let key;try{key=json(substr(raw,i,end-i));}catch(e){return null;}
         i=ws(raw,end);if(substr(raw,i,1)!=':')return null;
         let start=ws(raw,i+1);end=value_end(raw,start);if(end<0)return null;
-        if(key=='metadata'){
+        if(key==member){
             if(seen||end-start>65536)return null;seen=true;
             try{metadata=json(substr(raw,start,end-start));}catch(e){return null;}
         }
@@ -109,9 +109,27 @@ function public_identity(body,status,id){
     let raw=replace(substr(tail,0,end),/^\s+|\s+$/g,'');
     if(substr(raw,-1)==';')raw=substr(raw,0,length(raw)-1);
     try{
-        let metadata=root_metadata(raw),m=metadata?.channelMetadataRenderer;
+        let metadata=root_member(raw,'metadata'),m=metadata?.channelMetadataRenderer;
         if(type(m)!='object'||m.externalId!==id)return null;
         return {status:'verified',channel_id:id,name:clean_name(m.title),source:'public'};
     }catch(e){return null;}
 }
-export {valid_id,api_identity,public_identity,MAX_PUBLIC_BODY};
+function valid_video(id){return type(id)=='string'&&!!match(id,/^[A-Za-z0-9_-]{11}$/);}
+function valid_context(v){return type(v)=='string'&&!!match(v,/^[a-f0-9]{32}:[1-9][0-9]{0,19}$/);}
+function current_video_identity(body,status,video){
+    if(!valid_video(video)||status!=200||type(body)!='string'||length(body)>MAX_PUBLIC_BODY)return null;
+    let marker='var ytInitialPlayerResponse = ',at=index(body,marker);
+    if(at<0)return null;
+    let from=max(0,at-512);
+    if(!match(substr(body,from,at-from),/<script(\s[^<>]*)?>[ \t\r\n]*$/))return null;
+    let tail=substr(body,at+length(marker)),end=index(tail,'</script>');
+    if(end<0||end>MAX_PUBLIC_BODY||index(tail,marker)>=0)return null;
+    let raw=replace(substr(tail,0,end),/^\s+|\s+$/g,'');
+    if(substr(raw,-1)==';')raw=replace(substr(raw,0,length(raw)-1),/\s+$/g,'');
+    try{
+        let d=root_member(raw,'videoDetails');
+        if(type(d)!='object'||d.videoId!==video||!valid_id(d.channelId))return null;
+        return {status:'verified',channel_id:d.channelId,name:clean_name(d.author),source:'current_video'};
+    }catch(e){return null;}
+}
+export {valid_id,api_identity,public_identity,MAX_PUBLIC_BODY,valid_video,valid_context,current_video_identity};
