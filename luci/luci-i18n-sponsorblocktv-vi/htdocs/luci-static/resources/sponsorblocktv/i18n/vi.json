@@ -384,13 +384,6 @@
   "No recorded updates": "Chưa có lịch sử cập nhật",
   "Updated": "Đã cập nhật",
   "Restored": "Đã khôi phục",
-  "Stop the service before restoring a previous Core.": "Dừng dịch vụ trước khi khôi phục Core cũ.",
-  "Restore the previous verified Core?": "Khôi phục Core trước đã xác minh?",
-  "Restoring previous Core": "Đang khôi phục Core trước",
-  "Previous Core restored": "Đã khôi phục Core trước",
-  "Core restore failed or not confirmed": "Khôi phục Core thất bại hoặc chưa xác nhận",
-  "Restore previous Core": "Khôi phục Core trước",
-  "Turn off automatic Core updates before restoring.": "Tắt tự động cập nhật Core trước khi khôi phục.",
   "Receiver name status": "Trạng thái tên TV",
   "Receiver name not observed yet": "Chưa nhận được tên TV",
   "Receiver name absent": "TV không cung cấp tên",
@@ -612,5 +605,5 @@
   "Advanced diagnostics, safe JSON export and Debug events. No extra polling or logging.": "Chẩn đoán nâng cao, xuất JSON an toàn và sự kiện debug. Không tăng truy vấn hay ghi log.",
   "Optional for whitelist channel lookup; otherwise uses public metadata.": "Tùy chọn cho tra cứu kênh whitelist; nếu trống, dùng metadata công khai.",
   "TV must share a listed LAN subnet. Isolation or blocked multicast can prevent discovery. Use a TV code if needed.": "TV phải cùng dải LAN đã liệt kê. Cách ly mạng hoặc chặn multicast có thể ngăn tìm thấy. Dùng mã TV nếu cần.",
-  "Enter Screen ID to verify automatically. Press Enter to retry.": "Nhập Screen ID để tự xác minh. Nhấn Enter để thử lại."
+  "Screen ID is verified automatically.": "Screen ID được xác minh tự động."
 }

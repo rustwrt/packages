@@ -18,7 +18,9 @@ activation. No unsigned fallback or user-supplied URL/executable is allowed.
 Verified releases are stored immutably by manifest SHA256. The high-water
 sequence is monotonic. Renewal of identical signed binaries does not replace the
 running Core. The manager preserves the old current release until a successful
-activation; previous remains available for deliberate local rollback.
+activation. After successful activation, the manager removes unused, verified
+older releases when their executable paths are no longer in use. A failed
+activation retains the previous working Core; no manual Core rollback is offered.
 
 ## Automatic update and running-engine handoff
 

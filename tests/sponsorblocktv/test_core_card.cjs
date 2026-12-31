@@ -133,8 +133,8 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  const dates=all.filter(n=>n.attrs.class==='sbtv-core-history-date'); assert.equal(dates.length,3);assert(dates.every(n=>n.textContent.length>0));
  assert.equal((history.textContent.match(/0\.2\.0-r1 → 0\.2\.0-r2/g)||[]).length,1);
  assert(all.some(n=>n.tag==='details'&&n.attrs.class==='sbtv-core-history'&&flatten(n).some(x=>x.attrs.class==='sbtv-live-icon')));
- assert(nodes.get('sbtv-core-rollback').disabled);
- value={...value,auto_update:false};assert(await app.coreReadiness(true));assert(!nodes.get('sbtv-core-rollback').disabled);assert.equal(history.children.length,1);
+ assert(!nodes.has('sbtv-core-rollback'));assert(!history.textContent.includes('Restore previous Core'));
+ value={...value,auto_update:false};assert(await app.coreReadiness(true));assert(!nodes.has('sbtv-core-rollback'));assert.equal(history.children.length,1);
  value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}; await app.coreReadiness(true);assert.equal(history.children.length,0);
  await nodes.get('sbtv-core-check').attrs.click();
  assert(calls.some(([p,c])=>p.endsWith('install-deps')&&c==='check-now'));

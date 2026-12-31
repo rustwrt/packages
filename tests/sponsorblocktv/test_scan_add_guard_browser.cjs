@@ -54,14 +54,14 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+sou
     }};
     const rpc={declare:()=>()=>Promise.resolve({devices:[]})},poll={add(){},remove(){}},L={resource:s=>s},ui={showModal(){},hideModal(){},addNotification(){}};
     const app=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,os,rpc,uci,poll,L,ui);
-    const main=q('main');main.append(app.pairBox,app.discoverBox,app.confirmBox);app.discoverBox.open=true;app.setPairMethod('pair',false);
+    const main=q('main');main.append(app.pairBox,app.discoverBox,app.confirmBox);check(app.discoverBox.open,'scan scope visible initially');app.setPairMethod('pair',false);
     await wait(()=>q('.sbtv-scan-networks').textContent.includes('192.168.250.0/24'),'read-only scope displayed');
     check(q('.sbtv-scan-scope-warning').textContent.includes('Same local network required')&&q('.sbtv-scan-networks').textContent.includes('10.0.2.0/23')&&!q('.sbtv-scan-networks').textContent.includes('0.0.0.0/0')&&!q('.sbtv-scan-networks').textContent.includes('bad;echo')&&!q('.sbtv-scan-networks').textContent.includes('192.168.250.7/24')&&scans===0,'scope display validates CIDRs without scanning');
     const panel=()=>q('#sbtv-confirm-panel'),visible=()=>panel().style.display!=='none',name=()=>q('#sbtv-manual-name'),status=()=>q('#sbtv-confirm-status'),submit=()=>q('#sbtv-confirm-submit'),back=()=>q('#sbtv-confirm-back').click(),rowButton=()=>q('.sbtv-discover-device button'),force=()=>rowButton().dispatchEvent(new MouseEvent('click'));
     const above=(a,b)=>a.getBoundingClientRect().height>0&&a.getBoundingClientRect().bottom<=b.getBoundingClientRect().top+1;
     check(above(q('#sbtv-pair-instructions'),q('#sbtv-pair-code')),'pair instructions precede input');
     app.setPairMethod('manual',false);
-    check(above(q('#sbtv-manual-instructions'),q('#sbtv-manual-screen')),'manual instructions precede input');
+    check(above(q('#sbtv-manual-instructions'),q('#sbtv-manual-screen')),'manual instructions precede input');check(!q('#sbtv-manual-instructions').textContent.includes('Press Enter to retry'),'no redundant retry prompt');
     check(!q('#sbtv-manual-submit'),'no Next button');
     app.setPairMethod('pair',false);
     const enterCode=()=>{app.setPairMethod('pair',false);const f=q('#sbtv-pair-code');f.value='123456789012';f.dispatchEvent(new Event('input',{bubbles:true}));};
