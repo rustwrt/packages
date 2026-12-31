@@ -56,7 +56,7 @@ const epath=process.env.CHROMIUM_PATH;
       controls:[...q('#sbtv-control-actions').querySelectorAll('button')].every(n=>n.disabled),
       liveName:q('.sbtv-live-placeholder .sbtv-tv-name').textContent,
       noConnection:!live.panel.textContent.match(/Connected|Disconnected|Playing/),
-      addDisabled:live.panel.querySelector('.sbtv-section-header button').disabled,
+      addDisabled:live.panel.querySelector('.sbtv-live-header-actions button.cbi-button-action').disabled,
       editLocked:map.inert,
       autoUnknown:setting._sbtvAutoToggle.indeterminate&&setting._sbtvAutoToggle.disabled,
       footerLocked:q('.cbi-page-actions').inert,

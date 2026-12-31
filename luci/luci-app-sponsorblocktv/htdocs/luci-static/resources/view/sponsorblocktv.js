@@ -3587,7 +3587,7 @@ return view.extend({
             var readonly=this.readonly!=null?this.readonly:this.map.readonly,busy=false,token=null;
             var feedback=E('div',{role:'status'}),controls=[];
             function say(text){feedback.textContent=tr(text);}
-            function btn(label,fn){var b=E('button',{type:'button',class:'btn cbi-button cbi-button-action',disabled:readonly,click:fn},[tr(label)]);controls.push(b);return b;}
+            function btn(label,fn){var b=E('button',{type:'button',class:'btn cbi-button cbi-button-action',click:fn},[tr(label)]);b.disabled=!!readonly;controls.push(b);return b;}
             function invalidate(){token=null;restore.disabled=true;}
             async function run(path,args){if(busy||readonly)return null;busy=true;controls.forEach(b=>b.disabled=true);restore.disabled=true;try{var r=await fs.exec(path,args);return JSON.parse(r.stdout||'{}');}catch(e){say('Backup unavailable. Check service and storage.');return null;}finally{busy=false;controls.forEach(b=>b.disabled=readonly);restore.disabled=readonly||!token;}}
             async function call(args){return run('/usr/sbin/sponsorblocktv-backup',args);}
