@@ -567,5 +567,8 @@
   "Review the reported TV name or enter a custom name.": "Kiểm tra tên TV được báo cáo hoặc nhập tên tùy chỉnh.",
   "TV name unavailable. Enter a name or leave blank to use the default.": "Không lấy được tên TV. Nhập tên hoặc để trống để dùng tên mặc định.",
   "Checking TV name...": "Đang kiểm tra tên TV...",
+  "Verifying Screen ID...": "Đang xác minh Screen ID...",
+  "Could not verify Screen ID. Check the ID or open YouTube on the TV, then retry.": "Không thể xác minh Screen ID. Kiểm tra mã hoặc mở YouTube trên TV rồi thử lại.",
+  "Enter the Screen ID of your TV. It will be verified automatically. Press Enter to retry.": "Nhập Screen ID của TV. Mã sẽ được tự động xác minh. Nhấn Enter để thử lại.",
   "Scan result expired or incomplete; rescan": "Kết quả quét đã hết hạn hoặc chưa hoàn tất; hãy quét lại."
 }

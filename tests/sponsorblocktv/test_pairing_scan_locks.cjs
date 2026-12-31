@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const code=src.slice(src.indexOf('var pairingBusy = false, manualBusy = false'),src.indexOf('// Validate only the active method'));
-const fields=['sbtv-add-method','sbtv-pair-submit','sbtv-manual-submit','sbtv-close-device','sbtv-scan-button','sbtv-pair-code','sbtv-manual-screen','sbtv-manual-name','sbtv-manual-offset'];
+const fields=['sbtv-add-method','sbtv-pair-submit','sbtv-close-device','sbtv-scan-button','sbtv-pair-code','sbtv-manual-screen','sbtv-manual-name','sbtv-manual-offset'];
 const nodes=Object.fromEntries(fields.map(k=>[k,{disabled:false}]));
 const ready={disabled:false,_sbtvScanEligible:true,_sbtvUnavailable:false},blocked={disabled:true,_sbtvScanEligible:true,_sbtvUnavailable:true},pending={disabled:true,_sbtvScanEligible:false};
 const d={getElementById:k=>nodes[k],querySelectorAll:()=>[ready,blocked,pending]};

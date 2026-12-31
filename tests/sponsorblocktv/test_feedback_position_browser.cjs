@@ -23,7 +23,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   let state={devices:[tv]}, resolveSend,resolveStatus,policyReject,commandCalls=0,policyCalls=0;
   const response=result=>({code:0,stdout:JSON.stringify({v:1,ok:true,result})});
   const fs={exec:(cmd,args)=>{
-   if(cmd.endsWith('sponsorblocktv-command')){commandCalls++;if(args[0]==='send')return new Promise(r=>resolveSend=()=>r(response({accepted:true,command_id:ticket})));return new Promise(r=>resolveStatus=()=>r(response({command_id:ticket,state:'unconfirmed'})));}
+   if(cmd.endsWith('sponsorblocktv-command')){commandCalls++;if(args[0]==='send')return new Promise(r=>resolveSend=()=>r(response({accepted:true,command_id:ticket})));return new Promise(r=>resolveStatus=(state='unconfirmed')=>r(response({command_id:ticket,state})));}
    if(cmd.endsWith('sponsorblocktv-debug-events'))return Promise.resolve({code:0,stdout:JSON.stringify({ok:true,result:args[0]==='read'?{active:false,records:[{ordinal:1,event:'adPlaying',fields:[]}]}:{}})});
    throw Error('unexpected fixture call');
   }};
@@ -41,18 +41,23 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   async function command(group,selector,trigger,transition){
    resolveSend=null;resolveStatus=null;trigger();
    await wait(()=>resolveSend,'send');
-   check(feedback.textContent.includes('Sending command')&&feedback.parentNode.dataset.commandGroup===group,'sending '+group);
-   const actionGroup=q(selector);
-   check(after(actionGroup,feedback),'geometry '+group+' '+JSON.stringify([rect(actionGroup).toJSON(),rect(feedback).toJSON(),getComputedStyle(actionGroup).display]));
-   if(group!=='remote')check(rect(feedback).bottom<=rect(controller).top+1,'before expanded controllers '+group);
+   const actionGroup=q(selector),control=q('.sbtv-live-card button[aria-busy=true],.sbtv-live-card input[aria-busy=true]');
+   check(control&&control.disabled,'selected control busy and disabled '+group);
+   if(control.tagName==='BUTTON')check(control.querySelector('.sbtv-action-spinner'),'spinner in selected button '+group);
+   check(!feedback.textContent&&rect(feedback).height===0&&feedback.parentNode.dataset.commandGroup===group,'silent dispatch '+group);
    resolveSend();await wait(()=>resolveStatus,'status');
-   check(feedback.textContent.includes('Waiting for TV response'),'waiting '+group);
+   check(!feedback.textContent&&rect(feedback).height===0&&control.getAttribute('aria-busy')==='true','silent wait '+group);
    const before=feedback.parentNode;await live.refresh();
    check(feedback.parentNode===before&&q('.sbtv-command-feedback')===feedback,'same node while polling');
-   if(transition){await transition();check(feedback.parentNode.dataset.commandGroup==='fallback'&&rect(feedback).height>0,'visible fallback '+group);}
+   if(transition){await transition();check(feedback.parentNode.dataset.commandGroup==='fallback'&&rect(feedback).height===0,'quiet fallback '+group);}
    resolveStatus();await wait(()=>feedback.textContent.includes('TV did not confirm'),'unconfirmed');
+   check(!control.hasAttribute('aria-busy'),'clear busy state '+group);
    check(document.querySelectorAll('.sbtv-command-feedback').length===1,'one feedback only');
    check(rect(feedback).height>0,'failure visible');
+   if(!transition){
+    check(after(actionGroup,feedback),'failure geometry '+group);
+    if(group!=='remote')check(rect(feedback).bottom<=rect(controller).top+1,'before expanded controllers '+group);
+   }
   }
   await command('transport','.sbtv-transport',()=>btn('Pause').click());
   const seek=q('.sbtv-seek-input');await command('timeline','.sbtv-time-row',()=>{seek.value='70';seek.dispatchEvent(new Event('change'));});
@@ -62,7 +67,17 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   state.devices=[tv];await live.refresh();await tick();check(feedback.parentNode.dataset.commandGroup==='fallback','no jump on reconnect');
   state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:5,ad_duration:15}];await live.refresh();await tick();
   await command('ad','.sbtv-ad-box',()=>btn('Skip ad').click(),async()=>{state.devices=[tv];await live.refresh();await tick();});
-  check(commandCalls===10,'one send/status per command');
+  // Next specifically: double-click while waiting must not issue another command,
+  // and confirmed success leaves no extra announcement or spinner.
+  state.devices=[tv];await live.refresh();await tick();resolveSend=null;resolveStatus=null;
+  const next=btn('Next');next.click();await wait(()=>resolveSend,'next send');
+  check(next.disabled&&next.getAttribute('aria-busy')==='true'&&next.querySelector('.sbtv-action-spinner'),'Next busy spinner');
+  check(!feedback.textContent&&rect(feedback).height===0,'Next silent before dispatch response');
+  next.click();resolveSend();await wait(()=>resolveStatus,'next status');
+  check(!feedback.textContent&&rect(feedback).height===0,'Next silent while waiting');
+  resolveStatus('sent');await wait(()=>!next.hasAttribute('aria-busy'),'next success');
+  check(!next.disabled&&!next.querySelector('.sbtv-action-spinner')&&!feedback.textContent&&rect(feedback).height===0,'Next success quiet');
+  check(commandCalls===12,'one send/status per command; no duplicate');
   api.serviceFeedback();check(after(q('#sbtv-control-actions'),q('#sbtv-action-feedback'))&&after(q('#sbtv-control-status'),q('#sbtv-control-actions')),'service placement');
   btn('TV settings').click();await tick();
   const rowFeedback=q('.sbtv-policy-feedback'),mode=q('select[aria-label="Controller mode"]');
@@ -87,7 +102,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'no horizontal overflow');
   return {groups:5,commandCalls,policyCalls};
  },{factory});
- assert.deepEqual(result,{groups:5,commandCalls:10,policyCalls:2});
+ assert.deepEqual(result,{groups:5,commandCalls:12,policyCalls:2});
  console.log('PASS Cá»‘c Cá»‘c feedback geometry',width,result);
  }
  } finally {if(browser)await browser.close();}

@@ -1023,11 +1023,14 @@ function createLivePlayer(openAdd,nameState) {
 		async function send(action, value, button, payload) {
 			if (busy || current.connection !== 'connected' || current.command_pending) return;
 			busy = true; activeButton = button || null;
+            var activeControl = button || (action==='seek'?seek:action==='volume'?volume:null);
             feedbackGroup=action==='skip_ad'?'ad':action==='seek'||action==='skip_segment'?'timeline':
                 action==='volume'||action==='mute'?'volume':action==='dpad'?'remote':'transport';
             locateFeedback();
-            actionFeedback(feedback,tr('Sending command...'),'busy',true);
-            if (button) button.setAttribute('aria-busy', 'true');
+            // The active control already shows its busy state. Keep the
+            // feedback slot empty until a command actually needs attention.
+            clearFeedback(feedback);
+            if (activeControl) activeControl.setAttribute('aria-busy', 'true');
 			updateControls();
 			try {
                 var result=await correlateTVCommand(id,action,Math.round(value||0),payload||'',
@@ -1035,14 +1038,14 @@ function createLivePlayer(openAdd,nameState) {
                     sendLiveCommand,
                     function(){return typeof window.performance?.now==='function'?window.performance.now():Date.now();},
                     function(ms){return new Promise(function(resolve){window.setTimeout(resolve,ms);});},
-                    function(){actionFeedback(feedback,tr('Waiting for TV response...'),'busy',true);});
+                    function(){});
                 if(result.kind==='success')clearFeedback(feedback);
                 else actionFeedback(feedback,tr(result.message),result.kind);
             } catch (err) {
                 actionFeedback(feedback,tr('Command not confirmed. Check TV status.'),'warning');
             } finally {
                 busy = false; activeButton = null;
-                if (button) button.removeAttribute('aria-busy');
+                if (activeControl) activeControl.removeAttribute('aria-busy');
                 updateControls();
             }
 		}
@@ -2321,9 +2324,10 @@ async function updateControlButtons() {
 
 var pairingBusy = false, manualBusy = false, discoveryBusy = false, scanActive = false;
 var confirmationDraft=null, completedScanNames=new Map();
+var manualLookupEpoch=0, manualLookupTimer=null, manualLookupQueued=null, manualLookupActive=null;
 function deviceActionBusy() { return pairingBusy || manualBusy || discoveryBusy; }
 function lockDeviceModal(locked) {
-    ['sbtv-add-method', 'sbtv-pair-submit', 'sbtv-manual-submit', 'sbtv-close-device', 'sbtv-scan-button', 'sbtv-pair-code', 'sbtv-manual-screen', 'sbtv-manual-name', 'sbtv-manual-offset', 'sbtv-confirm-submit', 'sbtv-confirm-back'].forEach(function(id) {
+    ['sbtv-add-method', 'sbtv-pair-submit', 'sbtv-close-device', 'sbtv-scan-button', 'sbtv-pair-code', 'sbtv-manual-screen', 'sbtv-manual-name', 'sbtv-manual-offset', 'sbtv-confirm-submit', 'sbtv-confirm-back'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.disabled = id==='sbtv-scan-button' ? (locked||scanActive) : (locked||(id==='sbtv-confirm-submit'&&!!confirmationDraft?.finished));
     });
@@ -2532,11 +2536,11 @@ function validateDeviceField(field,kind,force) {
     var value=String(field.value||'').trim(), message='';
     if(kind==='code'){
         if(!value)message=tr('This field is required.');
-        else if(!/^\d{12}$/.test(value.replace(/\s/g,'')))message=tr('Enter all 12 digits.');
+        else if(!/^\d{12}$/.test(value.replace(/[\s-]/g,'')))message=tr('Enter all 12 digits.');
     }else if(kind==='screen'){
         if(!value)message=tr('This field is required.');
-        else if(!/^[A-Za-z0-9_-]{8,128}$/.test(value) || (uci.sections('sponsorblocktv','device')||[]).some(function(d){return d.screen_id===value;}))
-            message=tr('Invalid or duplicate Screen ID.');
+        else if(!/^[A-Za-z0-9_-]{8,128}$/.test(value))message=tr('Enter a valid Screen ID (8-128 letters, numbers, _ or -)');
+        else if((uci.sections('sponsorblocktv','device')||[]).some(function(d){return d.screen_id===value;}))message=tr('This Screen ID is already added');
     }else if(kind==='offset'){
         if(value && (!/^-?\d+$/.test(value)||Number(value)<-10000||Number(value)>10000))
             message=tr('Enter an offset from -10000 to 10000 ms.');
@@ -2552,6 +2556,7 @@ function fieldErrorHint(id) {
 }
 function setPairMethod(method, animate) {
     if(confirmationDraft)return;
+    cancelManualLookup();
     var manual = method === 'manual';
     ['sbtv-pair-code','sbtv-manual-screen','sbtv-manual-name','sbtv-manual-offset'].forEach(function(id){
         var f=document.getElementById(id);
@@ -2559,8 +2564,9 @@ function setPairMethod(method, animate) {
     });
     var select = document.getElementById('sbtv-add-method');
     if (select) select.value = manual ? 'manual' : 'pair';
-    ['fields', 'submit', 'instructions'].forEach(function(part) {
-        document.getElementById('sbtv-pair-' + part).style.display = manual || part === 'submit' ? 'none' : '';
+    document.getElementById('sbtv-pair-submit').style.display='none';
+    ['fields','instructions'].forEach(function(part) {
+        document.getElementById('sbtv-pair-' + part).style.display = manual ? 'none' : '';
         document.getElementById('sbtv-manual-' + part).style.display = manual ? '' : 'none';
     });
     if(!manual){
@@ -2649,6 +2655,7 @@ function validateDraftIdentity(id){
     return '';
 }
 function closeDeviceConfirmation(){
+    cancelManualLookup();
     confirmationDraft=null;
     var confirm=document.getElementById('sbtv-confirm-panel');
     if(confirm)confirm.style.display='none';
@@ -2660,6 +2667,7 @@ function openDeviceConfirmation(draft){
     var error=validateDraftIdentity(draft.id);
     if(error)throw new Error(error);
     if((uci.sections('sponsorblocktv','device')||[]).filter(d=>String(d.screen_id||'').trim()).length>=64)throw new Error(tr('Maximum 64 configured TVs'));
+    cancelManualLookup();
     confirmationDraft={...draft,finished:false};
     var name=document.getElementById('sbtv-manual-name'),offset=document.getElementById('sbtv-manual-offset');
     name.value=draft.name||'';offset.value='0';
@@ -2669,7 +2677,9 @@ function openDeviceConfirmation(draft){
     clearFeedback(document.getElementById('sbtv-confirm-status'));
     ['sbtv-device-pair-panel','sbtv-device-discover-panel'].forEach(id=>{var n=document.getElementById(id);if(n)n.style.display='none';});
     panel.style.display='';
-    // The caller releases the acquisition lock in finally. Do not autofocus on mobile.
+    // Pair/scan release the acquisition lock in finally; a read-only manual
+    // lookup has no mutation lock, so enable the new confirmation now.
+    if(!deviceActionBusy())lockDeviceModal(false);
     return true;
 }
 async function confirmDeviceDraft(){
@@ -2700,24 +2710,68 @@ async function confirmDeviceDraft(){
         actionFeedback(status,safeUIMessage(err?.message,['Open YouTube on the TV and retry or use a TV code.','Unable to start Cast connection. Use the TV code.','Unable to obtain YouTube Screen ID. Open YouTube on the TV or use the TV code.','Multiple Screen IDs reported for one receiver. Pair using the TV code.','Scan incomplete. Rescan or pair using the TV code.','Scan result expired or incomplete; rescan','Invalid or duplicate Screen ID.','Maximum 64 configured TVs'],'Unable to confirm TV save. Reload the list before retrying.'),'error',true);
     }finally{manualBusy=false;buttonBusy(submit,false,tr('Add TV'));lockDeviceModal(false);}
 }
-async function beginManualDevice(){
-    if(deviceActionBusy()||confirmationDraft||!sbtvCoreReady)return;
-    var field=document.getElementById('sbtv-manual-screen'),status=document.getElementById('sbtv-pair-status');
-    if(validateDeviceField(field,'screen',true)){field.focus();return;}
+// Read-only lookup starts only after an input pause (or Enter). Never
+// serialize partial keystrokes into multiple concurrent YouTube requests.
+function cancelManualLookup(){
+    if(manualLookupTimer!==null)window.clearTimeout(manualLookupTimer);
+    manualLookupTimer=null;manualLookupQueued=null;manualLookupEpoch++;
+    var field=document.getElementById('sbtv-manual-screen');
+    if(field?.getAttribute('aria-busy')==='true'){
+        field.removeAttribute('aria-busy');
+        clearFeedback(document.getElementById('sbtv-pair-status'));
+    }
+}
+function manualLookupCurrent(job){
+    return job.epoch===manualLookupEpoch&&job.field.isConnected&&!job.field.disabled&&job.field.getClientRects().length>0&&
+        document.getElementById('sbtv-manual-screen')===job.field&&
+        document.getElementById('sbtv-add-method')?.value==='manual'&&
+        job.field.value.trim()===job.id&&!confirmationDraft&&!deviceActionBusy()&&sbtvCoreReady;
+}
+function scheduleManualLookup(field,immediate){
     var id=field.value.trim();
-    var recent=completedScanNames.get(id),name=recent&&Date.now()-recent.at>=0&&Date.now()-recent.at<180000?recent.name:'',source=name?'discovered':'default';
-    manualBusy=true;lockDeviceModal(true);actionFeedback(status,tr('Checking TV name...'),'busy');
+    if(manualLookupActive&&manualLookupActive.epoch===manualLookupEpoch&&manualLookupActive.field===field&&manualLookupActive.id===id)return;
+    cancelManualLookup();
+    clearFeedback(document.getElementById('sbtv-pair-status'));
+    if(validateDeviceField(field,'screen',!!immediate)||!field.isConnected||field.disabled||
+        document.getElementById('sbtv-add-method')?.value!=='manual'||confirmationDraft||deviceActionBusy()||!sbtvCoreReady)return;
+    var job={field:field,id:id,epoch:manualLookupEpoch,ready:!!immediate};
+    manualLookupQueued=job;
+    if(immediate){beginManualDevice(job);return;}
+    manualLookupTimer=window.setTimeout(function(){
+        manualLookupTimer=null;job.ready=true;beginManualDevice(job);
+    },850);
+}
+async function beginManualDevice(job){
+    if(!job||!manualLookupCurrent(job)||!job.ready||manualLookupQueued!==job)return;
+    if(manualLookupActive)return; // Coalesce edits to the newest queued value.
+    manualLookupQueued=null;manualLookupActive=job;
+    var field=job.field,id=job.id,status=document.getElementById('sbtv-pair-status');
+    field.setAttribute('aria-busy','true');
+    actionFeedback(status,tr('Verifying Screen ID...'),'busy',true);
     try{
-        if(!name){
-            // Existing explicit Screen ID auth query, constrained to the entered ID.
-            // Offline/older backends may not report a name: manual add still works.
-            try{var res=await fs.exec('/usr/sbin/sponsorblocktv-pair',['--list','--screen',id]);var r=JSON.parse(res.stdout||'{}');
-                if(res.code===0&&r.screen_id===id){name=reportedDraftName(r.name,pairedNameSource(r));if(name)source='youtube';}
-            }catch(e){}
-        }
+        var res=await fs.exec('/usr/sbin/sponsorblocktv-pair',['--list','--screen',id]);
+        if(!manualLookupCurrent(job))return;
+        var r;
+        try{r=JSON.parse(res.stdout||'{}');}catch(e){}
+        // Successful, exact provider identity is required even if no name
+        // is returned. Do not accept a syntactically valid arbitrary ID.
+        if(res.code!==0||typeof r?.screen_id!=='string'||r.screen_id!==id)
+            throw new Error('unverified');
+        var validation=validateDeviceField(field,'screen',true);
+        if(validation){clearFeedback(status);return;}
+        var name=reportedDraftName(r.name,pairedNameSource(r)),source=name?'youtube':'default';
+        var recent=completedScanNames.get(id);
+        if(!name&&recent&&Date.now()-recent.at>=0&&Date.now()-recent.at<180000){name=recent.name;source='discovered';}
         clearFeedback(status);openDeviceConfirmation({id:id,method:'manual',name:name,source:source});
-    }catch(e){actionFeedback(status,safeUIMessage(e?.message,['Invalid or duplicate Screen ID.','Maximum 64 configured TVs'],'Pairing failed. Try again.'),'error',true);}
-    finally{manualBusy=false;lockDeviceModal(false);}
+    }catch(e){
+        if(manualLookupCurrent(job))
+            actionFeedback(status,safeUIMessage(e?.message,['Invalid or duplicate Screen ID.','Maximum 64 configured TVs'],'Could not verify Screen ID. Check the ID or open YouTube on the TV, then retry.'),'error',true);
+    }finally{
+        if(job.epoch===manualLookupEpoch)field.removeAttribute('aria-busy');
+        manualLookupActive=null;
+        var queued=manualLookupQueued;
+        if(queued?.ready)beginManualDevice(queued);
+    }
 }
 function createDeviceConfirmationPanel(){
     return E('section',{id:'sbtv-confirm-panel',class:'cbi-section sbtv-panel sbtv-pair-panel',style:'display:none'},[
@@ -2733,7 +2787,7 @@ function handlePair(ev) {
 	if (deviceActionBusy()||confirmationDraft) return;
 	if (!sbtvCoreReady) return checkCoreDeps();
 	var codeField = document.querySelector('#sbtv-pair-code');
-	var code = { value: (codeField.value || '').replace(/\D/g, '') };
+	var code = { value: (codeField.value || '').replace(/[\s-]/g, '') };
 	var status = document.querySelector('#sbtv-pair-status');
 	if (!/^\d{12}$/.test(code.value)) {
         validateDeviceField(codeField,'code',true);
@@ -2917,6 +2971,9 @@ return view.extend({
 		o = s.option(form.Value, 'screen_id', tr('Screen ID'),
 			tr('Filled automatically when pairing.'));
 		o.rmempty = false;
+        // Screen identity is bound to the pair record and its statistics.
+        // Changing the receiver requires the verified Add TV flow.
+        o.readonly = true;
         o.validate = function(section, value) {
             if (!String(value||'').trim())return tr('This field is required.');
             if (!/^[A-Za-z0-9_-]{8,128}$/.test(value))
@@ -3316,7 +3373,14 @@ return view.extend({
                             var retry=document.getElementById('sbtv-pair-submit');if(retry)retry.style.display='none';
                             var at = field.selectionStart == null ? raw.length : field.selectionStart;
                             var count = raw.slice(0, at).replace(/\D/g, '').length;
-                            var digits = raw.replace(/\D/g, '').slice(0, 12);
+                            var digits = raw.replace(/[\s-]/g, '');
+                            if(!/^\d{0,12}$/.test(digits)){
+                                validateDeviceField(field,'code',true);
+                                clearFeedback(document.getElementById('sbtv-pair-status'));
+                                var invalidHint=document.getElementById('sbtv-pair-progress');
+                                if(invalidHint){invalidHint.textContent='';invalidHint.style.display='none';}
+                                return;
+                            }
                             field.value = (digits.match(/.{1,3}/g) || []).join(' ');
                             validateDeviceField(field,'code',false);
                             var pos = Math.min(field.value.length, count + Math.floor(Math.max(0, count - 1) / 3));
@@ -3349,8 +3413,8 @@ return view.extend({
 				E('div', { 'class': 'cbi-value' }, [
 					E('label', { 'class': 'cbi-value-title', 'for':'sbtv-manual-screen' }, [ tr('Screen ID') ]),
 					E('div', { 'class': 'cbi-value-field' }, [
-                        E('p', { 'id': 'sbtv-manual-instructions', 'class': 'cbi-section-descr', 'style': 'display:none;margin:0 0 8px;line-height:1.5' }, [ tr('Enter the Screen ID of your TV.') ]), E('input', {
-						'id': 'sbtv-manual-screen', 'class': 'cbi-input-text', 'type': 'text', 'aria-required':'true', 'aria-describedby': 'sbtv-manual-instructions sbtv-manual-screen-error', 'blur':function(ev){validateDeviceField(ev.target,'screen',true);}, 'input':function(ev){validateDeviceField(ev.target,'screen',false);},
+                        E('p', { 'id': 'sbtv-manual-instructions', 'class': 'cbi-section-descr', 'style': 'display:none;margin:0 0 8px;line-height:1.5' }, [ tr('Enter the Screen ID of your TV. It will be verified automatically. Press Enter to retry.') ]), E('input', {
+						'id': 'sbtv-manual-screen', 'class': 'cbi-input-text', 'type': 'text', 'aria-required':'true', 'aria-describedby': 'sbtv-manual-instructions sbtv-manual-screen-error sbtv-pair-status', 'autocomplete':'off','autocapitalize':'none','spellcheck':'false','enterkeyhint':'go', 'blur':function(ev){validateDeviceField(ev.target,'screen',true);}, 'compositionstart':cancelManualLookup,'compositionend':function(ev){scheduleManualLookup(ev.target,false);},'input':function(ev){if(!ev.isComposing)scheduleManualLookup(ev.target,false);},'keydown':function(ev){if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();scheduleManualLookup(ev.target,true);}},
 						'placeholder': 'Screen ID'
 					}), fieldErrorHint('sbtv-manual-screen') ])
 				]),
@@ -3362,11 +3426,6 @@ return view.extend({
 						'class': 'btn cbi-button cbi-button-action',
 						'click': handlePair
 					}, [ tr('Pair TV') ]),
-					E('button', {
-						'id': 'sbtv-manual-submit', 'style': 'display:none',
-						'class': 'btn cbi-button cbi-button-action',
-						'type': 'button', 'click': beginManualDevice
-                    }, [ tr('Next') ]),
 					E('div', { 'id': 'sbtv-pair-status', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;clear:both;width:100%;flex-basis:100%;margin-top:12px;line-height:1.5;overflow-wrap:anywhere' })
 				])
 			])
