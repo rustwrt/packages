@@ -45,7 +45,11 @@ function main(args){
         let changed={};changed[key]=value;
         config.sync_category_policy(next,changed,key=='skip_categories');
     }else next[key]=value;
-    config.save_policy(dir,id,next);
+    // Offline scalar writes preserve validated advanced fields, and a later
+    // Core load sees the same profile/schedule snapshot. No silent dropping.
+    let full={...next};
+    for(let k in ['automation_schedule','tv_profiles'])if(saved[k]!=null)full[k]=saved[k];
+    config.save_policy(dir,id,full);
     // Handle a listener starting during this operation.
     status=conn.call('sponsorblocktv.live','status',{});
     live=filter(status?.devices||[],(d)=>d.id==id)[0];

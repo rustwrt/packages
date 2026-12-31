@@ -31,6 +31,8 @@ case "$*" in
     printf '%s\n' '{"v":1,"ok":true,"result":{"accepted":true,"command_id":"cccccccccccccccccccccccccccccccc:9"}}';;
   '--json channel-context '*)
     printf '%s\n' '{"v":1,"ok":true,"result":{"video_id":"video123456","context":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1"}}' ;;
+  '--json settings '*)
+    printf '%s\n' '{"v":1,"ok":true,"result":{"changed":true}}' ;;
   '--json snooze '*)
     printf '%s\n' '{"v":1,"ok":true,"result":{"snooze":{"mode":"15m","active":true,"remaining_ms":900000}}}' ;;
   '--json command status '*)
@@ -90,6 +92,25 @@ bad snooze 'bad;echo' 15m
 : > "$CALLS"
 live_command snooze "$device" 15m >/dev/null
 [ "$(cat "$CALLS")" = "--json snooze $device 15m" ]
+revision=cccccccccccccccccccccccccccccccc:0
+bad settings-get "$device" extra
+bad settings-reset "$device" cccccccccccccccccccccccccccccccc:00
+bad settings-reset "$device" 'invalid:0'
+bad settings-profile-save "$device" "$revision" ''
+bad settings-schedule "$device" "$revision" ''
+: > "$CALLS"
+live_command settings-get "$device" >/dev/null
+[ "$(cat "$CALLS")" = "--json settings get $device" ]
+: > "$CALLS"
+live_command settings-reset "$device" "$revision" >/dev/null
+[ "$(cat "$CALLS")" = "--json settings reset $device $revision" ]
+: > "$CALLS"
+live_command settings-profile-save "$device" "$revision" 'Evening profile' >/dev/null
+[ "$(cat "$CALLS")" = "--json settings profile.save $device $revision Evening profile" ]
+: > "$CALLS"
+schedule='{"enabled":false,"windows":[]}'
+live_command settings-schedule "$device" "$revision" "$schedule" >/dev/null
+[ "$(cat "$CALLS")" = "--json settings schedule $device $revision $schedule" ]
 MODE=not_ready; bad send "$device" pause 0 ''; MODE=normal
 : > "$CALLS"
 result=$(live_command send "$device" pause 0 '')

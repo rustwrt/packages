@@ -435,10 +435,53 @@ function initial_policy(config,device){
     sync_category_policy(p,{skip_categories:p.skip_categories},false);
     return sync_audio_policy(sync_audio_policy(p,config),device);
 }
+function exact_policy_keys(obj,fields){
+    return type(obj)=='object' && length(keys(obj))==length(fields) &&
+        length(filter(fields,(f)=>index(keys(obj),f)>=0))==length(fields);
+}
+function valid_schedule(v){
+    if(!exact_policy_keys(v,['enabled','windows']) || type(v.enabled)!='bool' ||
+       type(v.windows)!='array'||length(v.windows)>16 || (v.enabled && !length(v.windows)))return false;
+    for(let row in v.windows){
+        if(!exact_policy_keys(row,['days','start','end']) ||
+           type(row.days)!='int'||row.days<1||row.days>127 ||
+           type(row.start)!='int'||row.start<0||row.start>=1440 ||
+           type(row.end)!='int'||row.end<0||row.end>=1440 || row.start==row.end)return false;
+    }
+    return true;
+}
+const TV_PROFILE_KEYS=['controller_mode','minimum_skip_length','skip_categories','segment_category_modes','auto_play','skip_ads','skip_sponsorblock','auto_mute_mode','early_audio_restore'];
+function valid_profile_name(name){
+    if(type(name)!='string'||!length(name)||length(name)>64||util.trim(name)!=name)return false;
+    for(let i=0;i<length(name);i++){
+        let b=ord(name,i),n=i+1<length(name)?ord(name,i+1):0;
+        if(b<32||b==127||(b==194&&n>=128&&n<=159))return false;
+    }
+    return true;
+}
+function valid_tv_profiles(v){
+    if(type(v)!='array'||length(v)>8)return false;
+    let seen=[];
+    for(let profile in v){
+        if(!exact_policy_keys(profile,['name','policies']) || !valid_profile_name(profile.name) ||
+           index(seen,profile.name)>=0||!exact_policy_keys(profile.policies,TV_PROFILE_KEYS))return false;
+        for(let key in TV_PROFILE_KEYS)if(!valid_policy_value(key,profile.policies[key],false))return false;
+        let plan=parse_category_modes(profile.policies.segment_category_modes);
+        let canonical=join(',',map(VALID_CATEGORIES,(c)=>c+':'+plan[c]));
+        let automatic=filter(VALID_CATEGORIES,(c)=>plan[c]=='auto');
+        if(profile.policies.segment_category_modes!=canonical ||
+            profile.policies.skip_categories!=(length(automatic)?join(',',automatic):'none'))return false;
+        push(seen,profile.name);
+    }
+    return true;
+}
 function validate_policy(policy){
     if(type(policy)!='object')die('Invalid TV policy');
-    for(let key in keys(policy))
-        if(!valid_policy_value(key,policy[key],true))die('Invalid TV policy option');
+    for(let key in keys(policy)){
+        if(key=='automation_schedule'){if(!valid_schedule(policy[key]))die('Invalid TV schedule');}
+        else if(key=='tv_profiles'){if(!valid_tv_profiles(policy[key]))die('Invalid TV profiles');}
+        else if(!valid_policy_value(key,policy[key],true))die('Invalid TV policy option');
+    }
     return policy;
 }
 // Persist only aggregate counters, never video IDs or viewing history.
@@ -537,7 +580,8 @@ function save_policy(data_dir,id,policy){
     read_policy(data_dir,id);
     let tmp=path+'.'+fs.readlink('/proc/self')+'.tmp';
     if(fs.lstat(tmp))die('Temporary TV policy file exists');
-    let text=util.json_dumps(policy)+'\n',f=fs.open(tmp,'w',0600);
+    let text=util.json_dumps(policy)+'\n';if(length(text)>4096)die('TV policy exceeds size limit');
+    let f=fs.open(tmp,'w',0600);
     let written=f?f.write(text):0;
     if(f)f.close();
     if(written!=length(text) || !fs.chmod(tmp,0600) || !fs.rename(tmp,path)){

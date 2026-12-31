@@ -807,6 +807,30 @@ function snoozeSnapshot(v){
     if(!Number.isInteger(v.remaining_ms)||v.remaining_ms<=0||v.remaining_ms>max)return null;
     return {mode:v.mode,active:true,remaining_ms:v.remaining_ms};
 }
+function tvSettingsSnapshot(v){
+    if(!v||typeof v!=='object'||Array.isArray(v)||!(/^[0-9a-f]{32}:(0|[1-9][0-9]{0,19})$/).test(v.revision)||typeof v.undo_available!=='boolean')return null;
+    if(!Array.isArray(v.profiles)||v.profiles.length>8)return null;
+    var names=[];
+    for(const p of v.profiles){
+        if(typeof p?.name!=='string'||!p.name||p.name.length>64||p.name.trim()!==p.name||/[\x00-\x1f\x7f]/.test(p.name)||names.includes(p.name))return null;
+        names.push(p.name);
+    }
+    if(typeof v.schedule?.enabled!=='boolean'||!Array.isArray(v.schedule.windows)||v.schedule.windows.length>16)return null;
+    var windows=[];
+    for(const w of v.schedule.windows){
+        if(!Number.isInteger(w?.days)||w.days<1||w.days>127||!Number.isInteger(w.start)||w.start<0||w.start>=1440||!Number.isInteger(w.end)||w.end<0||w.end>=1440||w.start===w.end)return null;
+        windows.push({days:w.days,start:w.start,end:w.end});
+    }
+    if(typeof v.schedule_status?.valid!=='boolean'||typeof v.schedule_status?.paused!=='boolean')return null;
+    return {revision:v.revision,undo_available:v.undo_available,names:names,schedule:{enabled:v.schedule.enabled,windows:windows},valid:v.schedule_status.valid,paused:v.schedule_status.paused};
+}
+function scheduleMinute(text){
+    if(typeof text!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(text))return null;
+    return parseInt(text.slice(0,2),10)*60+parseInt(text.slice(3),10);
+}
+function scheduleTime(m){
+    return Number.isInteger(m)&&m>=0&&m<1440?String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'):'';
+}
 function validCommandTicket(id){
     return typeof id==='string'&&/^[0-9a-f]{32}:[1-9][0-9]{0,19}$/.test(id);
 }
@@ -1298,6 +1322,109 @@ function createLivePlayer(openAdd,nameState,quickChannel) {
                 ui.addNotification(null,E('p',{},[safeUIMessage(err?.message,['TV is not configured','Invalid TV policy response','Unable to read or save TV settings'],'Unable to read TV settings')]),'error');
             }).finally(function(){policyBusy=false;updateControls();});
         }},[liveIcon('settings')]);
+        function showAdvancedTVSettings(){
+            const id=current.id;
+            if(policyBusy||!current.policy_ready||!current.schedule||!/^[0-9a-f]{32}$/.test(id||''))return;
+            const panel=E('div',{class:'sbtv-policy-modal sbtv-enter'});
+            const feedback=E('div',{class:'sbtv-policy-feedback',role:'status','aria-live':'polite',style:'display:none'});
+            let state=null,working=false;
+            const back=E('button',{class:'btn cbi-button',type:'button',click:function(){
+                if(working)return;ui.hideModal();showPolicy(policyCache||current.policy_overrides);
+            }},[tr('Back')]);
+            function lock(v){
+                working=v;policyBusy=v;back.disabled=v;
+                panel.querySelectorAll('button,input,select').forEach(c=>{c.disabled=v;});
+                if(!v&&state){const undo=panel.querySelector('[data-settings-undo]');if(undo)undo.disabled=!state.undo_available;}
+                updateControls();
+            }
+            function failed(){
+                state=null;panel.replaceChildren(E('button',{class:'btn cbi-button',type:'button',click:refresh},[tr('Refresh settings')]));
+                actionFeedback(feedback,tr('Settings not confirmed. Refresh before retrying.'),'error',true);
+            }
+            async function refresh(){
+                if(working)return;
+                lock(true);clearFeedback(feedback);
+                try{
+                    const reply=commandReply(await fs.exec('/usr/sbin/sponsorblocktv-command',['settings-get',id]));
+                    state=tvSettingsSnapshot(reply?.result);
+                    if(!state)throw Error('invalid settings snapshot');
+                    if(panel.isConnected)render();
+                }catch(_){if(panel.isConnected)failed();}
+                finally{lock(false);}
+            }
+            async function submit(op,arg){
+                if(working||!state)return;
+                const args=[op,id,state.revision];if(arg!==undefined)args.push(arg);
+                lock(true);actionFeedback(feedback,tr('Saving...'),'busy');
+                try{
+                    const reply=commandReply(await fs.exec('/usr/sbin/sponsorblocktv-command',args));
+                    const confirmed=tvSettingsSnapshot(reply?.result?.settings),p=reply?.result?.policies;
+                    if(!confirmed||typeof reply.result.changed!=='boolean'||!p||typeof p!=='object'||Array.isArray(p))throw Error('unconfirmed settings');
+                    state=confirmed;policyCache=Object.assign({},p);policyCache.auto_mute_mode=autoMuteMode(policyCache);
+                    if(panel.isConnected){render();actionFeedback(feedback,tr('TV settings saved'),'success');}
+                }catch(_){if(panel.isConnected)failed();}
+                finally{lock(false);}
+            }
+            function button(label,fn,attrs={}){
+                return E('button',{type:'button',class:'btn cbi-button',click:fn,...attrs},[tr(label)]);
+            }
+            function render(){
+                if(!state)return;
+                const name=E('input',{type:'text',class:'cbi-input-text',maxlength:'64','aria-label':tr('Profile name'),placeholder:tr('Profile name')});
+                const select=E('select',{class:'cbi-input-select','aria-label':tr('TV profiles')},state.names.map(n=>E('option',{value:n},[n])));
+                const profileRow=E('div',{class:'sbtv-policy-row'},[
+                    E('strong',{class:'sbtv-policy-label'},[tr('TV profiles')]),
+                    E('div',{class:'sbtv-policy-help'},[tr('Save and reuse automation settings for this TV.')]),
+                    select,E('div',{class:'button-row'},[
+                        button('Apply profile',()=>{if(select.value)submit('settings-profile-apply',select.value);}),
+                        button('Delete profile',()=>{if(select.value&&window.confirm(tr('Delete this profile?')))submit('settings-profile-delete',select.value);})
+                    ]),name,button('Save current profile',()=>{
+                        const n=name.value.trim();
+                        if(!n||new TextEncoder().encode(n).length>64||state.names.includes(n)){actionFeedback(feedback,tr('Use a unique profile name up to 64 bytes.'),'error');return;}
+                        submit('settings-profile-save',n);
+                    })
+                ]);
+                const enabled=E('input',{type:'checkbox',role:'switch','class':'sbtv-toggle-switch','aria-label':tr('Weekly quiet hours')});enabled.checked=state.schedule.enabled;
+                let draft=state.schedule.windows.map(w=>({...w}));
+                const windows=E('div',{'class':'sbtv-segment-options'});
+                const dayLabels=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+                function draw(){
+                    windows.replaceChildren(...draft.map((w,index)=>{
+                        const days=E('div',{style:'display:flex;flex-wrap:wrap;gap:8px;align-items:center'},dayLabels.map((label,d)=>{
+                            const c=E('input',{type:'checkbox','aria-label':tr(label),change:function(){w.days=c.checked?w.days|(1<<d):w.days&~(1<<d);}});
+                            c.checked=Boolean(w.days&(1<<d));return E('label',{},[c,' ',tr(label)]);
+                        }));
+                        const start=E('input',{type:'time',class:'cbi-input-text','aria-label':tr('Quiet hours start'),input:function(){w.start=scheduleMinute(start.value);}});
+                        const end=E('input',{type:'time',class:'cbi-input-text','aria-label':tr('Quiet hours end'),input:function(){w.end=scheduleMinute(end.value);}});
+                        start.value=scheduleTime(w.start);end.value=scheduleTime(w.end);
+                        return E('div',{class:'sbtv-policy-suboption'},[
+                            days,E('div',{style:'display:flex;flex-wrap:wrap;gap:8px;align-items:center'},[E('label',{},[tr('Quiet hours start'),' ',start]),E('label',{},[tr('Quiet hours end'),' ',end])]),
+                            button('Remove window',()=>{if(!working){draft.splice(index,1);draw();}})
+                        ]);
+                    }));
+                }
+                draw();
+                const scheduleRow=E('div',{class:'sbtv-policy-row'},[
+                    E('label',{class:'sbtv-early-check'},[E('strong',{class:'sbtv-policy-label'},[tr('Weekly quiet hours')]),enabled]),
+                    E('div',{class:'sbtv-policy-help'},[tr('Pause automation at selected times in router time. Manual controls remain available. Overnight windows end the next day.')]),
+                    windows,button('Add window',()=>{if(!working&&draft.length<16){draft.push({days:127,start:1320,end:420});draw();}}),
+                    button('Save schedule',()=>{
+                        if((enabled.checked&&!draft.length)||draft.some(w=>!w.days||w.start===null||w.end===null||w.start===w.end)){actionFeedback(feedback,tr('Select days and different start and end times.'),'error');return;}
+                        submit('settings-schedule',JSON.stringify({enabled:enabled.checked,windows:draft}));
+                    })
+                ]);
+                const undo=button('Undo last settings change',()=>submit('settings-undo'),{'data-settings-undo':''});
+                const reset=button('Reset automation settings',()=>{if(window.confirm(tr('Reset automation settings for this TV?')))submit('settings-reset');});
+                panel.replaceChildren(profileRow,scheduleRow,E('div',{class:'sbtv-policy-row'},[
+                    E('strong',{class:'sbtv-policy-label'},[tr('Settings recovery')]),undo,reset,
+                    E('div',{class:'sbtv-policy-help'},[tr('Reset restores configured defaults. Undo is available until another change or restart.')])
+                ]));
+                if(!state.valid)actionFeedback(feedback,tr('Invalid schedule. Automation stays paused until corrected.'),'warning',true);
+            }
+            ui.hideModal();
+            ui.showModal(tr('Profiles and schedules')+' - '+currentTVName(current).name,[panel,feedback,E('div',{class:'button-row sbtv-modal-footer'},[back])]);
+            refresh();
+        }
         function showPolicy(policies){
             var fields=[
                 ['skip_ads',tr('Skip native ads'),tr('Skip ads when allowed by the receiver.')],
@@ -1473,9 +1600,13 @@ function createLivePlayer(openAdd,nameState,quickChannel) {
                 segmentOptions.setAttribute('aria-hidden',enabled?'false':'true');segmentGroup.setAttribute('data-segments-enabled',String(enabled));
             }
             syncSegmentOptions();policyFeedbackFor('controller_mode');
+            var advancedRow=current.policy_ready&&current.schedule?E('div',{class:'sbtv-policy-row'},[
+                E('strong',{class:'sbtv-policy-label'},[tr('Profiles and schedules')]),
+                E('button',{type:'button',class:'btn cbi-button',click:showAdvancedTVSettings},[tr('Manage profiles and schedules')])
+            ]):null;
             ui.showModal(tr('TV settings')+' - '+currentTVName(current).name,[
                 E('p',{'class':'sbtv-dialog-intro'},[tr('Changes apply only to this TV and save immediately.')]),
-                E('div',{'class':'sbtv-policy-modal sbtv-enter'},controls.filter(function(c){return !c.embedded&&c.key!==categoryKey&&c.key!=='minimum_skip_length';}).map(function(c){return c.key==='skip_sponsorblock'?segmentGroup:c.row; }).concat(snoozeRow?[snoozeRow]:[])),
+                E('div',{'class':'sbtv-policy-modal sbtv-enter'},controls.filter(function(c){return !c.embedded&&c.key!==categoryKey&&c.key!=='minimum_skip_length';}).map(function(c){return c.key==='skip_sponsorblock'?segmentGroup:c.row; }).concat(snoozeRow?[snoozeRow]:[],advancedRow?[advancedRow]:[])),
                 E('div',{'class':'button-row sbtv-modal-footer'},[done])
             ]);
         }
@@ -1659,8 +1790,8 @@ function createLivePlayer(openAdd,nameState,quickChannel) {
             renderConnectionState(state,presentation);
             renderPlaybackState(playbackState,connected,d.playback);
             const snooze=snoozeSnapshot(d.snooze);
-            snoozeBadge.hidden=!snooze?.active;
-            stableText(snoozeBadge,snooze?.active?tr('Automation paused')+(snooze.mode==='video'?'':' ? '+Math.ceil(snooze.remaining_ms/60000)+' '+tr('min')):'');
+            snoozeBadge.hidden=!snooze?.active&&d.schedule?.paused!==true;
+            stableText(snoozeBadge,snooze?.active?tr('Automation paused')+(snooze.mode==='video'?'':' ? '+Math.ceil(snooze.remaining_ms/60000)+' '+tr('min')):d.schedule?.paused===true?tr('Scheduled pause'):'');
             node.setAttribute('data-connected',connected?'true':'false');
             connectedBody.hidden=!connected;
             connectedBody.inert=!connected;

@@ -54,6 +54,9 @@
         "/usr/sbin/sponsorblocktv-command status *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-command settings-get *": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-command observe *": [
           "exec"
         ]
@@ -112,6 +115,24 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command snooze *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command settings-undo *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command settings-reset *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command settings-profile-save *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command settings-profile-apply *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command settings-profile-delete *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command settings-schedule *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-core auto-on": [
