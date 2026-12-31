@@ -17,7 +17,8 @@ function find(node,txt){
 const ui={showModal:(t,children)=>{assert.equal(modal,undefined); title=t;modal=E('modal',{},children)},hideModal:()=>{modal.isConnected=false;modal=undefined;hidden++;}};
 const uci={sections:(_,type)=>type==='sponsorblocktv'?(mode?[{developer_mode:mode}]:[{}]):[{'.name':'tv0',screen_id:'privateScreenId',name_source:'youtube'}]};
 const document={documentElement:{lang:'en'},body:{appendChild(){}}};
-const window={clearTimeout(){},setTimeout(f){f();},navigator:{clipboard:{writeText:async t=>{copied=t;}}},Blob:class{constructor(parts){this.parts=parts;}},URL:{createObjectURL(blob){exported.push(JSON.parse(blob.parts.join('')));return 'blob:fixture';},revokeObjectURL(){}}};
+const timers=new Map();let nextTimer=0;
+const window={clearTimeout(id){timers.delete(id);},setTimeout(f,ms){const id=++nextTimer;if(ms>0)timers.set(id,f);else f();return id;},navigator:{clipboard:{writeText:async t=>{copied=t;}}},Blob:class{constructor(parts){this.parts=parts;}},URL:{createObjectURL(blob){exported.push(JSON.parse(blob.parts.join('')));return 'blob:fixture';},revokeObjectURL(){}}};
 const runtime=new Function('rpc','uci','L','document','window','ui','E','fs',factory)({declare:()=>()=>{}},uci,{resource:x=>x},document,window,ui,E,{exec:async(...a)=>{calls.push(a);throw Error('unexpected debug capture')}});
 const read=()=>({id:runtimeId===undefined?id:runtimeId,debug_capture_offline_supported:offlineCap,connection,config_section:'tv0',ad_active:true,reported_name:'PRIVATE_NAME',reported_name_source:'lounge_receiver',reported_name_status:'available',_diagnostic_resources:{cpu_percent:5.6,memory_rss_bytes:1024},name:'PRIVATE_NAME',screen_id:'privateScreenId',token:'SECRET',video_id:'privateVideo'});
 (async()=>{

@@ -219,6 +219,16 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(await app.coreReadiness(true));assert.equal(badge.textContent,'Installing');assert(summary.textContent.includes('0.2.0-r1'));assert(nodes.get('sbtv-core-check').disabled);
  value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1,last_result:'incompatible_core'};
  assert(await app.coreReadiness(true));assert.equal(badge.textContent,'Ready');assert(feedback.textContent.includes('keeping installed Core'));
+ assert.equal(feedback.children[0].children.length,2,'latest incompatible Core is unresolved state (not dismissible)');
+ value={...value,last_result:'failed'};
+ assert(await app.coreReadiness(true));assert(feedback.textContent.includes('Core operation failed'));
+ const revision=feedback._feedbackRevision;
+ assert(await app.coreReadiness(true));assert.equal(feedback._feedbackRevision,revision,'healthy poll preserves terminal feedback timer');
+ feedback.children[0].children[2].attrs.click({preventDefault(){},stopPropagation(){}});
+ assert.equal(feedback.textContent,'');
+ assert(await app.coreReadiness(true));assert.equal(feedback.textContent,'','same historical failure stays dismissed');
+ value={...value,last_result:'ready'};await app.coreReadiness(true);
+ value={...value,last_result:'failed'};await app.coreReadiness(true);assert(feedback.textContent.includes('Core operation failed'),'new failure shown after recovery');
  value={schema:1,state:'unsupported_arch',arch:'arm_fa526'};assert.equal(await app.coreReadiness(true),false);
  assert.equal(badge.textContent,'Unsupported');assert(summary.textContent.includes('arm_fa526'));assert(!summary.textContent.includes('Check for Core updates'));assert(feedback.textContent.includes('Device architecture is not supported'));assert.equal(app.coreBlockReason(),'Device architecture is not supported by this Core release');
  doc.documentElement.lang='vi';await app.loadAppLanguage();value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1};

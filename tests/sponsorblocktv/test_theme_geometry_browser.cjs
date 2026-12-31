@@ -15,7 +15,7 @@ for(const text of [css,source]) {
 assert(!/--sbtv-(panel-)?radius\b|\bvantage\b/i.test(css));
 assert(source.includes("'class': 'alert-message warning'"));
 const vi=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
-assert(source.includes("tr('SponsorBlock for YouTube TV and Cast.')") && vi['SponsorBlock for YouTube TV and Cast.']==='SponsorBlock cho YouTube TV và Cast.');
+assert(source.includes("tr('Advertisement and video segment control for YouTube TV and Cast devices.')") && vi['Advertisement and video segment control for YouTube TV and Cast devices.']);
 assert(!source.includes('SponsorBlockTV for YouTube TV and Cast.') && !Object.hasOwn(vi,'SponsorBlockTV for YouTube TV and Cast.'));
 const warningLine=source.split('\n').find(line=>line.includes("'id': 'sbtv-control-warning'"));
 assert(warningLine && !/background|border(?:-left)?\s*:/.test(warningLine), 'service warning must preserve native alert foreground/background');

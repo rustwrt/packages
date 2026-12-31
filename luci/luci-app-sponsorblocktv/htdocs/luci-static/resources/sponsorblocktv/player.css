@@ -913,3 +913,8 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-command-feedback:not(:empty),.sbtv-policy-feedback:not(:empty) {margin-block-start:8px;}
 .sbtv-policy-row > .sbtv-policy-feedback {grid-column:1/-1;}
 .sbtv-modal-footer > .sbtv-debug-copy-feedback {grid-column:1/-1;min-width:0;}
+
+/* Terminal feedback: native accessible button, scoped layout and no extra polling. */
+.sbtv-feedback-message {flex:1;min-width:0;overflow-wrap:anywhere;}
+.sbtv-feedback-dismiss {flex:0 0 30px;align-self:center;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-width:30px;min-height:30px;margin:0!important;padding:0!important;border:1px solid transparent!important;background:transparent!important;color:inherit!important;font-size:1.4rem!important;line-height:1;cursor:pointer;}
+.sbtv-feedback-dismiss:hover,.sbtv-feedback-dismiss:focus-visible {border-color:currentColor!important;outline:2px solid currentColor;outline-offset:1px;}

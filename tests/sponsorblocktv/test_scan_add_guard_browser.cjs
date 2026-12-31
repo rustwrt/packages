@@ -83,7 +83,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+sou
     pair={screen_id:'pair_fixture_002',name:'YouTube on TV',name_source:'generic'};
     enterCode();await wait(()=>visible()&&!app.mutationBusy()&&!submit().disabled,'generic pair confirm');check(name().value===''&&q('#sbtv-confirm-name-hint').textContent.includes('unavailable'),'generic pair must be blank');
     submit().click();await wait(()=>!app.mutationBusy()&&submit().disabled,'blank default saved');
-    check(rows[1].name==='YouTube on TV'&&rows[1].name_source==='default','blank fallback explicit');back();
+    check(rows[1].name==='TV'&&rows[1].name_source==='default','blank fallback explicit');back();
     enterScreen('manual_fixture_001');await wait(()=>visible()&&!app.mutationBusy()&&!submit().disabled,'manual confirm');check(name().value==='Office screen'&&lookups===1&&saves===2,'manual lookup no save');
     q('#sbtv-manual-offset').value='120';submit().click();await wait(()=>submit().disabled&&!app.mutationBusy(),'manual saved');
     check(rows[2].name==='Office screen'&&rows[2].name_source==='youtube'&&rows[2].offset==='120'&&saves===3,'unchanged reported name provenance');back();
