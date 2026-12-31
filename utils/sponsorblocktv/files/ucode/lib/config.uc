@@ -22,14 +22,28 @@ const VALID_CATEGORIES = [
 ];
 
 // Policy declarations must precede build_config and runtime validation in ucode.
-const POLICY_KEYS=['skip_ads','mute_ads','auto_mute_mode','early_audio_restore','auto_play','skip_sponsorblock','statistics','skip_categories','minimum_skip_length','controller_mode'];
+const POLICY_KEYS=['skip_ads','mute_ads','auto_mute_mode','early_audio_restore','auto_play','skip_sponsorblock','statistics','skip_categories','segment_category_modes','minimum_skip_length','controller_mode'];
 const NEW_TV_POLICY={skip_ads:'1',mute_ads:'1',auto_mute_mode:'normal',early_audio_restore:'0',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:join(',',VALID_CATEGORIES),minimum_skip_length:'1',controller_mode:'cooperative'};
+// A complete plan; never trust partial, duplicate or unknown categories.
+function parse_category_modes(raw){
+    if(type(raw)!='string' || length(raw)>250)return null;
+    let plan={},entries=split(raw,',');
+    if(length(entries)!=length(VALID_CATEGORIES))return null;
+    for(let entry in entries){
+        let parts=split(entry,':');
+        if(length(parts)!=2 || index(VALID_CATEGORIES,parts[0])<0 ||
+           index(['auto','mark','ignore'],parts[1])<0 || plan[parts[0]]!=null)return null;
+        plan[parts[0]]=parts[1];
+    }
+    return plan;
+}
 function valid_policy_value(key,value,legacy){
     if(index(POLICY_KEYS,key)<0 || type(value)!='string')return false;
     if(legacy && value=='inherit')return true;
     if(key=='auto_mute_mode')return index(['off','normal','aggressive'],value)>=0;
     if(key=='controller_mode')return index(['cooperative','standard','passive'],value)>=0;
     if(key=='minimum_skip_length')return !!match(value,/^(0|[1-9][0-9]{0,5})$/) && int(value)<=604800;
+    if(key=='segment_category_modes')return !!parse_category_modes(value);
     if(key=='skip_categories'){
         if(value=='none')return true;
         let cats=split(value,','),seen={};
@@ -375,18 +389,50 @@ function sync_audio_policy(policy, layer) {
     policy.mute_ads=mode=='normal'?'1':'0';
     return policy;
 }
+// Per-tier migration and atomic downgrade-safe mirror. Existing legacy
+// editors change only automatic categories, retaining hidden marks.
+function sync_category_policy(policy,layer,legacy_edit){
+    let prior=parse_category_modes(policy.segment_category_modes);
+    let plan=prior||{};
+    if(!prior){
+        let a=split(policy.skip_categories||'none',',');
+        for(let cat in VALID_CATEGORIES)plan[cat]=index(a,cat)>=0?'auto':'ignore';
+    }
+    let typed=layer?.segment_category_modes;
+    if(typed!=null && typed!='inherit'){
+        let next=parse_category_modes(typed);
+        if(!next)die('Invalid segment category modes');
+        plan=next;
+    }else if(layer?.skip_categories!=null && layer.skip_categories!='inherit'){
+        let cats=layer.skip_categories;
+        if(type(cats)=='string')cats=split(cats,',');
+        for(let cat in VALID_CATEGORIES){
+            if(index(cats,cat)>=0)plan[cat]='auto';
+            else if(!legacy_edit || plan[cat]!='mark')plan[cat]='ignore';
+        }
+    }
+    let selected=[],encoded=[];
+    for(let cat in VALID_CATEGORIES){
+        push(encoded,cat+':'+plan[cat]);
+        if(plan[cat]=='auto')push(selected,cat);
+    }
+    policy.segment_category_modes=join(',',encoded);
+    policy.skip_categories=length(selected)?join(',',selected):'none';
+    return policy;
+}
 // Separate atomic device policy record: never commit unrelated UCI changes.
 function initial_policy(config,device){
     // Old global fields are read only to migrate TVs without their own seed.
     let p={};
     for(let key in POLICY_KEYS){
-        if(key=='auto_mute_mode' || key=='mute_ads')continue;
+        if(key=='auto_mute_mode' || key=='mute_ads' || key=='segment_category_modes')continue;
         let v=device[key]??config[key];
         if(v==null)p[key]=NEW_TV_POLICY[key];
         else if(key=='skip_categories')p[key]=length(v)?join(',',v):'none';
         else if(key=='minimum_skip_length' || key=='controller_mode')p[key]=''+v;
         else p[key]=v?'1':'0';
     }
+    sync_category_policy(p,{skip_categories:p.skip_categories},false);
     return sync_audio_policy(sync_audio_policy(p,config),device);
 }
 function validate_policy(policy){
@@ -545,5 +591,5 @@ function main(argv) {
 
 export {
 	parse_uci_show, build_config, write_config, read_uci, main,
-	PACKAGE, VALID_CATEGORIES, validate_data_dir, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, valid_policy_value, read_policy, save_policy, validate_policy, validate_stats, read_stats, save_stats
+	PACKAGE, VALID_CATEGORIES, validate_data_dir, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, sync_category_policy, parse_category_modes, valid_policy_value, read_policy, save_policy, validate_policy, validate_stats, read_stats, save_stats
 };

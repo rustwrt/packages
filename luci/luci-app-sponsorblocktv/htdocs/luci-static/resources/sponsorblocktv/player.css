@@ -259,6 +259,8 @@
 .sbtv-segment-list li { display:flex; align-items:center; gap:6px; padding:2px 0; font-variant-numeric:tabular-nums; }
 .sbtv-segment-list i { width:10px; height:6px; flex:none; }
 .sbtv-segment-list [data-mode=skip] i { background:#16a34a; }
+.sbtv-segment-marker[data-mode=mark],.sbtv-segment-legend [data-mode=mark] i,.sbtv-segment-list [data-mode=mark] i { background:#d97706; }
+.sbtv-segment-marker[data-mode=mark] { top:50%;z-index:1; }
 
 /* Compact per-TV statistics; inherit the active LuCI theme. */
 .sbtv-statistics { margin:12px 0; padding:10px 12px; border:1px solid var(--sbtv-border,rgba(128,128,128,.28)); min-width:0; }

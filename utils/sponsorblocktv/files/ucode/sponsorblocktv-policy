@@ -30,8 +30,9 @@ function main(args){
         return result;
     }
     let saved=config.read_policy(dir,id),next=config.initial_policy(cfg,device);
-    for(let k in config.POLICY_KEYS)if(k!='mute_ads' && k!='auto_mute_mode' && saved[k]!=null && saved[k]!='inherit')next[k]=saved[k];
+    for(let k in config.POLICY_KEYS)if(k!='mute_ads' && k!='auto_mute_mode' && k!='skip_categories' && k!='segment_category_modes' && saved[k]!=null && saved[k]!='inherit')next[k]=saved[k];
     config.sync_audio_policy(next,saved);
+    config.sync_category_policy(next,saved,false);
     if(op=='get')return {policies:next};
     let parent=fs.dirname(dir);
     if(!fs.lstat(parent) && !fs.mkdir(parent,0755))die('Cannot create TV data directory');
@@ -40,7 +41,10 @@ function main(args){
     if(!fs.chmod(dir,0700))die('Cannot protect TV data directory');
     if(key=='auto_mute_mode' || key=='mute_ads') {
         let changed={}; changed[key]=value; config.sync_audio_policy(next,changed);
-    } else next[key]=value;
+    }else if(key=='skip_categories' || key=='segment_category_modes'){
+        let changed={};changed[key]=value;
+        config.sync_category_policy(next,changed,key=='skip_categories');
+    }else next[key]=value;
     config.save_policy(dir,id,next);
     // Handle a listener starting during this operation.
     status=conn.call('sponsorblocktv.live','status',{});

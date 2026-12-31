@@ -1193,8 +1193,9 @@ function createLivePlayer(openAdd,nameState) {
         var segmentBar=E('div',{'class':'sbtv-seek-segments','aria-hidden':'true'});
         var seekTrack=E('div',{'class':'sbtv-seek-track','aria-hidden':'true'},[playedTrack,segmentBar]);
         var seekWrap=E('div',{'class':'sbtv-seek-wrap'},[seekTrack,seek]);
+        var markLegend=E('span',{'data-mode':'mark','style':'display:none'},[E('i',{'aria-hidden':'true'}),tr('Mark only')]);
         var segmentLegend=E('div',{'class':'sbtv-segment-legend','style':'display:none'},[
-            E('span',{'data-mode':'skip'},[E('i',{'aria-hidden':'true'}),tr('Skip')])
+            E('span',{'data-mode':'skip'},[E('i',{'aria-hidden':'true'}),tr('Skip')]),markLegend
         ]);
         var segmentList=E('ul',{'class':'sbtv-segment-list'});
         var segmentDetails=E('details',{'class':'sbtv-segment-details','style':'display:none'},[
@@ -1215,30 +1216,18 @@ function createLivePlayer(openAdd,nameState) {
             // The displayed geometry uses the same DVR bounds as the seek input.
             if(key!==segmentKey){
                 segmentKey=key;segmentBar.replaceChildren();segmentList.replaceChildren();
-                var ranges=[];
-                segments.forEach(function(seg){
-                    if(!seg || seg.start==null || seg.end==null)return;
-                    var a=Math.max(min,Number(seg.start)),b=Math.min(max,Number(seg.end));
-                    if(Number.isFinite(a)&&Number.isFinite(b)&&b>a)ranges.push({start:a,end:b});
-                });
-                ranges.sort(function(a,b){return a.start-b.start||a.end-b.end;});
-                var merged=[];
-                ranges.forEach(function(r){
-                    var prev=merged[merged.length-1];
-                    if(prev && r.start<=prev.end)prev.end=Math.max(prev.end,r.end);
-                    else merged.push(r);
-                });
-                ranges=merged;
+                var ranges=segmentMarkerRanges(segments,min,max);
                 var descriptions=[];
                 ranges.forEach(function(r){
-                    var label=tr('Skip')+' '+timestamp(r.start)+' \u2013 '+timestamp(r.end);
+                    var label=tr(r.mode==='mark'?'Mark only':'Skip')+' '+timestamp(r.start)+' \u2013 '+timestamp(r.end);
                     descriptions.push(label);
-                    var marker=E('span',{'class':'sbtv-segment-marker','data-mode':'skip','title':label});
+                    var marker=E('span',{'class':'sbtv-segment-marker','data-mode':r.mode,'title':label});
                     marker.style.left=(100*(r.start-min)/span)+'%';
                     marker.style.width=(100*(r.end-r.start)/span)+'%';
                     segmentBar.appendChild(marker);
-                    segmentList.appendChild(E('li',{'data-mode':'skip'},[E('i',{'aria-hidden':'true'}),label]));
+                    segmentList.appendChild(E('li',{'data-mode':r.mode},[E('i',{'aria-hidden':'true'}),label]));
                 });
+                markLegend.style.display=ranges.some(function(r){return r.mode==='mark';})?'':'none';
                 segmentLegend.style.display=ranges.length?'flex':'none';
                 segmentDetails.style.display=ranges.length?'':'none';
                 if(!ranges.length)segmentDetails.open=false;
@@ -1282,6 +1271,9 @@ function createLivePlayer(openAdd,nameState) {
                 ['statistics',tr('Statistics'),tr('Track playback statistics for this TV.')]
             ];
             var saved=Object.assign({},policies);saved.auto_mute_mode=autoMuteMode(saved);
+            var categorySupported=current.policy_ready===true&&parseCategoryModes(current.policy_overrides?.segment_category_modes)!==null;
+            var categoryKey=categorySupported?'segment_category_modes':'skip_categories';
+            if(categorySupported&&!parseCategoryModes(saved.segment_category_modes))saved.segment_category_modes=current.policy_overrides.segment_category_modes;
             var status=E('div',{'class':'sbtv-policy-feedback','role':'status','aria-live':'polite','style':'display:none'});
             var controls=[];
             var snoozeRow=null,snoozeChoose=null;
@@ -1330,10 +1322,11 @@ function createLivePlayer(openAdd,nameState) {
                             result=await storedPolicy('set',key,value);
                         }
                     }else result=await storedPolicy('set',key,value);
-                    if(!result || !result.saved || !result.policies)throw new Error(result&&result.error||tr('Unable to save TV settings'));
+                    if(!result || !result.saved || !result.policies || (key==='segment_category_modes'&&result.policies[key]!==value))throw new Error(result&&result.error||tr('Unable to save TV settings'));
                     saved=Object.assign({},result.policies);saved.auto_mute_mode=autoMuteMode(saved);policyCache=saved;
                     controls.forEach(function(c){c.input.value=saved[c.key];if(c.sync)c.sync();});
                     syncSegmentOptions();
+                    if(['skip_categories','segment_category_modes','skip_sponsorblock','minimum_skip_length'].includes(key))current={...current,segments:[]};
                     updateSegmentMarkers(current);
                     updateStats(current);
                     clearFeedback(status);
@@ -1392,32 +1385,42 @@ function createLivePlayer(openAdd,nameState) {
             function syncMode(){stableText(modeDescription,modeDescriptions[mode.value]||modeDescriptions.cooperative);}
             syncMode();
             controls.unshift({key:'controller_mode',input:mode,sync:syncMode,row:E('div',{'class':'sbtv-policy-row sbtv-policy-mode','data-control':'choice'},[E('strong',{'class':'sbtv-policy-label'},[tr('Controller mode')]),modeDescription,mode])});
-            var catValue={value:saved.skip_categories||'none',disabled:false};
+            var catValue={value:saved[categoryKey]||'none',disabled:false};
             function saveCats(ev){
-                if(policyBusy){syncCats();return;}
-                catValue.value=catInputs.filter(function(x){return x.enabled.checked;}).map(function(x){return x.key;}).join(',')||'none';
+                if(policyBusy||saved.skip_sponsorblock!=='1'){syncCats();return;}
+                catValue.value=categorySupported?
+                    catInputs.map(function(x){return x.key+':'+x.enabled.value;}).join(','):
+                    catInputs.filter(function(x){return x.enabled.checked;}).map(function(x){return x.key;}).join(',')||'none';
                 var anchor=catInputs.find(function(c){return c.enabled===ev?.target;})?.feedback;
-                return change('skip_categories',catValue,anchor);
+                return change(categoryKey,catValue,anchor);
             }
             var catInputs=CATEGORIES.map(function(c){
-                var enabled=E('input',{type:'checkbox','aria-label':tr('Enable category')+': '+c[1],'change':saveCats});
+                var enabled=categorySupported?
+                    E('select',{'class':'cbi-input-select','aria-label':c[1],'change':saveCats},[['auto','Auto skip'],['mark','Mark only'],['ignore','Ignore']].map(function(x){return E('option',{value:x[0]},[tr(x[1])]);})):
+                    E('input',{type:'checkbox','aria-label':tr('Enable category')+': '+c[1],'change':saveCats});
                 var feedback=E('div',{class:'sbtv-category-feedback-slot'});
-                return {key:c[0],enabled:enabled,feedback:feedback,row:E('div',{},[E('label',{'style':'display:flex;align-items:center;gap:8px;padding:6px 0'},[enabled,E('span',{},[c[1]])]),feedback])};
+                return {key:c[0],enabled:enabled,feedback:feedback,row:E('div',{},[E('label',{'style':'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0'},[E('span',{},[c[1]]),enabled]),feedback])};
             });
             function syncCats(){
                 var selected=String(saved.skip_categories||'none').split(',');
+                var plan=parseCategoryModes(saved.segment_category_modes);
                 catInputs.forEach(function(c){
-                    c.enabled.checked=selected.indexOf(c.key)>=0;
-                    c.enabled.disabled=policyBusy;
+                    if(categorySupported)c.enabled.value=plan?.[c.key]||'ignore';
+                    else c.enabled.checked=selected.indexOf(c.key)>=0;
+                    c.enabled.disabled=policyBusy||saved.skip_sponsorblock!=='1';
                 });
             }
             syncCats();
-            var categoryDetails=animatedDetails(tr('Segment categories'),[E('div',{},catInputs.map(function(c){return c.row;}))],false);
+            var categoryDetails=animatedDetails(tr('Segment categories'),[E('div',{},[
+                categorySupported?E('div',{class:'sbtv-policy-help'},[tr('Mark only shows the range without auto-skipping.')]):
+                    E('div',{class:'sbtv-policy-help'},[tr('Update Core to use Mark only.')]),
+                ...catInputs.map(function(c){return c.row;})
+            ])],false);
             var categoryRow=E('div',{class:'sbtv-policy-category'},[categoryDetails]);
             categoryDetails.addEventListener('toggle',function(){
-                if(!categoryDetails.open&&categoryDetails.contains(status))policyFeedbackFor('skip_categories');
+                if(!categoryDetails.open&&categoryDetails.contains(status))policyFeedbackFor(categoryKey);
             });
-            controls.push({key:'skip_categories',input:catValue,sync:syncCats,lock:function(b){catInputs.forEach(function(x){x.enabled.disabled=b;});},row:categoryRow});
+            controls.push({key:categoryKey,input:catValue,sync:syncCats,lock:function(b){catInputs.forEach(function(x){x.enabled.disabled=b||saved.skip_sponsorblock!=='1';});},row:categoryRow});
             var minimum=E('input',{type:'number',min:'0',max:'604800',step:'1','class':'cbi-input-text','aria-label':tr('Minimum segment length'),'style':'width:100%;margin:4px 0 0','change':function(){
                 if(!/^(0|[1-9][0-9]{0,5})$/.test(minimum.value) || Number(minimum.value)>604800){
                     minimum.value=saved.minimum_skip_length;policyFeedbackFor('minimum_skip_length');actionFeedback(status,tr('Enter a whole number from 0 to 604800.'),'error');return;
@@ -1426,7 +1429,7 @@ function createLivePlayer(openAdd,nameState) {
             }});
             minimum.value=saved.minimum_skip_length;
             controls.push({key:'minimum_skip_length',input:minimum,row:E('div',{'class':'sbtv-policy-row','data-control':'number'},[E('strong',{'class':'sbtv-policy-label'},[tr('Minimum segment length (seconds)')]),minimum])});
-            var segmentOptions=E('div',{'class':'sbtv-segment-options'},controls.filter(function(c){return c.key==='skip_categories'||c.key==='minimum_skip_length';}).map(function(c){return c.row;}));
+            var segmentOptions=E('div',{'class':'sbtv-segment-options'},controls.filter(function(c){return c.key===categoryKey||c.key==='minimum_skip_length';}).map(function(c){return c.row;}));
             var segmentGroup=E('div',{class:'sbtv-segment-settings'},[controls.find(c=>c.key==='skip_sponsorblock').row,segmentOptions]);
             function syncSegmentOptions(){
                 var enabled=String(saved.skip_sponsorblock)==='1';
@@ -1436,7 +1439,7 @@ function createLivePlayer(openAdd,nameState) {
             syncSegmentOptions();policyFeedbackFor('controller_mode');
             ui.showModal(tr('TV settings')+' - '+currentTVName(current).name,[
                 E('p',{'class':'sbtv-dialog-intro'},[tr('Changes apply only to this TV and save immediately.')]),
-                E('div',{'class':'sbtv-policy-modal sbtv-enter'},controls.filter(function(c){return !c.embedded&&c.key!=='skip_categories'&&c.key!=='minimum_skip_length';}).map(function(c){return c.key==='skip_sponsorblock'?segmentGroup:c.row; }).concat(snoozeRow?[snoozeRow]:[])),
+                E('div',{'class':'sbtv-policy-modal sbtv-enter'},controls.filter(function(c){return !c.embedded&&c.key!==categoryKey&&c.key!=='minimum_skip_length';}).map(function(c){return c.key==='skip_sponsorblock'?segmentGroup:c.row; }).concat(snoozeRow?[snoozeRow]:[])),
                 E('div',{'class':'button-row sbtv-modal-footer'},[done])
             ]);
         }
@@ -1759,6 +1762,35 @@ var categoryLabels = [
 	[ 'hook',             'Hook/Greetings' ]
 ];
 var CATEGORIES=categoryLabels.slice();
+// Clip to the current receiver seek bounds and merge only within each
+// visual lane. Mark-only overlap can never draw a larger green skip range.
+function segmentMarkerRanges(segments,min,max){
+    var ranges=[];
+    segments.forEach(function(seg){
+        if(!seg||seg.start==null||seg.end==null||(seg.mode!=null&&seg.mode!=='mark'))return;
+        var a=Math.max(min,Number(seg.start)),b=Math.min(max,Number(seg.end));
+        if(Number.isFinite(a)&&Number.isFinite(b)&&b>a)ranges.push({start:a,end:b,mode:seg.mode==='mark'?'mark':'skip'});
+    });
+    ranges.sort(function(a,b){return a.mode.localeCompare(b.mode)||a.start-b.start||a.end-b.end;});
+    var merged=[];
+    ranges.forEach(function(r){
+        var prev=merged[merged.length-1];
+        if(prev&&r.mode===prev.mode&&r.start<=prev.end)prev.end=Math.max(prev.end,r.end);
+        else merged.push(r);
+    });
+    return merged.sort(function(a,b){return a.start-b.start||a.end-b.end;});
+}
+function parseCategoryModes(value){
+    if(typeof value!=='string'||value.length>250)return null;
+    var entries=value.split(','),plan=Object.create(null);
+    if(entries.length!==CATEGORIES.length)return null;
+    for(var entry of entries){
+        var p=entry.split(':');
+        if(p.length!==2||!CATEGORIES.some(c=>c[0]===p[0])||!['auto','mark','ignore'].includes(p[1])||Object.prototype.hasOwnProperty.call(plan,p[0]))return null;
+        plan[p[0]]=p[1];
+    }
+    return plan;
+}
 
 var sbtvCoreReady = false, dashboardInitializing=false, dashboardWrapper=null;
 var pendingCheck, modal, mapNode, afterInstall, lastHealthyCheck=0;

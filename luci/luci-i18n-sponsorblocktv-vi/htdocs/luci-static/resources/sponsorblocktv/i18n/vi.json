@@ -609,5 +609,10 @@
   "Copy Screen ID": "Sao chép Screen ID",
   "Screen ID copied": "Đã sao chép Screen ID",
   "Unable to copy Screen ID": "Không thể sao chép Screen ID",
-  "Undo skipped segment": "Hoàn tác bỏ qua đoạn"
+  "Undo skipped segment": "Hoàn tác bỏ qua đoạn",
+  "Auto skip": "Tự động bỏ qua",
+  "Mark only": "Chỉ đánh dấu",
+  "Ignore": "Không xử lý",
+  "Mark only shows the range without auto-skipping.": "Chỉ đánh dấu hiển thị đoạn, không tự động bỏ qua.",
+  "Update Core to use Mark only.": "Cập nhật Core để dùng Chỉ đánh dấu."
 }
