@@ -55,6 +55,12 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+sou
     const app=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,os,rpc,uci,poll,L,ui);
     const main=q('main');main.append(app.pairBox,app.discoverBox,app.confirmBox);app.discoverBox.open=true;app.setPairMethod('pair',false);
     const panel=()=>q('#sbtv-confirm-panel'),visible=()=>panel().style.display!=='none',name=()=>q('#sbtv-manual-name'),status=()=>q('#sbtv-confirm-status'),submit=()=>q('#sbtv-confirm-submit'),back=()=>q('#sbtv-confirm-back').click(),rowButton=()=>q('.sbtv-discover-device button'),force=()=>rowButton().dispatchEvent(new MouseEvent('click'));
+    const above=(a,b)=>a.getBoundingClientRect().height>0&&a.getBoundingClientRect().bottom<=b.getBoundingClientRect().top+1;
+    check(above(q('#sbtv-pair-instructions'),q('#sbtv-pair-code')),'pair instructions precede input');
+    app.setPairMethod('manual',false);
+    check(above(q('#sbtv-manual-instructions'),q('#sbtv-manual-screen')),'manual instructions precede input');
+    check(q('#sbtv-manual-submit').nextElementSibling.id==='sbtv-pair-status','manual action status immediately below buttons');
+    app.setPairMethod('pair',false);
     const enterCode=()=>{app.setPairMethod('pair',false);const f=q('#sbtv-pair-code');f.value='123456789012';f.dispatchEvent(new Event('input',{bubbles:true}));};
     const enterScreen=(id)=>{app.setPairMethod('manual',false);q('#sbtv-manual-screen').value=id;q('#sbtv-manual-submit').click();};
     const noSave=(msg)=>check(saves===0&&applies===0&&rows.length===0&&added===0,msg);

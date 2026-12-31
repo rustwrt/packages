@@ -863,7 +863,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-diagnostics-actions {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
 .sbtv-diagnostics-actions button {width:100%;min-width:0!important;min-height:44px;white-space:normal!important;}
 .sbtv-diagnostics-actions button[hidden] {display:none!important;}
-.sbtv-diagnostics-actions button:last-child:nth-last-child(1) {justify-self:end;}
+.sbtv-diagnostics-actions button:last-of-type {justify-self:end;}
 @media(max-width:340px) {
     .sbtv-diagnostic-row {grid-template-columns:1fr;gap:4px;}
     .sbtv-diagnostic-row dd {text-align:start;justify-self:start;}
@@ -907,3 +907,9 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-page [data-sbtv-page][inert] .cbi-tblsection button,
 .sbtv-page [data-sbtv-page][inert] .cbi-tblsection [role=button] {opacity:.5!important;pointer-events:none;}
 .sbtv-dashboard-retry {margin-inline-start:8px;max-width:100%;}
+
+/* Keep feedback next to its originating action, without changing theme geometry. */
+.sbtv-command-feedback-slot:not(:has(.sbtv-command-feedback:not(:empty))),.sbtv-category-feedback-slot:not(:has(.sbtv-policy-feedback:not(:empty))) {display:none;}
+.sbtv-command-feedback:not(:empty),.sbtv-policy-feedback:not(:empty) {margin-block-start:8px;}
+.sbtv-policy-row > .sbtv-policy-feedback {grid-column:1/-1;}
+.sbtv-modal-footer > .sbtv-debug-copy-feedback {grid-column:1/-1;min-width:0;}

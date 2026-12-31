@@ -286,6 +286,13 @@ function developerModeEnabled(){
 function canDebugCapture(d,id){
     return /^[a-f0-9]{32}$/.test(id||'')&&d?.id===id&&(d.connection==='connected'||d.debug_capture_offline_supported===true);
 }
+// Copy/download are explicit actions: keep the result in the visible footer,
+ // even if the containing modal has been scrolled to the action buttons.
+function footerNotice(node,message,kind){
+    noticeState(node,message,kind);
+    if(node.isConnected&&typeof node.scrollIntoView==='function')
+        node.scrollIntoView({block:'nearest',inline:'nearest'});
+}
 function showTVDiagnostics(read,id,name,resolveName){
     resolveName=resolveName||currentTVName;
     var rows=[],developer=false,expanded=new Set(['Connection','Performance']),body=E('div',{class:'sbtv-diagnostics'}),feedback=E('p',{class:'sbtv-debug-copy-feedback',role:'status','aria-live':'polite'});
@@ -299,8 +306,8 @@ function showTVDiagnostics(read,id,name,resolveName){
             url=window.URL.createObjectURL(new window.Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}));
             anchor=E('a',{href:url,download:'sponsorblocktv-diagnostics.json',style:'display:none'});
             document.body.appendChild(anchor);anchor.click();
-            noticeState(feedback,tr('Diagnostics download prepared'),'success');
-        }catch(e){noticeState(feedback,tr('Unable to download diagnostics. Use Copy diagnostics instead.'),'error');}
+            footerNotice(feedback,tr('Diagnostics download prepared'),'success');
+        }catch(e){footerNotice(feedback,tr('Unable to download diagnostics. Use Copy diagnostics instead.'),'error');}
         finally{if(anchor)anchor.remove();if(url)window.setTimeout(function(){window.URL.revokeObjectURL(url);},10000);}
     }},[tr('Download JSON')]);
     var modeNote=E('p',{class:'sbtv-diagnostic-mode-note'});
@@ -346,14 +353,14 @@ function showTVDiagnostics(read,id,name,resolveName){
             field=E('textarea',{'aria-label':tr('Copy diagnostics'),style:'position:fixed;inset-inline-start:-9999px;top:0;opacity:0'});
             field.value=content;document.body.appendChild(field);field.select();ok=document.execCommand('copy')===true;
         }catch(e){}finally{if(field)field.remove();}}
-        noticeState(feedback,tr(ok?'Diagnostics copied':'Unable to copy diagnostics'),ok?'success':'error');
+        footerNotice(feedback,tr(ok?'Diagnostics copied':'Unable to copy diagnostics'),ok?'success':'error');
     }},[tr('Copy diagnostics')]);
     refresh();
     ui.showModal(tr('TV diagnostics'),[
         E('p',{class:'sbtv-dialog-intro'},[tr('Read-only snapshot. Timings are measured requests or matching TV reports, not network RTT. Unreported values are not zero. No TV names, identifiers or media data are exported.')]),
-        modeNote,body,feedback,E('div',{class:'button-row sbtv-modal-footer sbtv-diagnostics-actions'},[
+        modeNote,body,E('div',{class:'button-row sbtv-modal-footer sbtv-diagnostics-actions'},[
             E('button',{type:'button',class:'btn cbi-button',click:refresh},[tr('Refresh snapshot')]),copy,exportButton,
-            E('button',{type:'button',class:'btn cbi-button',click:function(){ui.hideModal();}},[tr('Done')])
+            E('button',{type:'button',class:'btn cbi-button',click:function(){ui.hideModal();}},[tr('Done')]),feedback
         ])
     ]);
 }
@@ -509,7 +516,7 @@ function showDebugEvents(id,name,onBack){
     var progress=E('progress',{'class':'sbtv-debug-progress','max':60,'value':0,'hidden':true,'aria-label':tr('Time remaining:')});
     var rows=E('div',{'class':'sbtv-debug-rows','tabindex':'0'},[E('p',{'class':'sbtv-debug-empty'},[tr('No events captured yet')])]);
     var copied=E('p',{'class':'sbtv-debug-copy-feedback','role':'status','aria-live':'polite'});
-    var panel=E('div',{class:'sbtv-debug-panel'},[status,progress,rows,copied]);
+    var panel=E('div',{class:'sbtv-debug-panel'},[status,progress,rows]);
     function eventTitle(r){return String(r.ordinal)+'. '+r.event+(r.elapsed_ms===null?'':' \u00b7 +'+(r.elapsed_ms/1000).toFixed(3)+'s')+(r.source?' \u00b7 '+tr(r.source==='internal'?'Core':'TV event'):'');}
     function fieldText(f){return f.name+': '+f.type+(Object.prototype.hasOwnProperty.call(f,'value')?' \u00b7 '+tr('Value')+': '+String(f.value):'');}
     function detailLines(r){
@@ -654,7 +661,7 @@ function showDebugEvents(id,name,onBack){
                 ok=document.execCommand('copy')===true;
             }catch(e){}finally{if(field)field.remove();}
         }
-        noticeState(copied,tr(ok?'Events copied':'Unable to copy events'),ok?'success':'error');
+        footerNotice(copied,tr(ok?'Events copied':'Unable to copy events'),ok?'success':'error');
     }},[tr('Copy events')]);
     var backgroundButton=E('button',{type:'button',class:'btn cbi-button',disabled:true,click:function(){
         if(busy||closed||!owned||remainingSeconds()===0)return;
@@ -672,7 +679,7 @@ function showDebugEvents(id,name,onBack){
     ui.showModal(tr('Debug events')+' - '+(name||tr('YouTube TV')),[
         E('p',{class:'sbtv-dialog-intro'},[tr('Capture for 60 seconds. Expand events to inspect connection phases, safe playback and audio values, command reports and device information field types. No private data or raw strings are stored or uploaded.')]),
         E('p',{class:'sbtv-dialog-intro'},[tr('To record Live TV control actions, start capture, choose Record in background, then reopen Debug events before the 60-second window ends.')]),
-        panel,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[capture,backgroundButton,copy,done])
+        panel,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[capture,backgroundButton,copy,done,copied])
     ]);
     buttons();
     if(resumed){rows.replaceChildren(...(records.length?records.map(eventRow):[E('p',{class:'sbtv-debug-empty'},[tr('No events captured yet')])]));tickClock();void read();}
@@ -998,12 +1005,27 @@ function createLivePlayer(openAdd,nameState) {
 		var time = E('span', { 'class':'sbtv-time','style': 'font-variant-numeric:tabular-nums' });
 		var seek = E('input', { 'type': 'range', 'min': 0, 'max': 1, 'step': 1, 'aria-label': tr('Playback position'), 'class':'sbtv-seek-input', 'style': 'width:100%' });
 		var volume = E('input', { 'type': 'range', 'min': 0, 'max': 100, 'step': 1, 'aria-label': tr('Volume'), 'style': 'width:100%;min-width:0;margin:0' });
-		var volText = E('span', {'class':'sbtv-volume-value'}), feedback = E('div', { 'role': 'status', 'aria-live': 'polite', 'style': 'display:none' });
+		var volText = E('span', {'class':'sbtv-volume-value'}), feedback = E('div', { 'class':'sbtv-command-feedback','role': 'status', 'aria-live': 'polite', 'style': 'display:none' });
+        var feedbackGroup='fallback', feedbackSlots={};
+        ['fallback','ad','timeline','transport','volume','remote'].forEach(function(group){
+            feedbackSlots[group]=E('div',{'class':'sbtv-command-feedback-slot','data-command-group':group});
+        });
+        function locateFeedback(){
+            // Once the active group disappears, keep its result in the card's
+            // visible fallback; do not move it again on subsequent polls.
+            if(current.connection!=='connected'||(feedbackGroup==='ad'&&!current.ad_active)||
+                (feedbackGroup==='remote'&&!remoteOpen))feedbackGroup='fallback';
+            var slot=feedbackSlots[feedbackGroup];
+            if(feedback.parentNode!==slot)slot.appendChild(feedback);
+        }
 		var current = {}, busy = false, activeButton = null, seekEditing = false, volumeEditing = false, buttons = [];
         var diagnosticBtn=E('button',{type:'button',class:'btn cbi-button sbtv-diagnostic-trigger',title:tr('TV diagnostics'),'aria-label':tr('TV diagnostics'),'aria-haspopup':'dialog',click:function(){showTVDiagnostics(function(){return node?.isConnected?current:{connection:'disconnected',connection_reason:'unavailable'};},id,(nameState?nameState.forDevice(current):currentTVName(current)).name,nameState?nameState.forDevice:currentTVName);}},[E('span',{'aria-hidden':'true',class:'sbtv-diagnostic-icon'},['i'])]);
 		async function send(action, value, button, payload) {
 			if (busy || current.connection !== 'connected' || current.command_pending) return;
 			busy = true; activeButton = button || null;
+            feedbackGroup=action==='skip_ad'?'ad':action==='seek'||action==='skip_segment'?'timeline':
+                action==='volume'||action==='mute'?'volume':action==='dpad'?'remote':'transport';
+            locateFeedback();
             actionFeedback(feedback,tr('Sending command...'),'busy',true);
             if (button) button.setAttribute('aria-busy', 'true');
 			updateControls();
@@ -1146,15 +1168,19 @@ function createLivePlayer(openAdd,nameState) {
                 ['statistics',tr('Statistics'),tr('Collect and display playback statistics for this TV.')]
             ];
             var saved=Object.assign({},policies);saved.auto_mute_mode=autoMuteMode(saved);
-            var status=E('div',{'role':'status','aria-live':'polite','style':'display:none'});
+            var status=E('div',{'class':'sbtv-policy-feedback','role':'status','aria-live':'polite','style':'display:none'});
             var controls=[];
+            function policyFeedbackFor(key,preferred){
+                var anchor=preferred||controls.find(function(c){return c.key===key;})?.row;
+                if(anchor&&status.parentNode!==anchor)anchor.appendChild(status);
+            }
             var done=E('button',{type:'button','class':'btn cbi-button','click':function(){if(!policyBusy)ui.hideModal();}},[tr('Done')]);
-            async function change(key,input){
+            async function change(key,input,preferred){
                 var value=input.value,previous=saved[key];
                 if(policyBusy){input.value=previous;return;}
                 if(value===previous)return;
                 policyBusy=true;controls.forEach(function(c){c.input.disabled=true;if(c.lock)c.lock(true);});done.disabled=true;
-                actionFeedback(status,tr('Saving...'),'busy');
+                policyFeedbackFor(key,preferred);actionFeedback(status,tr('Saving...'),'busy');
                 try{
                     var result;
                     if(current.policy_ready){
@@ -1204,14 +1230,16 @@ function createLivePlayer(openAdd,nameState) {
             syncMode();
             controls.unshift({key:'controller_mode',input:mode,sync:syncMode,row:E('div',{'class':'sbtv-policy-row sbtv-policy-mode','data-control':'choice'},[E('strong',{'class':'sbtv-policy-label'},[tr('Controller mode')]),modeDescription,mode])});
             var catValue={value:saved.skip_categories||'none',disabled:false};
-            function saveCats(){
+            function saveCats(ev){
                 if(policyBusy){syncCats();return;}
                 catValue.value=catInputs.filter(function(x){return x.enabled.checked;}).map(function(x){return x.key;}).join(',')||'none';
-                return change('skip_categories',catValue);
+                var anchor=catInputs.find(function(c){return c.enabled===ev?.target;})?.feedback;
+                return change('skip_categories',catValue,anchor);
             }
             var catInputs=CATEGORIES.map(function(c){
                 var enabled=E('input',{type:'checkbox','aria-label':tr('Enable category')+': '+c[1],'change':saveCats});
-                return {key:c[0],enabled:enabled,row:E('label',{'style':'display:flex;align-items:center;gap:8px;padding:6px 0'},[enabled,E('span',{},[c[1]])])};
+                var feedback=E('div',{class:'sbtv-category-feedback-slot'});
+                return {key:c[0],enabled:enabled,feedback:feedback,row:E('div',{},[E('label',{'style':'display:flex;align-items:center;gap:8px;padding:6px 0'},[enabled,E('span',{},[c[1]])]),feedback])};
             });
             function syncCats(){
                 var selected=String(saved.skip_categories||'none').split(',');
@@ -1221,10 +1249,15 @@ function createLivePlayer(openAdd,nameState) {
                 });
             }
             syncCats();
-            controls.push({key:'skip_categories',input:catValue,sync:syncCats,lock:function(b){catInputs.forEach(function(x){x.enabled.disabled=b;});},row:animatedDetails(tr('Segment categories'),[E('div',{},catInputs.map(function(c){return c.row;}))],false)});
+            var categoryDetails=animatedDetails(tr('Segment categories'),[E('div',{},catInputs.map(function(c){return c.row;}))],false);
+            var categoryRow=E('div',{class:'sbtv-policy-category'},[categoryDetails]);
+            categoryDetails.addEventListener('toggle',function(){
+                if(!categoryDetails.open&&categoryDetails.contains(status))policyFeedbackFor('skip_categories');
+            });
+            controls.push({key:'skip_categories',input:catValue,sync:syncCats,lock:function(b){catInputs.forEach(function(x){x.enabled.disabled=b;});},row:categoryRow});
             var minimum=E('input',{type:'number',min:'0',max:'604800',step:'1','class':'cbi-input-text','aria-label':tr('Minimum segment length'),'style':'width:100%;margin:4px 0 0','change':function(){
                 if(!/^(0|[1-9][0-9]{0,5})$/.test(minimum.value) || Number(minimum.value)>604800){
-                    minimum.value=saved.minimum_skip_length;actionFeedback(status,tr('Enter a whole number from 0 to 604800.'),'error');return;
+                    minimum.value=saved.minimum_skip_length;policyFeedbackFor('minimum_skip_length');actionFeedback(status,tr('Enter a whole number from 0 to 604800.'),'error');return;
                 }
                 return change('minimum_skip_length',minimum);
             }});
@@ -1236,10 +1269,10 @@ function createLivePlayer(openAdd,nameState) {
                 segmentOptions.style.display=enabled?'':'none';
                 segmentOptions.setAttribute('aria-hidden',enabled?'false':'true');
             }
-            syncSegmentOptions();
+            syncSegmentOptions();policyFeedbackFor('controller_mode');
             ui.showModal(tr('TV settings')+' - '+currentTVName(current).name,[
                 E('p',{'class':'sbtv-dialog-intro'},[tr('Changes apply only to this TV and save immediately.')]),
-                E('div',{'class':'sbtv-policy-modal sbtv-enter'},controls.filter(function(c){return c.key!=='skip_categories'&&c.key!=='minimum_skip_length';}).map(function(c){return c.row; }).concat([segmentOptions])),status,
+                E('div',{'class':'sbtv-policy-modal sbtv-enter'},controls.filter(function(c){return c.key!=='skip_categories'&&c.key!=='minimum_skip_length';}).map(function(c){return c.row; }).concat([segmentOptions])),
                 E('div',{'class':'button-row sbtv-modal-footer'},[done])
             ]);
         }
@@ -1351,6 +1384,7 @@ function createLivePlayer(openAdd,nameState) {
             remoteToggle.disabled=!!disabled || inAd || !!current.auto_seek_pending;
             remoteKeys.forEach(function(k){k.disabled=remoteToggle.disabled;});
             motionVisible(remotePanel,remoteOpen,'grid',true);
+            locateFeedback();
             remoteToggle.setAttribute('aria-expanded',remoteOpen?'true':'false');
 			volume.disabled = !!disabled || current.volume < 0 || !!current.muted || !!current.mute_busy;
             volume.style.accentColor = current.muted ? '#9ca3af' : '';
@@ -1393,17 +1427,17 @@ function createLivePlayer(openAdd,nameState) {
         }
         var connectedBody = E('div',{'class':'sbtv-live-body','hidden':true,'style':'display:none'},[
 			E('div', { 'class':'sbtv-media','style': 'display:flex;gap:12px;align-items:flex-start' }, [image, E('div', { 'style': 'flex:1;min-width:0;overflow-wrap:anywhere' }, [video, E('div',{'class':'sbtv-media-meta'},[author,mediaQuality])])]),
-			adBox, E('div', { 'class':'sbtv-timeline','style': 'margin-top:10px' }, [seekWrap, E('div', {'class':'sbtv-time-row','style':'display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:1.5em;font-size:.9em'},[time,skipSegment]),segmentLegend,segmentDetails]),
-			E('div', { 'class':'sbtv-transport','style': 'display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0' }, [previous, back10, playPause, forward10, next]),
-			E('div', { 'class':'sbtv-volume','style': 'display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px' }, [mute, volume, volText, remoteToggle]),
-            remotePanel,controllerDetails,
-            feedback
+			adBox, feedbackSlots.ad, E('div', { 'class':'sbtv-timeline','style': 'margin-top:10px' }, [seekWrap, E('div', {'class':'sbtv-time-row','style':'display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:1.5em;font-size:.9em'},[time,skipSegment]),feedbackSlots.timeline,segmentLegend,segmentDetails]),
+			E('div', { 'class':'sbtv-transport','style': 'display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0' }, [previous, back10, playPause, forward10, next]),feedbackSlots.transport,
+			E('div', { 'class':'sbtv-volume','style': 'display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px' }, [mute, volume, volText, remoteToggle]),feedbackSlots.volume,
+            remotePanel,feedbackSlots.remote,controllerDetails
         ]);
         connectedBody.inert=true;
 		var node = E('div', { 'class':'ifacebox sbtv-live-card sbtv-enter','data-connected':'false', 'style': 'border:1px solid rgba(128,128,128,.35);padding:12px;margin:12px 0;min-width:0;overflow-wrap:anywhere' }, [
 			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,E('div',{'class':'sbtv-tv-state-row'},[state,playbackState])])]),E('div',{class:'sbtv-tv-header-actions'},[diagnosticBtn,settingsBtn])]),
-            connectedBody,stats
+            feedbackSlots.fallback,connectedBody,stats
         ]);
+        feedbackSlots.fallback.appendChild(feedback);
 		function update(d) {
 			current = d;
             updateControllers(d);
@@ -3270,10 +3304,12 @@ return view.extend({
 			E('div', { 'class': 'cbi-value' }, [
 				E('label', { 'class': 'cbi-value-title', 'for':'sbtv-pair-code' }, [ tr('Pairing code') ]),
 				E('div', { 'class': 'cbi-value-field' }, [
+                    E('p', { 'id': 'sbtv-pair-instructions', 'class': 'cbi-section-descr', 'style': 'margin:0 0 8px;line-height:1.5' },
+						[ tr('On TV: YouTube > Settings > Link with TV code. Enter the 12-digit code.') ]),
 					E('input', {
                         'id': 'sbtv-pair-code', 'class': 'cbi-input-text', 'type': 'text',
                         'inputmode': 'numeric', 'autocomplete': 'one-time-code',
-                        'placeholder': '000 000 000 000', 'aria-label': tr('12-digit TV pairing code'), 'aria-describedby':'sbtv-pair-progress sbtv-pair-code-error', 'aria-required':'true', 'blur':function(ev){validateDeviceField(ev.target,'code',true);},
+                        'placeholder': '000 000 000 000', 'aria-label': tr('12-digit TV pairing code'), 'aria-describedby':'sbtv-pair-instructions sbtv-pair-progress sbtv-pair-code-error', 'aria-required':'true', 'blur':function(ev){validateDeviceField(ev.target,'code',true);},
                         'style': 'width:100%;max-width:100%;box-sizing:border-box;min-height:44px;font-size:16px;text-align:center;letter-spacing:.12em;font-variant-numeric:tabular-nums',
                         'input': function(ev) {
                             var field = ev.target, raw = field.value;
@@ -3312,8 +3348,9 @@ return view.extend({
 			E('div', { 'id': 'sbtv-manual-fields', 'style': 'display:none' }, [
 				E('div', { 'class': 'cbi-value' }, [
 					E('label', { 'class': 'cbi-value-title', 'for':'sbtv-manual-screen' }, [ tr('Screen ID') ]),
-					E('div', { 'class': 'cbi-value-field' }, [ E('input', {
-						'id': 'sbtv-manual-screen', 'class': 'cbi-input-text', 'type': 'text', 'aria-required':'true', 'aria-describedby': 'sbtv-manual-screen-error', 'blur':function(ev){validateDeviceField(ev.target,'screen',true);}, 'input':function(ev){validateDeviceField(ev.target,'screen',false);},
+					E('div', { 'class': 'cbi-value-field' }, [
+                        E('p', { 'id': 'sbtv-manual-instructions', 'class': 'cbi-section-descr', 'style': 'display:none;margin:0 0 8px;line-height:1.5' }, [ tr('Enter the Screen ID of your TV.') ]), E('input', {
+						'id': 'sbtv-manual-screen', 'class': 'cbi-input-text', 'type': 'text', 'aria-required':'true', 'aria-describedby': 'sbtv-manual-instructions sbtv-manual-screen-error', 'blur':function(ev){validateDeviceField(ev.target,'screen',true);}, 'input':function(ev){validateDeviceField(ev.target,'screen',false);},
 						'placeholder': 'Screen ID'
 					}), fieldErrorHint('sbtv-manual-screen') ])
 				]),
@@ -3330,10 +3367,7 @@ return view.extend({
 						'class': 'btn cbi-button cbi-button-action',
 						'type': 'button', 'click': beginManualDevice
                     }, [ tr('Next') ]),
-					E('div', { 'id': 'sbtv-pair-status', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;clear:both;width:100%;flex-basis:100%;margin-top:12px;line-height:1.5;overflow-wrap:anywhere' }),
-					E('p', { 'id': 'sbtv-pair-instructions', 'class': 'cbi-section-descr', 'style': 'margin-top:16px;margin-bottom:4px;line-height:1.5' },
-						[ tr('On TV: YouTube > Settings > Link with TV code. Enter the 12-digit code.') ]),
-					E('p', { 'id': 'sbtv-manual-instructions', 'class': 'cbi-section-descr', 'style': 'display:none;margin-top:16px;margin-bottom:4px;line-height:1.5' }, [ tr('Enter the Screen ID of your TV.') ])
+					E('div', { 'id': 'sbtv-pair-status', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;clear:both;width:100%;flex-basis:100%;margin-top:12px;line-height:1.5;overflow-wrap:anywhere' })
 				])
 			])
 		]);
@@ -3343,7 +3377,6 @@ return view.extend({
 			E('h3', {'class':'sbtv-panel-title','id':'sbtv-service-title'}, [ tr('Service control') ]),
 
 			E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','role': 'status', 'aria-live': 'polite', 'aria-busy':'true', 'style': 'display:block;margin:0 0 14px 0;font-weight:400' },[E('span',{class:'sbtv-skeleton sbtv-skeleton-status','aria-hidden':'true'})]),
-			E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'min-height:1.5em;overflow-wrap:anywhere;margin-bottom:8px' }),
             E('p', { 'id': 'sbtv-control-warning', 'class': 'alert-message warning', 'hidden': true, 'role': 'alert', 'style': 'padding:10px 12px;margin:12px 0' }),
             E('style', {}, [ '@keyframes sbtv-control-pulse { 0%,100% { opacity:0.7; } 50% { opacity:0.4; } }' ]),
 			E('div', { 'class': 'cbi-value', 'id':'sbtv-control-actions' }, [
@@ -3377,7 +3410,8 @@ return view.extend({
 						'click': function() { return serviceAction('start'); }
 					}, [ tr('Start') ])
 				])
-			])
+			]),
+            E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;overflow-wrap:anywhere;margin-top:8px' })
 		]);
 
 		/* The pairing, control, dependency and discovery widgets are not form
@@ -3423,7 +3457,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=393'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=394'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;
