@@ -33,10 +33,11 @@ const events=[
  {ordinal:3,event:'onVolumeChanged',elapsed_ms:500,fields:[{name:'muted',type:'string',value:false},{name:'volume',type:'string',value:35},{name:'state',type:'string',value:1}]},
  {ordinal:4,event:'unknown:abcde1234567890f',fields:[{name:'state',type:'string',value:1},{name:'volume',type:'string',value:10}]}
 ];
+let manualRecords=[];
 const mockFs={exec:async(cmd,args)=>{
     assert.equal(cmd,'/usr/sbin/sponsorblocktv-debug-events');assert.equal(args[1],id);
     calls.push(args[0]);
-    let result=args[0]==='start'?{started:true}:args[0]==='stop'?{stopped:true}:{active:true,records:events};
+    let result=args[0]==='start'?{started:true}:args[0]==='stop'?{stopped:true}:{active:true,records:events,...(manualRecords.length?{manual_records:manualRecords}:{})};
     const reply={code:0,stdout:JSON.stringify({ok:true,result})};
     if(args[0]==='read'&&holdRead){holdRead=false;return new Promise(resolve=>{resolveRead=()=>resolve(reply);});}
     return reply;
@@ -83,6 +84,8 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
     assert.deepEqual(manual.records[0].fields,[{name:'action',type:'string',value:'mute'},{name:'manual_phase',type:'string',value:'receiver_confirmed'},{name:'command_elapsed_ms',type:'number',value:435},{name:'reason',type:'string'}]);
     assert(!manual.records[1].fields.some(f=>Object.prototype.hasOwnProperty.call(f,'value')));
     for(const secret of ['PRIVATE','SECRET','volume','videoId','60001'])assert(!JSON.stringify(manual).includes(secret));
+    const boundedManual=app.debugEventSnapshot({records:[],manual_records:Array.from({length:40},(_,i)=>({ordinal:i+1,event:'manual_control',source:'internal',fields:[{name:'action',type:'string',value:'pause'}]}))});
+    assert.equal(boundedManual.records.length,32);assert.equal(boundedManual.records[0].ordinal,9);
     assert.deepEqual(app.mergeDebugRecords([{ordinal:1},{ordinal:2}],[{ordinal:2},{ordinal:3}]).map(r=>r.ordinal),[1,2,3]);
     assert.equal(app.mergeDebugRecords([],Array.from({length:256},(_,i)=>({ordinal:i+1}))).length,256);
     const snapshot=app.debugEventSnapshot({records:events});
@@ -116,11 +119,20 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
     find(modal,'Record in background').attrs.click();assert.equal(modal,null);assert.equal(back,0);
     assert.deepEqual(calls,['start','read']);assert.equal(timers.size,1); // expiry cleanup only; no reads or countdown
     resolveRead();await startBackground;await advance(3000);assert.deepEqual(calls,['start','read']);
-    events.push({ordinal:5,event:'manual_control',source:'internal',elapsed_ms:1000,fields:[{name:'action',type:'string',value:'pause'},{name:'manual_phase',type:'string',value:'receiver_confirmed'},{name:'command_elapsed_ms',type:'number',value:250}]});
+    // First action is evicted from generic tail; second overlaps both tails.
+    const phases=['requested','accepted','dispatch_ready','receiver_confirmed'];
+    manualRecords=['pause','play'].flatMap((action,j)=>phases.map((phase,i)=>({ordinal:(j?40:1)+i,event:'manual_control',source:'internal',elapsed_ms:1000,fields:[{name:'action',type:'string',value:action},{name:'manual_phase',type:'string',value:phase},{name:'command_elapsed_ms',type:'number',value:250},{name:'videoId',type:'string',value:'PRIVATE-MEDIA'}]})));
+    events.splice(0,events.length,...Array.from({length:32},(_,i)=>({ordinal:i+20,event:'nowPlaying',source:'receiver',fields:[{name:'state',type:'number',value:1}]})));
+    for(const row of manualRecords.filter(r=>r.ordinal>=20))events[row.ordinal-20]=row;
+    manualRecords.push({ordinal:55,event:'onVolumeChanged',source:'receiver',fields:[{name:'volume',type:'number',value:99}]});
+    const retained=app.debugEventSnapshot({records:events,manual_records:manualRecords});
+    assert.equal(retained.records.length,36);assert.equal(retained.records.filter(r=>r.event==='manual_control').length,8);assert(!retained.records.some(r=>r.ordinal===55));
+    for(const name of ['pause','play'])assert.deepEqual(retained.records.filter(r=>r.event==='manual_control'&&r.fields[0].value===name).map(r=>r.fields[1].value),phases);
+    assert(!JSON.stringify(retained).includes('PRIVATE-MEDIA'));
     app.showDebugEvents(id,'TV',()=>{back++;});for(let i=0;i<10;i++)await Promise.resolve();
     assert.deepEqual(calls,['start','read','read']);assert.equal(find(modal,'Capture for 60 seconds'),null);
-    const action=findDetails(modal,'manual_control');assert(action.children[1].textContent.includes('pause'));assert(action.children[1].textContent.includes('receiver_confirmed'));
-    await find(modal,'Copy events').attrs.click();assert(copied.includes('manual_control'));assert(copied.includes('receiver_confirmed'));assert(copied.includes('250'));
+    const action=findDetails(modal,'4. manual_control');assert(action.children[1].textContent.includes('pause'));assert(action.children[1].textContent.includes('receiver_confirmed'));
+    await find(modal,'Copy events').attrs.click();assert(copied.includes('manual_control'));assert(copied.includes('receiver_confirmed'));assert(copied.includes('250'));assert.equal((copied.match(/(?:^|\n)\d+\. manual_control/g)||[]).length,8);assert(!copied.includes('PRIVATE-MEDIA'));
     await find(modal,'Back').attrs.click();assert.deepEqual(calls,['start','read','read','stop']);assert.equal(back,1);assert.equal(timers.size,0);
     // Expired background sessions are removed locally without a stop/read RPC;
     // reopening after the hard deadline requires an explicit new capture.

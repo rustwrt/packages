@@ -3,9 +3,9 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-sponsorblocktv
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=40
+PKG_RELEASE:=41
 PKG_LICENSE:=GPL-3.0-or-later
-PKG_MAINTAINER:=Khải Phan
+PKG_MAINTAINER:=Kháº£i Phan
 
 include $(INCLUDE_DIR)/package.mk
 

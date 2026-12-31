@@ -460,7 +460,11 @@ function debugEventSnapshot(data) {
     var events=['adPlaying','onAdStateChange','nowPlaying','onStateChange','onVolumeChanged','onSurveyStateChange','surveyPlaying','onAdSurveyStateChange','onOverlayStateChange','onAdOverlayStateChange','onVoteStateChange','onPremiumOfferStateChange','other','device_info_observed','player_state_changed','command_queued','command_transport_result','manual_control',...DEBUG_PHASES];
     var names=['state','adState','isSkippable','isSkipEnabled','isDismissEnabled','canDismiss','canSkip','isSurvey','isVote','surveyState','overlayType','actionType','overlay','muted','volume','currentTime','duration','adCurrentTime','adDuration','reason','retry_count','retry_in_ms','playback','ad_skips','ad_mutes','command_group','action','requested_muted','transport_ok','manual_phase','command_elapsed_ms',...DEBUG_STATE_BOOLS,...DEBUG_STATE_TIMES,...Object.keys(DEBUG_STATE_ENUMS)];
     var types=['null','bool','number','string','array','object'];
-    var records=(Array.isArray(data?.records)?data.records.slice(-32):[]).filter(function(r){
+    // Older Core omits manual_records. Apply the same strict sanitizer to
+    // both independently bounded tails, and deduplicate by capture ordinal.
+    var manual=(Array.isArray(data?.manual_records)?data.manual_records.slice(-32):[]).filter(r=>r?.event==='manual_control'&&r.source==='internal');
+    var tail=Array.isArray(data?.records)?data.records.slice(-32):[];
+    var records=manual.concat(tail).filter(function(r){
         return r && Number.isInteger(r.ordinal) && r.ordinal>=1 && r.ordinal<=256 &&
             typeof r.event==='string' && (events.includes(r.event)||/^unknown:[0-9a-f]{16}$/.test(r.event));
     }).map(function(r){
@@ -475,7 +479,7 @@ function debugEventSnapshot(data) {
         if(r.event==='device_info_observed'){var shape=safeDebugInventory(r.inventory);if(shape)out.inventory=shape;}
         return out;
     });
-    return {active:data?.active===true,records:records};
+    return {active:data?.active===true,records:mergeDebugRecords([],records)};
 }
 function mergeDebugRecords(previous,next){
     var seen=new Map();
