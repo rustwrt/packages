@@ -14,6 +14,10 @@ on:
       - 'repository/config/**'
   workflow_dispatch:
     inputs:
+      lab_signed:
+        description: Build only the isolated signed SponsorBlockTV VM lab artifact (exact trial branch)
+        type: boolean
+        default: false
       build_packages:
         description: Optional CSV package names for build-only validation (set the three booleans below to false)
         type: string
@@ -46,7 +50,16 @@ permissions:
   actions: write
 
 jobs:
+  signed-lab:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'ci/sbtv-r50-running-signed-lab-20270101'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/sbtv-signed-lab.yml
+    with:
+      authorized: ${{ inputs.lab_signed == true && inputs.publish_stable == false && inputs.cleanup == false && inputs.full_rebuild == false && inputs.build_packages == '' && inputs.release_packages == '' && inputs.recover_from == '' }}
   preflight:
+    if: github.ref_name != 'ci/sbtv-r50-running-signed-lab-20270101' && inputs.lab_signed != true
     runs-on: ubuntu-24.04
     # Recovery dispatch may arrive before the origin's partial publish-final
     # finishes. Wait outside planner concurrency and before reading stable.
