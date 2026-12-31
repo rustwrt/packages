@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const root=path.resolve(__dirname,'../..'), app=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const nativeControl=source.slice(source.indexOf('var initialAutostart=autostartPresentation();'),source.indexOf('/* The pairing, control, dependency'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createLivePlayer,showTVDiagnostics,showDebugEvents,control(){'+nativeControl+';return controlBox;},serviceFeedback(){actionFeedback(document.getElementById("sbtv-action-feedback"),"Service started","success",true);}};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createLivePlayer,showTVDiagnostics,showDebugEvents,setServicePerformanceRunning,servicePerformanceTicket,renderComponentPerformance,control(){'+nativeControl+';return controlBox;},serviceFeedback(){actionFeedback(document.getElementById("sbtv-action-feedback"),"Service started","success",true);}};';
 (async()=>{
  let browser,page,pp=false;
  try{
@@ -34,14 +34,19 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   const api=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,fs,rpc,uci,{add(){},remove(){}},{resource:s=>s},ui);
   const live=api.createLivePlayer(()=>{}),control=api.control(),corePanel=api.createCorePanel();q('#view').append(E('div',{class:'sbtv-page'},[E('div',{'data-sbtv-page':'true'},[corePanel,control,live.panel])]));
   await live.refresh();await tick();
-  const perf=q('#sbtv-core-performance');check(perf&&perf.closest('.sbtv-core-panel'),'global performance inside components');
-  check(!perf.open&&perf.textContent.includes('5.6%')&&perf.textContent.includes('5.00 MiB'),'single global snapshot from existing live RPC');
-  perf.open=true;await tick();check(perf.querySelectorAll('[data-performance-value]').length===3,'global metrics only');
+  const perf=q('#sbtv-core-performance');check(perf&&perf.closest('.sbtv-service-panel')&&!perf.closest('.sbtv-core-panel'),'performance inside service control');
+  check(perf.hidden&&getComputedStyle(perf).display==='none','initial hidden');
+  api.setServicePerformanceRunning(true);await live.refresh();await tick();
+  check(!perf.hidden&&perf.textContent.includes('5.6%')&&perf.textContent.includes('5.00 MiB'),'running snapshot from existing live RPC');
+  check(perf.querySelectorAll('[data-performance-value]').length===3,'global metrics only');
+  const oldPerfTicket=api.servicePerformanceTicket();api.setServicePerformanceRunning(false);await live.refresh();check(perf.hidden&&getComputedStyle(perf).display==='none'&&!perf.textContent.includes('5.6%'),'stopped hides and clears metrics');
+  api.setServicePerformanceRunning(true);api.renderComponentPerformance({cpu_percent:99,memory_rss_bytes:1048576},99,oldPerfTicket);check(!perf.textContent.includes('99.0%'),'old RPC cannot repopulate after restart');await live.refresh();await tick();check(!perf.hidden&&perf.textContent.includes('5.6%'),'fresh snapshot after restart');
 
   const btn=label=>[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent.trim()===label);
   btn('TV settings').click();await tick();
   const auto=q('select[aria-label="Auto mute"]'),early=q('input[aria-label="Restore audio early"]'),row=early.closest('.sbtv-policy-suboption');
   check(row.closest('.sbtv-policy-row')===auto.closest('.sbtv-policy-row'),'same Auto mute frame');
+  const cb=early.getBoundingClientRect(), lb=early.parentElement.getBoundingClientRect(), rb=row.getBoundingClientRect();check(cb.width>=16&&cb.width<=22&&cb.left>=lb.left-1&&cb.right<lb.right&&rb.width>cb.width*5,'checkbox has native-sized left aligned full-row layout');
   check(getComputedStyle(row).display!=='none'&&!early.disabled,'visible in Normal');
   check(!early.checked&&row.textContent.includes('May briefly play advertisement audio'),'default unchecked and warning');
   check(!/default off|m?c ??nh t?t|youtube/i.test(row.textContent),'warning neutral');

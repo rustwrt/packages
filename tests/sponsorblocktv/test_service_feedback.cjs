@@ -9,16 +9,16 @@ function elem(text=''){return {textContent:text,disabled:false,attrs:{},setAttri
  for(const action of ['start','stop','restart']){
   const nodes={'sbtv-control-status':elem('Running'),'sbtv-action-feedback':elem('old feedback')};
   for(const a of ['start','stop','restart'])nodes['sbtv-control-'+a]=elem(a[0].toUpperCase()+a.slice(1));
-  let resolve,fail,called=0,feedback=[];
-  const run=new Function('document','window','uci','tr','E','execOutput','actionFeedback','clearFeedback','lockControls','updateControlButtons','var sbtvCoreReady=true,dashboardInitializing=false,controlBusy=false,controlRequest=0,controlTimer;'+code+';return serviceAction;')(
+  let resolve,fail,called=0,feedback=[],perfVisibility=[];
+  const run=new Function('document','window','uci','tr','E','execOutput','actionFeedback','clearFeedback','lockControls','updateControlButtons','setServicePerformanceRunning','var sbtvCoreReady=true,dashboardInitializing=false,controlBusy=false,controlRequest=0,controlTimer;'+code+';return serviceAction;')(
    {getElementById:k=>nodes[k]},{clearTimeout(){}},{sections:()=>[{screen_id:'fixture'}]},s=>s,(tag,a,c=[])=>elem(c.join('')),
    (file,args)=>{assert.equal(file,'/etc/init.d/sponsorblocktv');assert.deepEqual(args,[action]);called++;return new Promise((r,j)=>{resolve=r;fail=j;});},
    (node,msg,kind)=>{node.textContent=msg;feedback.push([msg,kind]);},n=>{n.textContent='';},
    ()=>['start','stop','restart'].forEach(a=>nodes['sbtv-control-'+a].disabled=true),
-   async()=>{nodes['sbtv-control-status'].textContent=action==='stop'?'Stopped':'Running';return action!=='stop';});
+   async()=>{nodes['sbtv-control-status'].textContent=action==='stop'?'Stopped':'Running';return action!=='stop';},v=>perfVisibility.push(v));
   const pending=run(action);
   await run(action);
-  assert.equal(called,1);
+  assert.equal(called,1);assert.deepEqual(perfVisibility,[false]);
   const label={start:'Starting...',stop:'Stopping...',restart:'Restarting...'}[action];
   assert.equal(nodes['sbtv-control-status'].textContent,label);
   assert.equal(nodes['sbtv-control-status'].children.length,2);

@@ -786,6 +786,15 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-diagnostic-badge {display:inline-block; justify-self:end; font-weight:700; padding:3px 8px; background:rgba(128,128,128,.12); border-inline-start:3px solid currentColor;}
 .sbtv-diagnostic-badge[data-positive=true] {background:rgba(46,125,50,.12);border-color:var(--ok,#2e8540);}
 .sbtv-performance-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+.sbtv-page .sbtv-service-performance[hidden] {display:none!important;}
+.sbtv-page .sbtv-service-performance {margin-top:14px;padding-top:12px;border-top:1px solid var(--sbtv-border);}
+.sbtv-page .sbtv-service-performance h4 {margin:0 0 9px;font-size:.92rem;font-weight:600;}
+.sbtv-service-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;}
+.sbtv-service-metric {min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--sbtv-soft);border:1px solid var(--sbtv-border);}
+.sbtv-service-metric dt {font-size:.78rem;line-height:1.35;overflow-wrap:anywhere;}
+.sbtv-service-metric dd {margin:0;font-size:1.2rem;font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+@media(max-width:600px){.sbtv-service-metrics {grid-template-columns:repeat(2,minmax(0,1fr));}.sbtv-service-metric:last-child {grid-column:1/-1;}}
+
 .sbtv-performance-grid .sbtv-diagnostic-row {display:flex;flex-direction:column;gap:3px;background:rgba(128,128,128,.07);padding:8px;border:0;}
 .sbtv-performance-grid .sbtv-diagnostic-row dt {font-size:.8em;}
 .sbtv-performance-grid .sbtv-diagnostic-row dd {font-size:1.1em;text-align:start;font-variant-numeric:tabular-nums;}
@@ -912,6 +921,13 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-command-feedback-slot:not(:has(.sbtv-command-feedback:not(:empty))),.sbtv-category-feedback-slot:not(:has(.sbtv-policy-feedback:not(:empty))) {display:none;}
 .sbtv-command-feedback:not(:empty),.sbtv-policy-feedback:not(:empty) {margin-block-start:8px;}
 .sbtv-policy-row > .sbtv-policy-feedback {grid-column:1/-1;}
+.sbtv-policy-modal .sbtv-policy-row > .sbtv-policy-suboption {grid-column:1/-1;min-width:0;margin-block-start:8px;padding:10px 12px;background:var(--sbtv-soft);border-inline-start:2px solid var(--sbtv-border);}
+.sbtv-policy-suboption .sbtv-early-check {display:flex;align-items:center;justify-content:flex-start;gap:9px;min-width:0;margin:0 0 5px;cursor:pointer;}
+.sbtv-policy-row .sbtv-early-check input[type=checkbox] {flex:0 0 18px;width:18px!important;min-width:18px!important;max-width:18px!important;height:18px!important;min-height:18px!important;margin:0!important;}
+.sbtv-policy-suboption .sbtv-early-check strong {min-width:0;overflow-wrap:normal;white-space:normal;text-align:start;}
+.sbtv-policy-suboption .sbtv-policy-help {margin-block-start:4px;}
+.sbtv-policy-suboption .sbtv-early-warning {border-inline-start:2px solid var(--sbtv-attention);padding-inline-start:8px;}
+
 .sbtv-modal-footer > .sbtv-debug-copy-feedback {grid-column:1/-1;min-width:0;}
 
 /* Terminal feedback: native accessible button, scoped layout and no extra polling. */

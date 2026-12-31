@@ -1283,10 +1283,10 @@ function createLivePlayer(openAdd,nameState) {
                 earlyValue.value=earlyBox.checked?'1':'0';
                 return change('early_audio_restore',earlyValue,earlyRow);
             }});
-            var earlyWarning=E('div',{'class':'sbtv-policy-help','role':'note'},[tr('May briefly play advertisement audio if playback status is delayed.')]);
-            var earlyCompatibility=E('div',{'class':'sbtv-policy-help'},[tr('Update Core to use this option.')]);
-            var earlyRow=E('div',{'class':'sbtv-policy-suboption','data-control':'checkbox','style':'margin-top:8px'},[
-                E('label',{'style':'display:flex;align-items:center;gap:8px'},[earlyBox,E('strong',{'class':'sbtv-policy-label'},[tr('Restore audio early')])]),
+            var earlyWarning=E('div',{'class':'sbtv-policy-help sbtv-early-warning','role':'note'},[tr('May briefly play advertisement audio if playback status is delayed.')]);
+            var earlyCompatibility=E('div',{'class':'sbtv-policy-help sbtv-early-compatibility'},[tr('Update Core to use this option.')]);
+            var earlyRow=E('div',{'class':'sbtv-policy-suboption','data-control':'checkbox'},[
+                E('label',{'class':'sbtv-early-check'},[earlyBox,E('strong',{},[tr('Restore audio early')])]),
                 E('div',{'class':'sbtv-policy-help'},[tr('Restore audio as soon as valid video content is detected.')]),
                 earlyWarning,earlyCompatibility
             ]);
@@ -1616,17 +1616,18 @@ function createLivePlayer(openAdd,nameState) {
 	}
 	function refresh() {
         if(document.hidden===true)return Promise.resolve();
+        const performanceTicket=servicePerformanceTicket();
 		if (!configuredDevices('inactive').length) {
 			noticeState(summary,tr('Add a TV to start.'),'info');
 			addAction.style.display='';
 			renderDevices([]);
-            // No extra status traffic while the global section is collapsed.
-            if(!componentPerformanceOpen())return Promise.resolve();
+            // No extra status traffic while the service is not running.
+            if(!servicePerformanceVisible())return Promise.resolve();
             var perfStart=window.performance?.now?.();
             return getLiveStatus().then(function(result){
                 var elapsed=Number.isFinite(perfStart)?Math.round(window.performance.now()-perfStart):null;
-                renderComponentPerformance(result?.resources,elapsed);
-            }).catch(function(){renderComponentPerformance(null,null);});
+                renderComponentPerformance(result?.resources,elapsed,performanceTicket);
+            }).catch(function(){renderComponentPerformance(null,null,performanceTicket);});
 		}
 		addAction.style.display='';
 		var pollStart=window.performance?.now?.();
@@ -1634,7 +1635,7 @@ function createLivePlayer(openAdd,nameState) {
 			if (!result || !Array.isArray(result.devices)) throw new Error(tr('Invalid live API response'));
 			var elapsed=Number.isFinite(pollStart)?Math.round(window.performance.now()-pollStart):null;
             var resources={cpu_percent:result.resources?.cpu_percent,memory_rss_bytes:result.resources?.memory_rss_bytes};
-            renderComponentPerformance(resources,elapsed);
+            renderComponentPerformance(resources,elapsed,performanceTicket);
             var receivedAt=window.performance?.now?.();
             function diagnosticSnapshot(d){return {...d,_diagnostic_rpc_ms:elapsed,_diagnostic_resources:resources,_diagnostic_received_at:receivedAt};}
             var devices = result.devices.map(diagnosticSnapshot);
@@ -1649,7 +1650,7 @@ function createLivePlayer(openAdd,nameState) {
             noticeState(summary,connectedCount+'/'+devices.length+' '+tr('TVs connected'),connectedCount===devices.length?'success':'neutral');
 			renderDevices(devices);
 		}).catch(function(err) {
-            renderComponentPerformance(null,null);
+            renderComponentPerformance(null,null,performanceTicket);
 			if (/Object not found|Resource not found|ubus code 4/i.test(err.message || '')) {
 				noticeState(summary,tr('Waiting for the service to start.'),'info');
 				renderDevices([]);
@@ -1740,8 +1741,23 @@ var coreStates={
     failed: 'SponsorBlockTV Core installation failed',
     not_installed: 'Preparing SponsorBlockTV Core'
 };
-function componentPerformanceOpen(){
-    return document.getElementById?.('sbtv-core-performance')?.open===true;
+function servicePerformanceVisible(){
+    const node=document.getElementById?.('sbtv-core-performance');
+    return !!node&&!node.hidden;
+}
+function servicePerformanceTicket(){
+    const node=document.getElementById?.('sbtv-core-performance');
+    return node&&!node.hidden?{node,epoch:node._sbtvPerformanceEpoch||0}:null;
+}
+function setServicePerformanceRunning(running){
+    const node=document.getElementById?.('sbtv-core-performance');
+    if(!node)return;
+    const visible=running===true;
+    if(node.hidden!==!visible)node._sbtvPerformanceEpoch=(node._sbtvPerformanceEpoch||0)+1;
+    if(!visible||node.hidden){
+        for(const cell of node.querySelectorAll?.('[data-performance-value]')||[])stableText(cell,tr('Not available'));
+    }
+    node.hidden=!visible;
 }
 function componentPerformanceValues(resources,elapsed){
     resources=resources||{};
@@ -1751,21 +1767,23 @@ function componentPerformanceValues(resources,elapsed){
         Number.isSafeInteger(elapsed)&&elapsed>=0&&elapsed<=120000?elapsed+' ms':null
     ];
 }
-function renderComponentPerformance(resources,elapsed){
+function renderComponentPerformance(resources,elapsed,ticket){
     var node=document.getElementById?.('sbtv-core-performance');
-    if(!node)return;
+    if(!node||node.hidden||!ticket||ticket.node!==node||ticket.epoch!==(node._sbtvPerformanceEpoch||0))return;
     var values=componentPerformanceValues(resources,elapsed);
     var cells=node.querySelectorAll?.('[data-performance-value]')||[];
     for(var i=0;i<cells.length;i++)stableText(cells[i],values[i]??tr('Not available'));
 }
-function createComponentPerformance(){
+function createServicePerformance(){
     var labels=['Core CPU usage','Core RAM usage','LuCI status response time'];
-    return E('details',{id:'sbtv-core-performance',class:'sbtv-diagnostic-group sbtv-component-performance'},[
-        E('summary',{},[E('strong',{},[tr('Performance')]),liveIcon('chevron-down')]),
-        E('dl',{class:'sbtv-performance-grid'},labels.map(function(label){
-            return E('div',{class:'sbtv-diagnostic-row'},[E('dt',{},[tr(label)]),E('dd',{'data-performance-value':''},[tr('Not available')])]);
+    const panel=E('section',{id:'sbtv-core-performance',class:'sbtv-service-performance','aria-labelledby':'sbtv-performance-title'},[
+        E('h4',{id:'sbtv-performance-title'},[tr('Performance')]),
+        E('dl',{class:'sbtv-service-metrics'},labels.map(function(label){
+            return E('div',{class:'sbtv-service-metric'},[E('dt',{},[tr(label)]),E('dd',{'data-performance-value':''},[tr('Not available')])]);
         }))
     ]);
+    panel.hidden=true;
+    return panel;
 }
 function createCorePanel(){
     var badge=E('span',{id:'sbtv-core-badge',class:'sbtv-core-ready','aria-busy':'true'},[E('span',{class:'sbtv-skeleton sbtv-skeleton-badge','aria-hidden':'true'})]);
@@ -1774,8 +1792,7 @@ function createCorePanel(){
         E('div',{class:'sbtv-core-title'},[E('h3',{},[tr('SponsorBlockTV components')]),badge]),
         summary,
         E('div',{id:'sbtv-core-feedback',class:'sbtv-core-feedback','role':'status','aria-live':'polite'}),
-        E('div',{id:'sbtv-core-history-container'}),
-        createComponentPerformance()
+        E('div',{id:'sbtv-core-history-container'})
     ]);
     renderComponentSummary(summary,{},'disabled',false,true);
     return panel;
@@ -2371,6 +2388,7 @@ async function serviceAction(action) {
     ++controlRequest;
     window.clearTimeout(controlTimer);
     lockControls();
+    setServicePerformanceRunning(false);
     var button = document.getElementById('sbtv-control-' + action);
     var status = document.getElementById('sbtv-control-status');
     var labels = { start: tr('Starting...'), stop: tr('Stopping...'), restart: tr('Restarting...') };
@@ -2415,6 +2433,7 @@ async function updateControlButtons() {
     var actions=document.getElementById('sbtv-control-actions');
     if(actions)actions.hidden=!sbtvCoreReady&&coreInstallRequired;
     if (!sbtvCoreReady) {
+        setServicePerformanceRunning(false);
         setControlsChecking(true);
         var warning=document.getElementById('sbtv-control-warning');
         if(warning)warning.hidden=true;
@@ -2441,6 +2460,7 @@ async function updateControlButtons() {
 	status.textContent = running === null ? tr('Service status unavailable') : !hasDevices ? tr('Add a TV before starting the service.') : running ? tr('Running') : tr('Stopped');
     status.removeAttribute('aria-busy');
     status.setAttribute('data-kind', running === null ? 'error' : !hasDevices ? 'waiting' : running ? 'running' : 'stopped');
+    setServicePerformanceRunning(running===true);
 	['start', 'stop', 'restart'].forEach(function(action) {
 		var button = document.getElementById('sbtv-control-' + action);
 		if (!button) return;
@@ -3672,7 +3692,8 @@ return view.extend({
 					}, [ tr('Start') ])
 				])
 			]),
-            E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;overflow-wrap:anywhere;margin-top:8px' })
+            E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;overflow-wrap:anywhere;margin-top:8px' }),
+            createServicePerformance()
 		]);
 
 		/* The pairing, control, dependency and discovery widgets are not form
