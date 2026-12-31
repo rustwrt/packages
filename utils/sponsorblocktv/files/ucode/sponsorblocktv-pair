@@ -80,7 +80,7 @@ function main(argv) {
 	}
 
 	let screen_id = result.screen_id;
-	let name = args.name || result.name || 'YouTube on TV';
+	let name = args.name || result.name || 'TV';
 	if (!screen_id) {
 		util.error('pair', 'pairing response did not include a screen_id');
 		return 1;

@@ -94,7 +94,7 @@ function checkAdSound(localized){
     assert(css.includes('connection.svg')&&css.includes('connection-off.svg'));
     assert(!source.includes('sbtv-tv-name-source'),'name source belongs to diagnostics only');
     for(const redundant of ['Waiting for live TV status...', 'Manage paired TVs and Cast receivers.', 'Find TVs on LAN.', 'TV added. YouTube did not provide a distinct name. Rename it in TVs.'])assert(!source.includes(redundant));
-    for(const useful of ['TV added successfully.', 'Add a TV to start.', 'Add a TV before starting the service.', 'On TV: YouTube > Settings > Link with TV code. Enter the 12-digit code.', 'Scan incomplete. Rescan or pair using the TV code.', 'Scanning local network...'])assert(source.includes(useful));
+    for(const useful of ['TV added successfully.', 'Add a TV to start.', 'Add a TV before starting the service.', 'On TV: open the video app > Settings > Link with TV code. Enter the 12-digit code.', 'Scan incomplete. Rescan or pair using the TV code.', 'Scanning local network...'])assert(source.includes(useful));
     assert(css.includes('.sbtv-section-header p:empty'));
     assert(source.includes("var title=chosen?'Statistics'")&&source.includes("periods?'Statistics':'Lifetime statistics'"));
     assert(source.includes('resolveName(d).source,lastCoreStatus,componentVersions'));

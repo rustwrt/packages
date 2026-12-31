@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=27
+PKG_RELEASE:=28
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -36,7 +36,7 @@ define Package/sponsorblocktv
   SECTION:=utils
   CATEGORY:=Utilities
   SUBMENU:=Multimedia
-  TITLE:=SponsorBlockTV client for YouTube TV clients
+  TITLE:=SponsorBlockTV playback control service
   URL:=https://github.com/rustwrt/packages
   CONFLICTS:=sponsorblock isponsorblocktv
   DEPENDS:=$(PKG_DEPENDS)
@@ -44,11 +44,10 @@ define Package/sponsorblocktv
 endef
 
 define Package/sponsorblocktv/description
-  SponsorBlockTV mutes or skips selected video segments and native YouTube
-  advertisements on paired YouTube TV and Cast devices. Managed through UCI (/etc/config/sponsorblocktv) and procd.
+  SponsorBlockTV automatically skips advertisements and selected video segments,
+  mutes advertisements, restores audio, and provides live playback control for
+  paired YouTube TV and Cast devices. Managed through UCI (/etc/config/sponsorblocktv) and procd.
 
-  The separately released SponsorBlockTV Core supplies the engine, bridge
-  and CLI; this package manages verified installation and UCI/procd lifecycle.
   Devices are paired through the LuCI app or /usr/sbin/sponsorblocktv-pair.
   Author (OpenWrt edition): Khải Phan.
 endef

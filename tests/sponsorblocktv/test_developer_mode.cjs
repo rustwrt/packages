@@ -24,11 +24,11 @@ const read=()=>({id:runtimeId===undefined?id:runtimeId,debug_capture_offline_sup
  for(const v of [undefined,'0','invalid']){
   mode=v;assert(!runtime.developerModeEnabled());
   runtime.showTVDiagnostics(read,id,'TV');assert.equal(title,'TV diagnostics');assert(find(modal,'Done'));assert(!find(modal,'Debug events'));assert(find(modal,'Download JSON').hidden);assert(find(modal,'Download JSON').disabled);
-  await find(modal,'Copy diagnostics').attrs.click();assert(!copied.includes('TV audio status'));assert(!copied.includes('SECRET'));
-  assert(!modal.textContent.includes('TV audio status'));assert(modal.textContent.includes('Core CPU usage'));assert(!modal.textContent.includes('SECRET'));find(modal,'Done').attrs.click();
+  await find(modal,'Copy diagnostics').attrs.click();assert(copied.includes('TV audio status'));assert(!copied.includes('Core CPU usage'));assert(!copied.includes('SECRET'));
+  assert(modal.textContent.includes('TV audio status'));assert(!modal.textContent.includes('Core CPU usage'));assert(!modal.textContent.includes('SECRET'));find(modal,'Done').attrs.click();
  }
  mode='1';assert(runtime.developerModeEnabled());runtime.showTVDiagnostics(read,id,'TV');assert(find(modal,'Debug events'));assert(!find(modal,'Debug events').disabled,'HTML disabled attribute must be absent for connected TV');assert(modal.textContent.includes('TV audio status'));
- assert(!find(modal,'Download JSON').hidden);find(modal,'Download JSON').attrs.click();assert.equal(downloads,1);assert.equal(exported.length,1);assert(exported[0].developer_mode);assert(exported[0].measurements.some(r=>r.key==='Stored TV name source'));assert(exported[0].measurements.some(r=>r.key==='Runtime TV name source'));
+ assert(!find(modal,'Download JSON').hidden);find(modal,'Download JSON').attrs.click();assert.equal(downloads,1);assert.equal(exported.length,1);assert(exported[0].developer_mode);assert(exported[0].measurements.some(r=>r.key==='Stored TV name source'));assert(exported[0].measurements.some(r=>r.key==='Runtime TV name source'));assert(!exported[0].measurements.some(r=>r.section==='Performance'));
  for(const secret of ['PRIVATE_NAME','SECRET','privateScreenId','privateVideo',id,'tv0'])assert(!JSON.stringify(exported[0]).includes(secret),secret);
  await find(modal,'Copy diagnostics').attrs.click();assert(copied.includes('TV audio status'));assert(!copied.includes('PRIVATE_NAME'));
  connection='disconnected';find(modal,'Refresh snapshot').attrs.click();assert(find(modal,'Debug events').disabled);assert(modal.textContent.includes('Update Core to capture while disconnected.'));assert.equal(calls.length,0);

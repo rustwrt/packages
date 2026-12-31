@@ -22,8 +22,8 @@ const VALID_CATEGORIES = [
 ];
 
 // Policy declarations must precede build_config and runtime validation in ucode.
-const POLICY_KEYS=['skip_ads','mute_ads','auto_mute_mode','auto_play','skip_sponsorblock','statistics','skip_categories','minimum_skip_length','controller_mode'];
-const NEW_TV_POLICY={skip_ads:'1',mute_ads:'1',auto_mute_mode:'normal',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:join(',',VALID_CATEGORIES),minimum_skip_length:'1',controller_mode:'cooperative'};
+const POLICY_KEYS=['skip_ads','mute_ads','auto_mute_mode','early_audio_restore','auto_play','skip_sponsorblock','statistics','skip_categories','minimum_skip_length','controller_mode'];
+const NEW_TV_POLICY={skip_ads:'1',mute_ads:'1',auto_mute_mode:'normal',early_audio_restore:'0',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:join(',',VALID_CATEGORIES),minimum_skip_length:'1',controller_mode:'cooperative'};
 function valid_policy_value(key,value,legacy){
     if(index(POLICY_KEYS,key)<0 || type(value)!='string')return false;
     if(legacy && value=='inherit')return true;
@@ -188,12 +188,12 @@ function build_config(sections) {
 		seen_screen_ids[screen_id] = section.name;
         let device = {
             screen_id: screen_id,
-            name: util.trim('' + (section.options.name || '')) || 'YouTube on TV',
+            name: util.trim('' + (section.options.name || '')) || 'TV',
             offset: int(offset),
         };
         // Stable UCI section IDs are provided by uci -X, not positional aliases.
         if(match(section.name,/^[A-Za-z0-9_]+$/))device.config_section=section.name;
-        for(let key in ['mute_ads','skip_ads','auto_play','skip_sponsorblock','statistics']){
+        for(let key in ['mute_ads','skip_ads','auto_play','skip_sponsorblock','statistics','early_audio_restore']){
             let value=section.options[key];
             if(section.lists[key]!=null)die('Invalid device policy list: '+key);
             if(value==null || value=='' || value=='inherit')continue;
@@ -264,7 +264,12 @@ function build_config(sections) {
 		use_proxy: util.to_bool(opts.use_proxy, false),
 		sponsorblock_api_url: util.normalize_api_url(opts.sponsorblock_api_url || DEFAULT_SPONSORBLOCK_API),
 	};
-	if(main.lists.auto_mute_mode!=null)die('Invalid global auto mute mode list');
+	if(main.lists.early_audio_restore!=null)die('Invalid early audio restore list');
+    if(opts.early_audio_restore!=null && opts.early_audio_restore!='inherit'){
+        if(!valid_policy_value('early_audio_restore',opts.early_audio_restore,false))die('Invalid early audio restore');
+        result.early_audio_restore=opts.early_audio_restore=='1';
+    }
+    if(main.lists.auto_mute_mode!=null)die('Invalid global auto mute mode list');
 	if(opts.auto_mute_mode!=null && opts.auto_mute_mode!='inherit') {
 	    if(!valid_policy_value('auto_mute_mode',opts.auto_mute_mode,false))die('Invalid global auto mute mode');
 	    result.auto_mute_mode=opts.auto_mute_mode;
@@ -282,7 +287,7 @@ function validate_runtime_config(cfg,allow_empty){
         if(seen[d.screen_id])die('Duplicate device Screen ID');
         seen[d.screen_id]=true;
         if(d.config_section!=null && (type(d.config_section)!='string' || !match(d.config_section,/^[A-Za-z0-9_]+$/)))die('Invalid device config section');
-        for(let key in ['mute_ads','skip_ads','auto_play','skip_sponsorblock','statistics'])if(d[key]!=null && type(d[key])!='bool')die('Invalid device policy: '+key);
+        for(let key in ['mute_ads','skip_ads','auto_play','skip_sponsorblock','statistics','early_audio_restore'])if(d[key]!=null && type(d[key])!='bool')die('Invalid device policy: '+key);
         if(d.skip_categories!=null){
             if(type(d.skip_categories)!='array' || length(d.skip_categories)>length(VALID_CATEGORIES))die('Invalid device categories');
             for(let cat in d.skip_categories)if(index(VALID_CATEGORIES,cat)<0)die('Invalid device category');
@@ -303,6 +308,7 @@ function validate_runtime_config(cfg,allow_empty){
     }
     if(cfg.minimum_skip_length!=null && (type(cfg.minimum_skip_length)!='int' || cfg.minimum_skip_length<0 || cfg.minimum_skip_length>604800))die('Invalid minimum segment length');
     for(let k in ['mute_ads','skip_ads','auto_play','skip_count_tracking','use_proxy'])if(cfg[k]!=null && type(cfg[k])!='bool')die('Invalid boolean setting: '+k);
+    if(cfg.early_audio_restore!=null && type(cfg.early_audio_restore)!='bool')die('Invalid early audio restore');
     if(cfg.auto_mute_mode!=null && !valid_policy_value('auto_mute_mode',cfg.auto_mute_mode,false))die('Invalid auto mute mode');
     if(cfg.apikey!=null && (type(cfg.apikey)!='string' || length(cfg.apikey)>512 || match(cfg.apikey,/[[:cntrl:]]/)))die('Invalid API key');
     if(cfg.join_name!=null && (type(cfg.join_name)!='string' || !length(cfg.join_name) || length(cfg.join_name)>200 || match(cfg.join_name,/[[:cntrl:]]/)))die('Invalid join name');

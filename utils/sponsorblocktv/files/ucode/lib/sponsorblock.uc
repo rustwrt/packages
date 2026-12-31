@@ -386,8 +386,7 @@ function normalize_pair_response(data){
         name=candidate;
     }
     if(conflict)name='';
-    if(!name && generic)name='YouTube on TV';
-    return {screen_id:screen.screenId,name:name||'YouTube on TV',name_source:!name?'default':lc(name)=='youtube on tv'?'generic':'youtube',lounge_token:type(screen.loungeToken)=='string' && length(screen.loungeToken)<=4096?screen.loungeToken:null};
+    return {screen_id:screen.screenId,name:name||'TV',name_source:name?'youtube':generic?'generic':'default',lounge_token:type(screen.loungeToken)=='string' && length(screen.loungeToken)<=4096?screen.loungeToken:null};
 }
 
 // Pair with a code via the YouTube Lounge API. on_result(device|null).

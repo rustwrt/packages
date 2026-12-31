@@ -38,7 +38,7 @@ function verify_and_store(d,name_override) {
     if(!pipe)return reply({error:'Unable to verify screen'},1);
     let status=pipe.read('all');
     pipe.close();
-    if(util.trim(status||'')!='online')return reply({error:'Open YouTube on the TV and retry or use a TV code.'},1);
+    if(util.trim(status||'')!='online')return reply({error:'Open the video app on the TV and retry or use a TV code.'},1);
     let reported=util.trim(d.name||'');
     let specific=reported && !match(lc(reported),/^(youtube (on )?tv|tv)$/);
     let name=name_override==null?(specific?reported:''):name_override;
@@ -55,7 +55,7 @@ function connect_candidate(d,snapshot,name_override) {
     let found;
     try{found=json(raw||'{}');}catch(e){found={};}
     if(type(found?.screen_id)!='string' || !match(found.screen_id,/^[A-Za-z0-9_-]{8,128}$/))
-        return reply({error:'Unable to obtain YouTube Screen ID. Open YouTube on the TV or use the TV code.'},1);
+        return reply({error:'Unable to obtain Screen ID. Open the video app on the TV or use the TV code.'},1);
     let resolved={...d,screen_id:found.screen_id};
     if(discovery.ambiguous_screen(snapshot,resolved))return reply({error:AMBIGUOUS},1);
     return verify_and_store(resolved,name_override);

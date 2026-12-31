@@ -67,10 +67,10 @@ function plan_device(sections,section,screen_id,name){
 }
 // Allocate a display name for new devices only; Screen ID remains identity.
 function unique_device_name(sections,name,exclude){
-    let base=util.trim(name||'')||'YouTube on TV',used={};
+    let base=util.trim(name||'')||'TV',used={};
     for(let d in sections){
         if(d.type=='device' && d.name!=exclude && util.trim(d.options.screen_id||''))
-            used['name:'+lc(util.trim(d.options.name||'')||'YouTube on TV')]=true;
+            used['name:'+lc(util.trim(d.options.name||'')||'TV')]=true;
     }
     if(!used['name:'+lc(base)])return base;
     for(let i=2;i<=65;i++){

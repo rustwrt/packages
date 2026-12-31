@@ -15,7 +15,7 @@ function normalize_device(d,paired){
     if(paired && (type(d.screen_id)!='string' || !match(d.screen_id,/^[A-Za-z0-9_-]{8,128}$/)))return null;
     if(!paired && (type(d.id)!='string' || !length(d.id) || length(d.id)>256 || match(d.id,/[[:cntrl:]]/)))return null;
     let source=index(['Cast','DIAL','YouTube','LAN'],d.source)>=0?d.source:(paired?'YouTube':'LAN');
-    let out={name:clean_text(d.name,100,'YouTube TV'),model:clean_text(d.model,100,''),
+    let out={name:clean_text(d.name,100,'TV'),model:clean_text(d.model,100,''),
         manufacturer:clean_text(d.manufacturer,100,''),application:clean_text(d.application,100,''),source:source};
     if(type(d.uuid)=='string' && match(d.uuid,/^(uuid:)?[a-fA-F0-9-]{8,64}$/))out.uuid=lc(d.uuid);
     if(type(d.port)=='int' && d.port>=1 && d.port<=65535)out.port=d.port;

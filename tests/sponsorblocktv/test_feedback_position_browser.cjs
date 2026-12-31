@@ -62,7 +62,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   await command('transport','.sbtv-transport',()=>btn('Pause').click());
   const seek=q('.sbtv-seek-input');await command('timeline','.sbtv-time-row',()=>{seek.value='70';seek.dispatchEvent(new Event('change'));});
   await command('volume','.sbtv-volume',()=>btn('Mute').click());
-  btn('YouTube remote').click();await new Promise(r=>setTimeout(r,400));await tick();
+  btn('TV remote').click();await new Promise(r=>setTimeout(r,400));await tick();
   await command('remote','.sbtv-tool-panel',()=>btn('Up').click(),async()=>{state.devices=[{...tv,connection:'disconnected'}];await live.refresh();await tick();});
   state.devices=[tv];await live.refresh();await tick();check(feedback.parentNode.dataset.commandGroup==='fallback','no jump on reconnect');
   state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:5,ad_duration:15}];await live.refresh();await tick();

@@ -117,7 +117,7 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(await app.coreReadiness(true));
  const summary=nodes.get('sbtv-core-summary'), feedback=nodes.get('sbtv-core-feedback'), badge=nodes.get('sbtv-core-badge');
  const history=nodes.get('sbtv-core-history-container');
- assert.deepEqual(panel.children.slice(1),[summary,feedback,history]);assert.equal(history.children.length,0);
+ const performance=nodes.get('sbtv-core-performance');assert.deepEqual(panel.children.slice(1),[summary,feedback,history,performance]);assert.equal(history.children.length,0);assert(performance.textContent.includes('Core CPU usage'));
  assert.equal(badge.textContent,'Ready');assert.equal(summary.attrs['aria-busy'],undefined);assert.equal(badge.attrs['aria-busy'],undefined);
  assert(summary.textContent.includes('LuCI App0.2.0-r15Backend0.2.0-r19Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
  assert(!nodes.has('sbtv-core-update'));

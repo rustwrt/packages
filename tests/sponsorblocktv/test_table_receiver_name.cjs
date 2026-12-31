@@ -11,15 +11,15 @@ let rows=[Object.freeze({'.name':'tv0',screen_id:'screen_fixture_123',name:'YouT
 const runtime={id:'a'.repeat(32),config_section:'tv0',name:'YouTube on TV',connection:'connected',reported_name:'Living room <TV>',reported_name_source:'lounge_receiver',reported_name_status:'available'};
 const other={...runtime,id:'b'.repeat(32),config_section:'tv1',reported_name:'Wrong custom name'};
 const state=app.createTVNameState(()=>rows),original=JSON.stringify(rows),cell=state.cell('tv0'),custom=state.cell('tv1');
-assert.equal(cell.textContent,'YouTube on TV');assert.equal(custom.textContent,'Custom TV');
+assert.equal(cell.textContent,'TV');assert.equal(custom.textContent,'Custom TV');
 state.update([runtime,other]);assert.equal(cell.textContent,app.tvNamePresentation(runtime,rows).name);assert.equal(cell.textContent,'Living room <TV>');assert.equal(custom.textContent,'Custom TV');
 assert.equal(state.cell('tv0').textContent,'Living room <TV>'); // after native grid re-render
-const unrelated=app.createTVNameState(()=>rows).cell('tv0');state.update([runtime]);assert.equal(unrelated.textContent,'YouTube on TV');
-state.update([{...runtime,connection:'disconnected'}]);assert.equal(cell.textContent,'YouTube on TV');
+const unrelated=app.createTVNameState(()=>rows).cell('tv0');state.update([runtime]);assert.equal(unrelated.textContent,'TV');
+state.update([{...runtime,connection:'disconnected'}]);assert.equal(cell.textContent,'TV');
 state.update([{...runtime,connection:'disconnected',reported_name:null,last_reported_name:'Living room TV',last_reported_name_source:'lounge_receiver'}]);assert.equal(cell.textContent,'Living room TV');assert.equal(state.cell('tv0').textContent,'Living room TV');
 state.update([runtime]);assert.equal(cell.textContent,'Living room <TV>');
-state.update([]);assert.equal(cell.textContent,'YouTube on TV'); // RPC failure/no runtime cards
-state.update([runtime,{...runtime,id:'c'.repeat(32),reported_name:'Ambiguous TV'}]);assert.equal(cell.textContent,'YouTube on TV');assert.equal(state.forDevice(runtime).name,'YouTube on TV');
+state.update([]);assert.equal(cell.textContent,'TV'); // RPC failure/no runtime cards
+state.update([runtime,{...runtime,id:'c'.repeat(32),reported_name:'Ambiguous TV'}]);assert.equal(cell.textContent,'TV');assert.equal(state.forDevice(runtime).name,'TV');
 state.update([runtime]);assert.equal(JSON.stringify(rows),original); // no persisted inference
 rows=[{...rows[0],name:'Chosen manually',name_source:'custom'},rows[1]];
 state.update([runtime]);assert.equal(cell.textContent,'Chosen manually');assert.equal(state.cell('tv0').textContent,'Chosen manually');

@@ -1,0 +1,72 @@
+'use strict';
+// Real Cá»‘c Cá»‘c DOM and actual LuCI handlers; no router, TV, or network.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'../..'), app=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
+const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
+const nativeControl=source.slice(source.indexOf('var initialAutostart=autostartPresentation();'),source.indexOf('/* The pairing, control, dependency'));
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createLivePlayer,showTVDiagnostics,showDebugEvents,control(){'+nativeControl+';return controlBox;},serviceFeedback(){actionFeedback(document.getElementById("sbtv-action-feedback"),"Service started","success",true);}};';
+(async()=>{
+ let browser,page,pp=false;
+ try{
+ const epath=process.env.CHROMIUM_PATH;
+ try{const{chromium}=require('playwright');browser=await chromium.launch({headless:!process.env.SBTV_HEADED,...(epath?{executablePath:epath}:{})});page=await browser.newPage({reducedMotion:'reduce'});await page.route('**/*',r=>r.abort());}
+ catch(error){if(!epath)throw error;const p=require('puppeteer-core');pp=true;browser=await p.launch({executablePath:epath,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});page=await browser.newPage();await page.setRequestInterception(true);page.on('request',r=>r.abort());}
+ for(const width of [320,390,1024]){
+ if(pp)await page.setViewport({width,height:900});else await page.setViewportSize({width,height:900});
+ await page.setContent('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><body><main id="view"></main><div id="modal_overlay"></div></body></html>');
+ const result=await page.evaluate(async ({factory})=>{
+  const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
+  const q=s=>document.querySelector(s),check=(ok,msg)=>{if(!ok)throw Error(msg);}, tick=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  const wait=async(p,msg)=>{const end=Date.now()+4000;while(Date.now()<end){if(p())return;await new Promise(r=>setTimeout(r,10));}throw Error('wait '+msg);};
+  const id='a'.repeat(32),ticket='b'.repeat(32)+':1',policy={controller_mode:'cooperative',auto_mute_mode:'normal',skip_ads:'1',auto_play:'1',skip_sponsorblock:'1',statistics:'1',early_audio_restore:'0',skip_categories:'sponsor',minimum_skip_length:'0'};
+  const tv={id,config_section:'tv0',name:'Fixture TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Fixture video',author:'Fixture author',position:65,duration:180,position_known:true,volume:32,muted:false,mute_known:true,has_previous:true,has_next:true,controller_count:2,controllers:[{name:'First'},{name:'Second'}],controller_age:3,policy_ready:true,policy_overrides:policy,segments:[{start:60,end:77}],debug_capture_offline_supported:true};
+  let state={devices:[tv],resources:{cpu_percent:5.6,memory_rss_bytes:5242880}}, resolveSend,resolveStatus,policyReject,commandCalls=0,policyCalls=0;
+  const response=result=>({code:0,stdout:JSON.stringify({v:1,ok:true,result})});
+  const fs={exec:(cmd,args)=>{
+   if(cmd.endsWith('sponsorblocktv-command')){commandCalls++;if(args[0]==='send')return new Promise(r=>resolveSend=()=>r(response({accepted:true,command_id:ticket})));return new Promise(r=>resolveStatus=(state='unconfirmed')=>r(response({command_id:ticket,state})));}
+   if(cmd.endsWith('sponsorblocktv-debug-events'))return Promise.resolve({code:0,stdout:JSON.stringify({ok:true,result:args[0]==='read'?{active:false,records:[{ordinal:1,event:'adPlaying',fields:[]}]}:{}})});
+   throw Error('unexpected fixture call');
+  }};
+  const rpc={declare:({method})=>(...args)=>method==='status'?Promise.resolve(state):method==='policy'?(policyCalls++,args[1]==='early_audio_restore' && args[2]==='0'?Promise.reject(Error('Unable to save TV settings')):(policy[args[1]]=args[2],Promise.resolve({saved:true,policies:{...policy}}))):Promise.reject(Error('unexpected RPC'))};
+  const uci={sections:(_p,kind)=>kind==='device'?[{'.name':'tv0',screen_id:'fixture_screen',name:'Fixture TV'}]:[{'.name':'main',developer_mode:'1'}],get:()=> '1'};
+  const ui={showModal:(title,children)=>{q('#modal_overlay').replaceChildren(E('div',{class:'modal',style:'max-height:85vh;overflow:auto'},[E('h4',{},[title]),children]));},hideModal:()=>q('#modal_overlay').replaceChildren(),addNotification(){}};
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}});
+  const api=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,fs,rpc,uci,{add(){},remove(){}},{resource:s=>s},ui);
+  const live=api.createLivePlayer(()=>{}),control=api.control(),corePanel=api.createCorePanel();q('#view').append(E('div',{class:'sbtv-page'},[E('div',{'data-sbtv-page':'true'},[corePanel,control,live.panel])]));
+  await live.refresh();await tick();
+  const perf=q('#sbtv-core-performance');check(perf&&perf.closest('.sbtv-core-panel'),'global performance inside components');
+  check(!perf.open&&perf.textContent.includes('5.6%')&&perf.textContent.includes('5.00 MiB'),'single global snapshot from existing live RPC');
+  perf.open=true;await tick();check(perf.querySelectorAll('[data-performance-value]').length===3,'global metrics only');
+
+  const btn=label=>[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent.trim()===label);
+  btn('TV settings').click();await tick();
+  const auto=q('select[aria-label="Auto mute"]'),early=q('input[aria-label="Restore audio early"]'),row=early.closest('.sbtv-policy-suboption');
+  check(row.closest('.sbtv-policy-row')===auto.closest('.sbtv-policy-row'),'same Auto mute frame');
+  check(getComputedStyle(row).display!=='none'&&!early.disabled,'visible in Normal');
+  check(!early.checked&&row.textContent.includes('May briefly play advertisement audio'),'default unchecked and warning');
+  check(!/default off|m?c ??nh t?t|youtube/i.test(row.textContent),'warning neutral');
+  early.click();await wait(()=>policy.early_audio_restore==='1'&&!early.disabled,'checked persisted in Normal');
+  auto.value='aggressive';auto.dispatchEvent(new Event('change'));
+  await wait(()=>policy.auto_mute_mode==='aggressive'&&getComputedStyle(row).display!=='none'&&!early.disabled,'visible in Aggressive');
+  check(early.checked,'checked retained between enabled modes');
+  early.click();await wait(()=>!early.disabled&&q('.sbtv-policy-feedback').textContent.includes('Unable to save'),'rollback on failure');
+  check(early.checked&&policy.early_audio_restore==='1','rollback preserves saved true');
+  auto.value='off';auto.dispatchEvent(new Event('change'));await wait(()=>getComputedStyle(row).display==='none','hidden when Off');
+  auto.value='normal';auto.dispatchEvent(new Event('change'));await wait(()=>policy.auto_mute_mode==='normal'&&getComputedStyle(row).display!=='none'&&!early.disabled,'visible again');
+  check(early.checked&&policyCalls===5,'retained preference; five changes, no extra mutation');
+  ui.hideModal();
+  delete policy.early_audio_restore;policy.auto_mute_mode='aggressive';
+  // Simulate a fresh older-Core view with no new policy capability.
+  const old=api.createLivePlayer(()=>{});q('#view').replaceChildren(old.panel);
+  await old.refresh();await tick();btn('TV settings').click();await tick();
+  const legacy=q('input[aria-label="Restore audio early"]');
+  check(legacy.disabled&&legacy.closest('.sbtv-policy-row').textContent.includes('Update Core'),'older Core disabled');
+  check(policyCalls===5,'older Core no write');
+  ui.hideModal();
+  return {width:window.innerWidth,success:true};
+ },{factory});
+ assert(result.success);
+ console.log('PASS Cá»‘c Cá»‘c feedback geometry',width,result);
+ }
+ } finally {if(browser)await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

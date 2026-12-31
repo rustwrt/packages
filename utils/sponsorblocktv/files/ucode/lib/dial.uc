@@ -76,7 +76,7 @@ function xml_text(xml,pattern){
 }
 function descriptor_info(xml){
     return {
-        name:xml_text(xml,/<friendlyName>([^<]+)<\/friendlyName>/)||'YouTube TV',
+        name:xml_text(xml,/<friendlyName>([^<]+)<\/friendlyName>/)||'TV',
         manufacturer:xml_text(xml,/<manufacturer>([^<]+)<\/manufacturer>/),
         model:xml_text(xml,/<modelName>([^<]+)<\/modelName>/),
         uuid:xml_text(xml,/<UDN>([^<]+)<\/UDN>/)
@@ -173,7 +173,7 @@ function launch_and_pair(opts, youtube_url, name) {
 					if (opts.on_result) opts.on_result({ screen_id: device.screen_id, name: name, offset: 0 });
 				}
 				else if (attempts >= 10) {
-					util.warn('dial', 'YouTube pairing did not return a screen ID');
+					util.warn('dial', 'Pairing did not return a screen ID');
 					if (opts.on_result) opts.on_result(null);
 				}
 				else uloop.timer(2000, retry);
@@ -182,7 +182,7 @@ function launch_and_pair(opts, youtube_url, name) {
 		uloop.timer(2000, retry);
 	}
 	function launch_error(err) {
-		util.warn('dial', 'YouTube launch failed: ' + err);
+		util.warn('dial', 'Video app launch failed: ' + err);
 		if (opts.on_result) opts.on_result(null);
 	}
 	if (index(youtube_url, 'http://') == 0)
