@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=391',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=392',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -1617,7 +1617,8 @@ function createCorePanel(){
     var panel=E('section',{class:'cbi-section sbtv-panel sbtv-core-panel'},[
         E('div',{class:'sbtv-core-title'},[E('h3',{},[tr('SponsorBlockTV components')]),badge]),
         summary,
-        E('div',{id:'sbtv-core-feedback',class:'sbtv-core-feedback','role':'status','aria-live':'polite'})
+        E('div',{id:'sbtv-core-feedback',class:'sbtv-core-feedback','role':'status','aria-live':'polite'}),
+        E('div',{id:'sbtv-core-history-container'})
     ]);
     renderComponentSummary(summary,{},'disabled',false,true);
     return panel;
@@ -1721,6 +1722,10 @@ function renderComponentSummary(summary,value,buttonMode,allowAutoWhileBusy=fals
     coreAutoAllowed=buttonMode==='enabled'||allowAutoWhileBusy;
     syncCoreAutoSetting(coreAutoSettingNode,value);
     if(!summary)return null;
+    // History follows current operation feedback, outside its live region.
+    // Clear old history when the component card changes state.
+    var history=document.getElementById('sbtv-core-history-container');
+    if(history)history.replaceChildren();
     var arch=/^[A-Za-z0-9_.-]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
     var rows=[['LuCI App',versionDisplay(componentVersions.luci)],['Backend',versionDisplay(componentVersions.backend)],['Core',coreVersion(value)],['Architecture',arch]];
     if(loading)summary.setAttribute('aria-busy','true');else summary.removeAttribute('aria-busy');
@@ -1759,9 +1764,9 @@ function historyDate(epoch){
 function historyVersion(v){
     return typeof v==='string'&&/^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}-r[0-9]{1,9}$/.test(v)?v:'';
 }
-function renderCoreHistory(summary,value){
+function renderCoreHistory(history,value){
     // Additive status fields: older backends continue to render normally.
-    if(!Array.isArray(value.update_history))return;
+    if(!history||!Array.isArray(value.update_history))return;
     var previous=Number.isInteger(value.previous_revision)&&value.previous_revision>0?historyVersion(String(value.previous_version||'')+'-r'+String(value.previous_revision)):'';
     var checked=historyDate(value.last_checked_at);
     var entries=value.update_history.slice(-12).filter(function(row){
@@ -1802,7 +1807,7 @@ function renderCoreHistory(summary,value){
     }
     var attrs={class:'sbtv-core-history',toggle:function(e){if(e.target.isConnected)coreHistoryOpen=e.target.open;}};
     if(coreHistoryOpen)attrs.open='';
-    summary.appendChild(E('details',attrs,children));
+    history.replaceChildren(E('details',attrs,children));
 }
 function renderReadyCore(summary,value){
     var check=renderComponentSummary(summary,value,'enabled');
@@ -1849,7 +1854,7 @@ function renderReadyCore(summary,value){
                 E('div',{class:'sbtv-update-versions'},[coreVersion(value),E('span',{'aria-hidden':'true'},['\u2192']),E('strong',{},[String(value.available_version)+'-r'+String(value.available_revision||0)])])
             ]),update]));
     }
-    renderCoreHistory(summary,value);
+    renderCoreHistory(document.getElementById('sbtv-core-history-container'),value);
 }
 // Missing Core is a normal first-install state, not an update or an error.
 // Older managers without the first-install capability require an explicit action.
@@ -3395,7 +3400,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=391'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=392'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;

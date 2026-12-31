@@ -7,7 +7,7 @@ const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/lu
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 const nativeControl=source.slice(source.indexOf('var initialAutostart=autostartPresentation();'),source.indexOf('/* The pairing, control, dependency'));
 assert(nativeControl.includes('var controlBox'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createCoreAutoSetting,createLivePlayer,autostartPresentation,bind(w,n,l){dashboardInitializing=true;dashboardWrapper=w;mapNode=n;lastCoreCheckAt=Date.now();startDashboardCheck(w,n,null,l);},control(){'+nativeControl+';return controlBox;}};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createCoreAutoSetting,createLivePlayer,autostartPresentation,showCoreFeedback(){actionFeedback(document.getElementById("sbtv-core-feedback"),tr("Checking for Core updates"),"busy",true);},bind(w,n,l){dashboardInitializing=true;dashboardWrapper=w;mapNode=n;lastCoreCheckAt=Date.now();startDashboardCheck(w,n,null,l);},control(){'+nativeControl+';return controlBox;}};';
 const epath=process.env.CHROMIUM_PATH;
 (async()=>{
  let browser,page,puppeteer=false;
@@ -26,9 +26,9 @@ const epath=process.env.CHROMIUM_PATH;
     window.setTimeout=(cb,delay,...args)=>{if(delay===12000){timeoutHandler=cb;return 100000;}if(delay===5000)return 100001;return origSet(cb,delay,...args);};
     window.clearTimeout=id=>{if(id!==100000&&id!==100001)origClear(id);};
     const fs={exec:(cmd,args)=>{
-     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r42\nsponsorblocktv=0.2.0-r24'});
+     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r43\nsponsorblocktv=0.2.0-r24'});
      if(cmd.endsWith('sponsorblocktv-deps')&&!args.length){depCalls++;if(depCalls===1)return new Promise((r,j)=>{resolveDep=r;rejectDep=j;});return variant==='error'?Promise.reject(Error('fixture timeout')):Promise.resolve({code:0,stdout:''});}
-     if(cmd.endsWith('sponsorblocktv-core')&&args[0]==='status')return Promise.resolve({code:0,stdout:JSON.stringify({schema:1,state:'ready',version:'0.2.0',revision:13,arch:'x86_64',protocol_api:1,auto_update:true,last_result:'ready'})});
+     if(cmd.endsWith('sponsorblocktv-core')&&args[0]==='status')return Promise.resolve({code:0,stdout:JSON.stringify({schema:1,state:'ready',version:'0.2.0',revision:13,arch:'x86_64',protocol_api:1,auto_update:true,last_result:'ready',last_checked_at:1798500000,update_history:[{at:1798499900,action:'install',from:'none',to:'0.2.0-r13'}]})});
      if(cmd==='/etc/init.d/sponsorblocktv'&&args[0]==='running')return Promise.resolve({code:0});
      mutations++;return Promise.reject(Error('forbidden fixture mutation'));
     }};
@@ -72,6 +72,14 @@ const epath=process.env.CHROMIUM_PATH;
     if(variant==='error')rejectDep(Error('fixture RPC failed'));else resolveDep({code:0,stdout:''});
     await tick();await tick();
     const final={mapLocked:map.inert,footerLocked:q('.cbi-page-actions').inert,footerHeight:q('.cbi-page-actions').getBoundingClientRect().height,initialized:!wrapper.hasAttribute('data-initializing'),coreBusy:q('#sbtv-core-summary').getAttribute('aria-busy'),retry:!!q('.sbtv-dashboard-retry'),status:q('#sbtv-control-status').textContent,checkDisabled:q('#sbtv-core-check')?.disabled,autoKnown:!setting._sbtvAutoToggle.indeterminate&&!setting._sbtvAutoToggle.disabled&&setting._sbtvAutoToggle.checked,placeholderGone:!q('.sbtv-live-placeholder'),mutations,readCalls,depCalls};
+    if(variant!=='error'){
+      const history=q('.sbtv-core-history'),feedbackEl=q('#sbtv-core-feedback'),check=q('#sbtv-core-check');
+      api.showCoreFeedback();await tick();
+      const ordered=()=>check.getBoundingClientRect().bottom<=feedbackEl.getBoundingClientRect().top+1&&feedbackEl.getBoundingClientRect().bottom<=history.getBoundingClientRect().top+1;
+      final.currentStatusAboveHistory=ordered()&&feedbackEl.textContent.includes('Checking for Core updates')&&history.parentElement.id==='sbtv-core-history-container';
+      history.open=true;await tick();final.expandedHistoryBelowStatus=ordered();
+      final.feedbackLayoutOverflow=document.documentElement.scrollWidth-document.documentElement.clientWidth;
+    }
     wrapper.remove();if(pollfn)await pollfn();final.footerRestored=!q('.cbi-page-actions').inert;
     window.setTimeout=origSet;window.clearTimeout=origClear;
     return {initial,timed,final};
@@ -83,7 +91,7 @@ const epath=process.env.CHROMIUM_PATH;
    assert(f.initialized&&f.footerRestored);assert.equal(f.mutations,0);assert.equal(f.footerHeight,i.footerHeight);
    if(variant==='timeout'){assert(t.retry&&t.mapLocked&&t.footerLocked&&t.notice&&t.noDuplicate);assert.equal(t.cardName,'Living room TV');}
    if(variant==='error'){assert(f.mapLocked&&f.footerLocked&&f.checkDisabled&&f.retry);assert.equal(f.coreBusy,null);}
-   else{assert(!f.mapLocked&&!f.footerLocked&&f.autoKnown&&f.placeholderGone);assert.equal(f.status,'Running');assert.equal(f.checkDisabled,false);}
+   else{assert(!f.mapLocked&&!f.footerLocked&&f.autoKnown&&f.placeholderGone);assert.equal(f.status,'Running');assert.equal(f.checkDisabled,false);assert(f.currentStatusAboveHistory&&f.expandedHistoryBelowStatus);assert(f.feedbackLayoutOverflow<=1);}
    cases++;console.log('PASS',width,variant);
   }
   console.log('PASS '+cases+' real browser fixture scenarios, no router/mutation');
