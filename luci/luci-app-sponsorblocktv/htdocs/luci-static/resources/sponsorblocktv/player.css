@@ -958,3 +958,14 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-scan-network-label {font-size:.86em;}
 .sbtv-scan-network-list {display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;}
 .sbtv-scan-network-chip {background:var(--sbtv-soft);border:1px solid var(--sbtv-border);padding:3px 8px;font-family:monospace;font-size:.93em;}
+
+/* Copy control beside the native readonly Screen ID widget. */
+.sbtv-copy-screen-row { display:flex; align-items:flex-start; gap:8px; min-width:0; }
+.sbtv-copy-screen-value { flex:1 1 auto; min-width:0; }
+.sbtv-copy-screen-value input { width:100%; max-width:100%; box-sizing:border-box; }
+.sbtv-copy-screen-button { flex:0 0 44px; min-width:44px; min-height:36px; display:inline-flex; align-items:center; justify-content:center; }
+.sbtv-copy-screen-feedback { display:block; font-size:.85em; }
+.sbtv-copy-screen-feedback:empty { display:none; }
+
+.sbtv-undo-actions { display:flex; gap:6px; align-items:center; }
+.sbtv-undo-actions:empty { display:none; }

@@ -49,6 +49,7 @@ async function run(responses,{action='pause',device=id,legacyResult={accepted:tr
  }
  // Explicit pre-dispatch fallback alone permits one legacy mutation, never shared status success.
  const marker={code:0,stdout:'{"legacy_before_send":true}'};
+ r=await run([marker],{action:'undo_segment'});assert.equal(r.result.kind,'error');assert.equal(r.legacyCalls.length,0);
  r=await run([marker]);assert.deepEqual(r.result,acceptedUnknown);assert.equal(r.legacyCalls.length,1);assert.equal(r.pending,0);
  r=await run([marker],{legacyThrow:true});assert.deepEqual(r.result,uncertain);assert.equal(r.legacyCalls.length,1);
  r=await run([marker],{legacyResult:{error:'not accepted'}});assert.equal(r.result.kind,'error');

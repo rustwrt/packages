@@ -30,4 +30,6 @@ assert(source.includes('if(nameState)nameState.update(devices);'));
 assert(source.includes('var displayName=nameState?nameState.forDevice(d):currentTVName(d);'));
 assert(source.includes("o.write=function(section,value){writeTVName(this.map.data,section,value);};"));
 assert(!source.includes('o.cfgvalue=function(section){return nameState'));
+const idOption=source.slice(source.indexOf("o = s.option(form.Value, 'screen_id',"),source.indexOf("o = s.option(form.Value, 'offset',"));
+assert(idOption.includes('o.modalonly = true;')&&idOption.includes('o.readonly = true;')&&idOption.includes('o.validate = function'));
 console.log('PASS grid overview/live name parity, safe text, custom persistence, re-render/disconnect/loss and no writes');

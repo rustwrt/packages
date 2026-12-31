@@ -277,7 +277,7 @@ live_command() {
             [ "$#" = 5 ] || { live_command_unavailable; return 0; }
             action=$3; value=$4; text=$5
             case "$action" in
-                play|pause|next|previous|back10|forward10|skip_ad)
+                play|pause|next|previous|back10|forward10|skip_ad|undo_segment)
                     [ "$value" = 0 ] && [ -z "$text" ] || { live_command_unavailable; return 0; }
                     set -- --json playback "$device" "$action";;
                 volume|mute|seek|skip_segment)
@@ -312,8 +312,13 @@ live_command() {
            [ -z "$caps" ]; then
             live_command_unavailable; return 0
         fi
+        if [ "$action" = undo_segment ] &&
+           [ "$(jsonfilter -s "$info" -e '@.result.undo_segment' 2>/dev/null)" != true ]; then
+            live_command_unavailable; return 0
+        fi
         if ! printf '%s\n' "$caps" | grep -Fxq 'playback.control' ||
            ! printf '%s\n' "$caps" | grep -Fxq 'command.status'; then
+            if [ "$action" = undo_segment ]; then live_command_unavailable; return 0; fi
             printf '%s\n' '{"legacy_before_send":true}'; return 0
         fi
     fi

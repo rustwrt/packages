@@ -605,5 +605,9 @@
   "Advanced diagnostics, safe JSON export and Debug events. No extra polling or logging.": "Chẩn đoán nâng cao, xuất JSON an toàn và sự kiện debug. Không tăng truy vấn hay ghi log.",
   "Optional for whitelist channel lookup; otherwise uses public metadata.": "Tùy chọn cho tra cứu kênh whitelist; nếu trống, dùng metadata công khai.",
   "TV must share a listed LAN subnet. Isolation or blocked multicast can prevent discovery. Use a TV code if needed.": "TV phải cùng dải LAN đã liệt kê. Cách ly mạng hoặc chặn multicast có thể ngăn tìm thấy. Dùng mã TV nếu cần.",
-  "Screen ID is verified automatically.": "Screen ID được xác minh tự động."
+  "Screen ID is verified automatically.": "Screen ID được xác minh tự động.",
+  "Copy Screen ID": "Sao chép Screen ID",
+  "Screen ID copied": "Đã sao chép Screen ID",
+  "Unable to copy Screen ID": "Không thể sao chép Screen ID",
+  "Undo skipped segment": "Hoàn tác bỏ qua đoạn"
 }

@@ -1,0 +1,14 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+const f=src.slice(src.indexOf('function orderedLiveDevices('),src.indexOf('function deviceDiagnosticRows('));
+const {orderedLiveDevices,syncLiveCardOrder}=new Function(f+';return {orderedLiveDevices,syncLiveCardOrder};')();
+const a={id:'a',config_section:'tv1'},b={id:'b',config_section:'tv2'},c={id:'c',config_section:'tv3'},u={id:'u',config_section:'unknown'},v={id:'v'};
+const input=[u,b,v,a,c],cfg=[{'.name':'tv3'},{'.name':'tv1'},{'.name':'tv2'}];
+assert.deepEqual(orderedLiveDevices(input,cfg).map(x=>x.id),['c','a','b','u','v']);
+assert.deepEqual(input,[u,b,v,a,c]);assert.deepEqual(orderedLiveDevices([a,{id:'dup',config_section:'tv1'},c],cfg).map(x=>x.id),['c','a','dup']);
+let moves=0,children=[a,b,c];const container={insertBefore(node,anchor){moves++;children.splice(children.indexOf(node),1);children.splice(anchor==null?children.length:children.indexOf(anchor),0,node);}};
+for(const node of children)Object.defineProperty(node,'nextSibling',{get(){return children[children.indexOf(node)+1]||null;}});
+syncLiveCardOrder(container,[a,b,c]);assert.equal(moves,0);
+syncLiveCardOrder(container,[c,a,b]);assert.deepEqual(children,[c,a,b]);assert(moves>0);const old=moves;
+syncLiveCardOrder(container,[c,a,b]);assert.equal(moves,old);console.log('PASS native TV ordering, ambiguity fallback, existing card identity and no redundant moves');
