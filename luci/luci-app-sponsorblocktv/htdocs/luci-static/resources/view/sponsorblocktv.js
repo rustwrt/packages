@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=390',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=391',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -954,9 +954,27 @@ function animatedDetails(label,children,initialOpen) {
 }
 function createLivePlayer(openAdd,nameState) {
 	var cards = Object.create(null);
-	var summary = E('div', { 'class':'sbtv-live-summary', 'role': 'status', 'aria-live': 'polite' });
-	var content = E('div', {'class':'sbtv-live-grid'});
-    var addAction=E('button',{type:'button','class':'btn cbi-button cbi-button-action','click':openAdd,'aria-label':tr('Add TV')},[liveIcon('plus'),E('span',{},[tr('Add TV')])]);
+	var summary = E('div', { 'class':'sbtv-live-summary', 'role': 'status', 'aria-live': 'polite', 'aria-busy':'true' },[E('span',{class:'sbtv-skeleton sbtv-skeleton-summary','aria-hidden':'true'})]);
+    function initialCards(unavailable){
+        return configuredDevices('inactive').map(function(d){
+            var title=nameState?nameState.resolve(d.config_section).name:d.name;
+            var status=unavailable?E('span',{class:'sbtv-placeholder-status'},[tr('Unavailable')]):E('span',{class:'sbtv-skeleton sbtv-skeleton-status','aria-hidden':'true'});
+            return E('div',{class:'sbtv-live-card sbtv-live-placeholder'},[
+                E('div',{class:'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{},[E('strong',{class:'sbtv-tv-name'},[title]),status])])
+            ]);
+        });
+    }
+    var initial=E('div',{class:'sbtv-live-initial','aria-busy':'true'},initialCards(false));
+    if(!configuredDevices('inactive').length){summary.removeAttribute('aria-busy');noticeState(summary,tr('Add a TV to start.'),'info');}
+	var content = E('div', {'class':'sbtv-live-grid'},[initial]);
+    var addAction=E('button',{type:'button','class':'btn cbi-button cbi-button-action','click':function(){if(!addAction.disabled)return openAdd();},'aria-label':tr('Add TV')},[liveIcon('plus'),E('span',{},[tr('Add TV')])]);
+    addAction.disabled=true;
+    function setLocked(locked){if(addAction.disabled!==!!locked)addAction.disabled=!!locked;}
+    function showUnavailable(){
+        noticeState(summary,tr('Live status unavailable'),'error');
+        summary.removeAttribute('aria-busy');
+        if(initial){initial.setAttribute('aria-busy','false');initial.replaceChildren(...initialCards(true));}
+    }
 	var panel = E('section', { 'class': 'cbi-section sbtv-panel sbtv-live-section', 'aria-labelledby':'sbtv-live-title' }, [
         E('div',{'class':'sbtv-section-header'},[E('div',{},[E('h3',{'id':'sbtv-live-title','class':'sbtv-panel-title'},[tr('Live TV control')]),summary]),addAction]),content
 	]);
@@ -1458,6 +1476,8 @@ function createLivePlayer(openAdd,nameState) {
         return { node: node, update: update };
 	}
 	function renderDevices(devices) {
+        summary.removeAttribute('aria-busy');
+        if(initial){initial.remove();initial=null;}
         if(nameState)nameState.update(devices);
 		var seen = Object.create(null);
 		devices.forEach(function(d) {
@@ -1510,7 +1530,7 @@ function createLivePlayer(openAdd,nameState) {
 			}
 		});
 	}
-	return { panel: panel, refresh: refresh };
+	return { panel: panel, refresh: refresh, setLocked:setLocked, showUnavailable:showUnavailable };
 }
 
 var categoryLabels = [
@@ -1527,7 +1547,7 @@ var categoryLabels = [
 ];
 var CATEGORIES=categoryLabels.slice();
 
-var sbtvCoreReady = false;
+var sbtvCoreReady = false, dashboardInitializing=false, dashboardWrapper=null;
 var pendingCheck, modal, mapNode, afterInstall, lastHealthyCheck=0;
 var installer = '/usr/sbin/sponsorblocktv-install-deps';
 
@@ -1592,11 +1612,15 @@ var coreStates={
     not_installed: 'Preparing SponsorBlockTV Core'
 };
 function createCorePanel(){
-    return E('section',{class:'cbi-section sbtv-panel sbtv-core-panel'},[
-        E('div',{class:'sbtv-core-title'},[E('h3',{},[tr('SponsorBlockTV components')]), E('span',{id:'sbtv-core-badge',class:'sbtv-core-ready'})]),
-        E('div',{id:'sbtv-core-summary',class:'sbtv-core-summary','role':'status','aria-live':'polite'}),
+    var badge=E('span',{id:'sbtv-core-badge',class:'sbtv-core-ready','aria-busy':'true'},[E('span',{class:'sbtv-skeleton sbtv-skeleton-badge','aria-hidden':'true'})]);
+    var summary=E('div',{id:'sbtv-core-summary',class:'sbtv-core-summary','role':'status','aria-live':'polite','aria-busy':'true'});
+    var panel=E('section',{class:'cbi-section sbtv-panel sbtv-core-panel'},[
+        E('div',{class:'sbtv-core-title'},[E('h3',{},[tr('SponsorBlockTV components')]),badge]),
+        summary,
         E('div',{id:'sbtv-core-feedback',class:'sbtv-core-feedback','role':'status','aria-live':'polite'})
     ]);
+    renderComponentSummary(summary,{},'disabled',false,true);
+    return panel;
 }
 async function waitCoreInstaller(showProgress){
     for(var i=0;i<240;i++){
@@ -1649,13 +1673,17 @@ function pendingCoreLabel(value){
 function setCoreBadge(kind,label){
     var badge=document.getElementById('sbtv-core-badge');
     if(!badge)return;
+    badge.removeAttribute('aria-busy');
     badge.setAttribute('data-kind',kind);
     badge.replaceChildren(E('span',{class:'label sbtv-core-ready-label'},[tr(label)]));
 }
 function syncCoreAutoSetting(host,value){
     if(!host||!host._sbtvAutoToggle)return;
     var input=host._sbtvAutoToggle, known=typeof value.auto_update==='boolean';
-    if(!coreAutoBusy)input.checked=known&&value.auto_update;
+    input.indeterminate=!known;
+    if(known&&!coreAutoBusy)input.checked=value.auto_update;
+    if(known)input.removeAttribute('aria-checked');
+    else input.setAttribute('aria-checked','mixed');
     input.disabled=host._sbtvAutoReadonly||coreAutoBusy||!known||!coreAutoAllowed;
 }
 function createCoreAutoSetting(host,readonly){
@@ -1689,13 +1717,14 @@ function createCoreAutoSetting(host,readonly){
     syncCoreAutoSetting(host,lastCoreStatus);
     return host;
 }
-function renderComponentSummary(summary,value,buttonMode,allowAutoWhileBusy=false){
+function renderComponentSummary(summary,value,buttonMode,allowAutoWhileBusy=false,loading=false){
     coreAutoAllowed=buttonMode==='enabled'||allowAutoWhileBusy;
     syncCoreAutoSetting(coreAutoSettingNode,value);
     if(!summary)return null;
     var arch=/^[A-Za-z0-9_.-]+$/.test(String(value.arch||''))?String(value.arch):'\u2014';
     var rows=[['LuCI App',versionDisplay(componentVersions.luci)],['Backend',versionDisplay(componentVersions.backend)],['Core',coreVersion(value)],['Architecture',arch]];
-    var cells=rows.map(function(item){return E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr(item[0])]),E('strong',{},[item[1]])]);});
+    if(loading)summary.setAttribute('aria-busy','true');else summary.removeAttribute('aria-busy');
+    var cells=rows.map(function(item){return E('div',{class:'sbtv-core-meta'},[E('span',{class:'sbtv-core-meta-label'},[tr(item[0])]),E('strong',{},[loading?E('span',{class:'sbtv-skeleton sbtv-skeleton-value','aria-hidden':'true'}):item[1]])]);});
     var check=null;
     if(buttonMode!=='hidden'){
         check=E('button',{type:'button',id:'sbtv-core-check',class:'btn cbi-button sbtv-core-check',click:function(){return checkCoreUpdate(true);}},[liveIcon('rotate-cw'),E('span',{},[tr('Check for Core updates')])]);
@@ -1967,6 +1996,36 @@ async function coreReadiness(skipAuto,allowOperations=true){
     return false;
 }
 
+function setDashboardFooterLocked(wrapper,locked){
+    if(!wrapper)return;
+    var footers=wrapper._sbtvFooters||(wrapper._sbtvFooters=new Set());
+    if(locked&&wrapper.isConnected&&typeof document.querySelectorAll==='function'){
+        document.querySelectorAll('.cbi-page-actions,.cbi-page-actions-wrapper').forEach(function(footer){
+            var prior=footer._sbtvFooterLock;
+            if(!prior)prior={inert:footer.inert,aria:footer.getAttribute('aria-disabled')};
+            prior.owner=wrapper;footer._sbtvFooterLock=prior;
+            footers.add(footer);if(!footer.inert)footer.inert=true;if(footer.getAttribute('aria-disabled')!=='true')footer.setAttribute('aria-disabled','true');
+        });
+    }else{
+        footers.forEach(function(footer){
+            var prior=footer._sbtvFooterLock;
+            if(!prior||prior.owner!==wrapper)return;
+            footer.inert=prior.inert;
+            if(prior.aria===null)footer.removeAttribute('aria-disabled');else footer.setAttribute('aria-disabled',prior.aria);
+            delete footer._sbtvFooterLock;
+        });
+        footers.clear();
+    }
+}
+function syncDashboardLock(){
+    if(!mapNode)return;
+    var locked=dashboardInitializing||!sbtvCoreReady;
+    if(mapNode.inert!==locked)mapNode.inert=locked;
+    if(dashboardWrapper){
+        if(dashboardWrapper.getAttribute('data-sbtv-locked')!==String(locked))dashboardWrapper.setAttribute('data-sbtv-locked',String(locked));
+        setDashboardFooterLocked(dashboardWrapper,locked);
+    }
+}
 function checkCoreDeps() {
     if(sbtvCoreReady && Date.now()-lastHealthyCheck<60000)return Promise.resolve(true);
     if (!pendingCheck)
@@ -1976,14 +2035,14 @@ function checkCoreDeps() {
             var missing = lines.filter(function(line) { return /^MISSING [A-Za-z0-9_.+-]+$/.test(line); });
             if (result.code !== 0) {
                 sbtvCoreReady = false;
-                if (mapNode) mapNode.inert = true;
+                syncDashboardLock();
                 await coreReadiness(true,false);
                 showDependencyCheckError('Dependency check failed');
                 return false;
             }
             if (missing.length !== lines.length) {
                 sbtvCoreReady = false;
-                if (mapNode) mapNode.inert = true;
+                syncDashboardLock();
                 await coreReadiness(true,false);
                 showDependencyCheckError('Unexpected dependency check response');
                 return false;
@@ -1993,14 +2052,14 @@ function checkCoreDeps() {
             if(sbtvCoreReady)lastHealthyCheck=Date.now();
             var depFeedback = document.getElementById('sbtv-dependency-feedback');
             if (depFeedback) { depFeedback.replaceChildren(); depFeedback.style.display = 'none'; }
-            if (mapNode) mapNode.inert = !sbtvCoreReady;
+            syncDashboardLock();
             if (missing.length) {
                 showDependencies(missing.join('\n'));
             }
             return sbtvCoreReady;
         }).catch(function(err) {
             sbtvCoreReady = false;
-            if (mapNode) mapNode.inert = true;
+            syncDashboardLock();
             showDependencyCheckError('Dependency check failed');
             return false;
         }).finally(function() { pendingCheck = null; });
@@ -2096,16 +2155,18 @@ async function checkLiveDependencies() {
 }
 
 
+function autostartPresentation(){
+    var section=(uci.sections('sponsorblocktv','sponsorblocktv')||[])[0];
+    var enabled=!!section&&uci.get('sponsorblocktv',section['.name'],'enabled')==='1';
+    return {known:!!section,label:tr(enabled?'Disable':'Enable'),className:'btn cbi-button '+(enabled?'cbi-button-reset':'cbi-button-action')+' sbtv-control-button',title:tr(enabled?'Disable autostart (Save & Apply)':'Enable autostart (Save & Apply)')};
+}
 function refreshEnableButton() {
-    var button = document.getElementById('sbtv-control-enable');
-    var section = (uci.sections('sponsorblocktv', 'sponsorblocktv') || [])[0];
-    if (!button || !section) return;
-    var enabled = uci.get('sponsorblocktv', section['.name'], 'enabled') === '1';
-    button.disabled = controlBusy;
-    button.textContent = enabled ? tr('Disable') : tr('Enable');
-    button.className = enabled ? 'btn cbi-button cbi-button-reset sbtv-control-button' : 'btn cbi-button cbi-button-action sbtv-control-button';
-    button.style.opacity = '1';
-    button.title = enabled ? tr('Disable autostart (Save & Apply)') : tr('Enable autostart (Save & Apply)');
+    var button=document.getElementById('sbtv-control-enable');
+    if(!button)return;
+    var value=autostartPresentation();
+    button.disabled=controlBusy||!value.known||!sbtvCoreReady;
+    button.textContent=value.label;button.className=value.className;
+    button.style.opacity=button.disabled?'0.45':'1';button.title=value.title;
 }
 
 function setControlsChecking(checking) {
@@ -2128,7 +2189,7 @@ function lockControls() {
 }
 
 async function serviceAction(action) {
-    if (!sbtvCoreReady || controlBusy) return;
+    if (dashboardInitializing || !sbtvCoreReady || controlBusy) return;
     if (action !== 'stop' && !(uci.sections('sponsorblocktv', 'device') || []).some(function(d) { return !!(d.screen_id || '').trim(); })) {
         actionFeedback(document.getElementById('sbtv-action-feedback'), tr('Add a TV before starting the service.'), 'error');
         return;
@@ -2185,6 +2246,7 @@ async function updateControlButtons() {
         var warning=document.getElementById('sbtv-control-warning');
         if(warning)warning.hidden=true;
         status.textContent=tr(coreInstallRequired?'Service controls available after Core is installed.':coreBlockReason);
+        status.removeAttribute('aria-busy');
         status.setAttribute('data-kind',coreInstallRequired?'waiting':'error');
         controlTimer = window.setTimeout(updateControlButtons, 5000);
         return;
@@ -2204,6 +2266,7 @@ async function updateControlButtons() {
 		warning.textContent = '';
 	}
 	status.textContent = running === null ? tr('Service status unavailable') : !hasDevices ? tr('Add a TV before starting the service.') : running ? tr('Running') : tr('Stopped');
+    status.removeAttribute('aria-busy');
     status.setAttribute('data-kind', running === null ? 'error' : !hasDevices ? 'waiting' : running ? 'running' : 'stopped');
 	['start', 'stop', 'restart'].forEach(function(action) {
 		var button = document.getElementById('sbtv-control-' + action);
@@ -2591,39 +2654,58 @@ function handlePair(ev) {
 function startDashboardCheck(wrapper,node,loadingStyle,livePlayer){
     window.requestAnimationFrame(function(){
         if(!wrapper.isConnected)return;
-        var feedback=document.getElementById('sbtv-dependency-feedback'),timeoutRevision=null;
-        var initialTimer=window.setTimeout(function(){
+        var feedback=document.getElementById('sbtv-dependency-feedback'),timeoutRevision=null,settled=false;
+        function showInitialError(){
             if(!wrapper.isConnected)return;
             actionFeedback(feedback,tr('Unable to check service status'),'error',true);
-            timeoutRevision=feedback?feedback._feedbackRevision:null;
-        },12000);
+            if(feedback){
+                var retry=E('button',{type:'button',class:'btn cbi-button sbtv-dashboard-retry',click:function(){window.location.reload();}},[tr('Retry')]);
+                feedback.appendChild(retry);
+                timeoutRevision=feedback._feedbackRevision;
+            }
+            var status=document.getElementById('sbtv-control-status');
+            if(status&&status.getAttribute('aria-busy')==='true'){
+                status.removeAttribute('aria-busy');status.textContent=tr('Service status unavailable');status.setAttribute('data-kind','error');
+            }
+            var summary=document.getElementById('sbtv-core-summary');
+            if(summary&&summary.getAttribute('aria-busy')==='true'){
+                setCoreBadge('error','Unavailable');renderComponentSummary(summary,{},'disabled');
+            }
+            livePlayer.showUnavailable();
+            // No second dependency RPC while a first one may still be pending.
+            // Explicit Retry reloads the page, or a late response can recover.
+            syncDashboardLock();
+        }
+        syncDashboardLock();
+        var initialTimer=window.setTimeout(showInitialError,12000);
+        function refreshAttached(){
+            if(!wrapper.isConnected){
+                setDashboardFooterLocked(wrapper,false);
+                return Promise.resolve().then(function(){if(!wrapper.isConnected)poll.remove(refreshAttached);});
+            }
+            syncDashboardLock();
+            livePlayer.setLocked(dashboardInitializing||!sbtvCoreReady);
+            if(!settled||!livePlayer.panel.isConnected)return Promise.resolve();
+            return livePlayer.refresh();
+        }
+        // Install the existing 1s callback once, even if the startup RPC hangs.
+        // Before initial settlement it only maintains the local lock, no live RPC.
+        poll.add(refreshAttached,1);
         Promise.resolve().then(checkCoreDeps).then(updateControlButtons).then(function(running){
-            // A late confirmed status clears only this timeout, not newer errors.
-            if(typeof running==='boolean'&&timeoutRevision!=null&&feedback._feedbackRevision===timeoutRevision)clearFeedback(feedback);
-        }).catch(function(err){
-            if(wrapper.isConnected)actionFeedback(feedback,tr('Unable to check service status'),'error',true);
+            if(typeof running==='boolean'&&timeoutRevision!=null&&feedback&&feedback._feedbackRevision===timeoutRevision)clearFeedback(feedback);
+            var summary=document.getElementById('sbtv-core-summary');
+            if(!sbtvCoreReady&&summary&&summary.getAttribute('aria-busy')==='true')showInitialError();
+        }).catch(function(){
+            showInitialError();
         }).finally(function(){
             window.clearTimeout(initialTimer);
-            if(!wrapper.isConnected)return;
+            if(!wrapper.isConnected){setDashboardFooterLocked(wrapper,false);return;}
+            settled=true;dashboardInitializing=false;
             wrapper.removeAttribute('data-initializing');
-            loadingStyle.remove();
             node.setAttribute('data-sbtv-loaded','true');
-            // Register only after the page is mounted; a detached view must
-            // release its polling callback and the captured TV card DOM.
-            function refreshAttached(){
-                if(!wrapper.isConnected){
-                    // LuCI iterates the queue synchronously. Defer removal so
-                    // it cannot skip the next, unrelated poll entry.
-                    return Promise.resolve().then(function(){
-                        if(!wrapper.isConnected)poll.remove(refreshAttached);
-                    });
-                }
-                // Map.reset can move the same panel through detached DOM.
-                // Keep the callback but do not fetch until it is reinserted.
-                if(!livePlayer.panel.isConnected)return Promise.resolve();
-                return livePlayer.refresh();
-            }
-            poll.add(refreshAttached,1);
+            syncDashboardLock();
+            // Keep the scoped CSS until detachment so a failed dependency check
+            // still visibly locks the native footer and map controls.
             refreshAttached();
         });
     });
@@ -2641,13 +2723,19 @@ return view.extend({
 	},
 
 	handleSave: function() {
+        if(dashboardInitializing)return Promise.resolve();
 		if (!sbtvCoreReady) return checkCoreDeps();
 		return this.super('handleSave', arguments);
 	},
 	handleSaveApply: function() {
+        if(dashboardInitializing)return Promise.resolve();
 		if (!sbtvCoreReady) return checkCoreDeps();
 		return this.super('handleSaveApply', arguments);
 	},
+    handleReset:function(){
+        if(dashboardInitializing||!sbtvCoreReady)return Promise.resolve();
+        return this.super('handleReset',arguments);
+    },
 	render: function(configLoaded) {
 		var m, s, o;
 		if (configLoaded === false) {
@@ -3222,10 +3310,11 @@ return view.extend({
 			])
 		]);
 
+        var initialAutostart=autostartPresentation();
 		var controlBox = E('section', { 'class': 'cbi-section sbtv-panel sbtv-service-panel', 'aria-labelledby':'sbtv-service-title' }, [
 			E('h3', {'class':'sbtv-panel-title','id':'sbtv-service-title'}, [ tr('Service control') ]),
 
-			E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','role': 'status', 'aria-live': 'polite', 'style': 'display:block;margin:0 0 14px 0;font-weight:400' }),
+			E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','role': 'status', 'aria-live': 'polite', 'aria-busy':'true', 'style': 'display:block;margin:0 0 14px 0;font-weight:400' },[E('span',{class:'sbtv-skeleton sbtv-skeleton-status','aria-hidden':'true'})]),
 			E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'min-height:1.5em;overflow-wrap:anywhere;margin-bottom:8px' }),
             E('p', { 'id': 'sbtv-control-warning', 'class': 'alert-message warning', 'hidden': true, 'role': 'alert', 'style': 'padding:10px 12px;margin:12px 0' }),
             E('style', {}, [ '@keyframes sbtv-control-pulse { 0%,100% { opacity:0.7; } 50% { opacity:0.4; } }' ]),
@@ -3233,10 +3322,10 @@ return view.extend({
 				E('div', { 'class': 'cbi-value-field sbtv-service-actions', 'style': 'display:flex;flex-wrap:wrap;align-items:center;gap:12px' }, [
                     E('button', {
                         'type': 'button', 'id': 'sbtv-control-enable',
-                        'class': 'btn cbi-button cbi-button-action sbtv-control-button',
+                        'class': initialAutostart.className, 'title':initialAutostart.title,
                         'style': 'opacity:0.45', 'disabled': true,
                         'click': function(ev) {
-                            if (controlBusy) return;
+                            if (controlBusy||dashboardInitializing||!sbtvCoreReady) return;
                             var section = (uci.sections('sponsorblocktv', 'sponsorblocktv') || [])[0];
                             if (!section) return;
                             var name = section['.name'];
@@ -3245,7 +3334,7 @@ return view.extend({
                             refreshEnableButton();
                             actionFeedback(document.getElementById('sbtv-action-feedback'), tr('Save & Apply to keep the startup setting.'), 'success', true);
                         }
-                    }, [ tr('Enable') ]),
+                    }, [ initialAutostart.label ]),
 
 					E('button', {
 						'type': 'button', 'style': 'opacity:0.45', 'disabled': true, 'id': 'sbtv-control-restart', 'class': 'btn cbi-button cbi-button-apply sbtv-control-button',
@@ -3297,15 +3386,17 @@ return view.extend({
 
 		return m.render().then(function(node) {
             mapNode = node;
+            dashboardInitializing=true;lastHealthyCheck=0;
             node.inert = true;
             setControlsChecking(true);
             // Render the real layout immediately. Do not invent service/TV state.
             // Mutation gates remain closed until the actual dependency check settles.
-            var loadingStyle=E('style',{},['body:has(.sbtv-page[data-initializing="true"]) .cbi-page-actions,body:has(.sbtv-page[data-initializing="true"]) .cbi-page-actions-wrapper {display:none!important;}']);
+            var loadingStyle=E('style',{},['body:has(.sbtv-page[data-sbtv-locked="true"]) .cbi-page-actions,body:has(.sbtv-page[data-sbtv-locked="true"]) .cbi-page-actions-wrapper:not(:has(.cbi-page-actions)) {opacity:.58!important;pointer-events:none!important;}']);
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=390'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=391'}),loadingStyle,pageBody]);
+            dashboardWrapper=wrapper;
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer);
 			return wrapper;
 		});

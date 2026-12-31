@@ -6,7 +6,7 @@ const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsor
 const setControls=source.slice(source.indexOf('function setControlsChecking('),source.indexOf('function lockControls()'));
 const updateControls=source.slice(source.indexOf('async function updateControlButtons()'),source.indexOf('var pairingBusy = false, manualBusy = false'));
 assert(setControls&&updateControls);
-function elem(){return {disabled:false,hidden:false,isConnected:true,textContent:'',style:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;}};}
+function elem(){return {disabled:false,hidden:false,isConnected:true,textContent:'',style:{},attrs:{},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];}};}
 const nodes={'sbtv-control-status':elem(),'sbtv-control-warning':elem(),'sbtv-control-actions':elem()};
 for(const action of ['enable','start','stop','restart'])nodes['sbtv-control-'+action]=elem();
 let calls=0;

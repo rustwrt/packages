@@ -10,7 +10,7 @@ function elem(text=''){return {textContent:text,disabled:false,attrs:{},setAttri
   const nodes={'sbtv-control-status':elem('Running'),'sbtv-action-feedback':elem('old feedback')};
   for(const a of ['start','stop','restart'])nodes['sbtv-control-'+a]=elem(a[0].toUpperCase()+a.slice(1));
   let resolve,fail,called=0,feedback=[];
-  const run=new Function('document','window','uci','tr','E','execOutput','actionFeedback','clearFeedback','lockControls','updateControlButtons','var sbtvCoreReady=true,controlBusy=false,controlRequest=0,controlTimer;'+code+';return serviceAction;')(
+  const run=new Function('document','window','uci','tr','E','execOutput','actionFeedback','clearFeedback','lockControls','updateControlButtons','var sbtvCoreReady=true,dashboardInitializing=false,controlBusy=false,controlRequest=0,controlTimer;'+code+';return serviceAction;')(
    {getElementById:k=>nodes[k]},{clearTimeout(){}},{sections:()=>[{screen_id:'fixture'}]},s=>s,(tag,a,c=[])=>elem(c.join('')),
    (file,args)=>{assert.equal(file,'/etc/init.d/sponsorblocktv');assert.deepEqual(args,[action]);called++;return new Promise((r,j)=>{resolve=r;fail=j;});},
    (node,msg,kind)=>{node.textContent=msg;feedback.push([msg,kind]);},n=>{n.textContent='';},

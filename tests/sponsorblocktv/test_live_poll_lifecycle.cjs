@@ -3,20 +3,21 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const live=source.slice(source.indexOf('function createLivePlayer('),source.indexOf('var categoryLabels ='));
+const locking=source.slice(source.indexOf('function setDashboardFooterLocked('),source.indexOf('function checkCoreDeps()'));
 const startup=source.slice(source.indexOf('function startDashboardCheck('),source.indexOf('return view.extend('));
-function elem(tag,attrs={},children=[]){return {tag,attrs,children:children||[],isConnected:false,style:{},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},remove(){this.isConnected=false;}};}
+function elem(tag,attrs={},children=[]){return {tag,attrs,children:children||[],isConnected:false,style:{},setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k]??null;},removeAttribute(k){delete this.attrs[k];},remove(){this.isConnected=false;},replaceChildren(...xs){this.children=xs;},appendChild(x){this.children.push(x);}};}
 async function flush(){for(let i=0;i<25;i++)await Promise.resolve();}
 function fixture(){
     let calls=0,unrelated=0,raf,timeout,removes=0,intervals=[];
     const wrapper=elem('wrapper',{'data-initializing':'true'}),node=elem('map'),loadingStyle=elem('style'),feedback=elem('feedback');
-    const doc={hidden:false,getElementById:()=>feedback};
+    const doc={hidden:false,getElementById:()=>feedback,querySelectorAll:()=>[]};
     const win={performance:{now:()=>1},requestAnimationFrame:f=>{raf=f;},setTimeout:f=>{timeout=f;return 1;},clearTimeout:()=>{timeout=null;}};
     const queue=[];
     const poll={add(fn,interval){intervals.push(interval);queue.push(fn);return true;},remove(fn){const i=queue.indexOf(fn);if(i>=0){queue.splice(i,1);removes++;return true;}return false;}};
-    const api=new Function('E','tr','liveIcon','uci','document','window','getLiveStatus','noticeState','checkCoreDeps','updateControlButtons','actionFeedback','clearFeedback','poll',live+'\n'+startup+'\nreturn {createLivePlayer,startDashboardCheck};')(
+    const api=new Function('E','tr','liveIcon','uci','document','window','getLiveStatus','noticeState','checkCoreDepsFn','updateControlButtons','actionFeedback','clearFeedback','poll',live+'\n'+locking+'\n'+startup+'\nvar dashboardInitializing=true,dashboardWrapper=null,mapNode=null,sbtvCoreReady=false; async function checkCoreDeps(){sbtvCoreReady=await checkCoreDepsFn();return sbtvCoreReady;} return {createLivePlayer,startDashboardCheck,bind(w,n){dashboardWrapper=w;mapNode=n;}};')(
         elem,x=>x,()=>elem('icon'),{sections:()=>[{'.name':'tv0',screen_id:'fixtureScreen'}]},doc,win,async()=>{calls++;return {devices:[]};},(n,msg)=>{n.message=msg;},async()=>true,async()=>true,()=>{},()=>{},poll);
     const player=api.createLivePlayer(()=>{},null);
-    api.startDashboardCheck(wrapper,node,loadingStyle,player);
+    api.bind(wrapper,node);api.startDashboardCheck(wrapper,node,loadingStyle,player);
     return {doc,wrapper,player,queue,intervals,get calls(){return calls;},get unrelated(){return unrelated;},get removes(){return removes;},async mount(){
         // Initial wrapper/panel are built off-DOM, as in the actual view render.
         assert.equal(queue.length,0);assert.equal(calls,0);wrapper.isConnected=true;player.panel.isConnected=true;raf();await flush();assert.equal(timeout,null);

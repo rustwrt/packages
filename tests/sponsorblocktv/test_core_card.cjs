@@ -23,6 +23,7 @@ function E(tag,attrs={},children=[]){
     replaceChildren(...items){this.children=items.flat(Infinity);},
     appendChild(item){this.children.push(item);},
     setAttribute(k,v){this.attrs[k]=v;},
+    removeAttribute(k){delete this.attrs[k];},getAttribute(k){return this.attrs[k]??null;},
     addEventListener(k,v){this.attrs[k]=v;},
     querySelector(sel){return sel==='input[type="checkbox"]'?this.children.find(x=>x.tag==='input'&&x.attrs.type==='checkbox'):null;},
     get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
@@ -96,6 +97,10 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
 (async()=>{
  const panel=app.createCorePanel(), setting=app.createCoreAutoSetting(nativeFlag(),false);app.bindMap();
  assert(setting._sbtvAutoToggle.disabled);
+ assert.equal(setting._sbtvAutoToggle.indeterminate,true);
+ assert.equal(setting._sbtvAutoToggle.attrs['aria-checked'],'mixed');
+ const starting=nodes.get('sbtv-core-summary');assert.equal(starting.attrs['aria-busy'],'true');assert.equal(nodes.get('sbtv-core-check').disabled,true);assert.equal(nodes.get('sbtv-core-badge').attrs['aria-busy'],'true');
+ assert.equal(starting.textContent,'LuCI AppBackendCoreArchitectureCheck for Core updates');
  assert.equal(setting.attrs.class,'cbi-checkbox');
  assert.equal(setting.children[0],setting._sbtvAutoToggle);
  assert.equal(setting.children[1].tag,'label');
@@ -111,7 +116,7 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert.equal(app.componentCompatibility({luci:'0.2.0-r15',backend:'0.2.0-r19'}),'compatible');
  assert(await app.coreReadiness(true));
  const summary=nodes.get('sbtv-core-summary'), feedback=nodes.get('sbtv-core-feedback'), badge=nodes.get('sbtv-core-badge');
- assert.equal(badge.textContent,'Ready');
+ assert.equal(badge.textContent,'Ready');assert.equal(summary.attrs['aria-busy'],undefined);assert.equal(badge.attrs['aria-busy'],undefined);
  assert(summary.textContent.includes('LuCI App0.2.0-r15Backend0.2.0-r19Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
  assert(!nodes.has('sbtv-core-update'));
  value={...value,last_checked_at:1798500000,previous_version:'0.2.0',previous_revision:1,revision:2,auto_update:true,

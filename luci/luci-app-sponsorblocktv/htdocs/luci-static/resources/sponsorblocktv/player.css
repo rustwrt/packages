@@ -891,3 +891,19 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-discover-more > summary::-webkit-details-marker { display:none; }
 .sbtv-discover-more > summary > .sbtv-live-icon { width:16px!important; height:16px!important; }
 .sbtv-discover-more[open] > summary > .sbtv-live-icon { transform:rotate(180deg); }
+
+/* First paint: static, theme-neutral placeholders; no animated loader. */
+.sbtv-skeleton {display:inline-block;box-sizing:border-box;height:1em;max-width:100%;background:var(--sbtv-border,#aaa);opacity:.56;vertical-align:middle;}
+.sbtv-skeleton-value {width:6.5em;}
+.sbtv-skeleton-badge {width:5.5em;height:1.6em;}
+.sbtv-skeleton-summary {width:8em;}
+.sbtv-skeleton-status {width:6em;display:block;margin-top:5px;}
+.sbtv-live-initial {display:grid;gap:var(--sbtv-panel-gap,12px);min-width:0;grid-column:1/-1;}
+.sbtv-live-initial:empty {display:none;}
+.sbtv-live-placeholder {border-inline-start-color:var(--sbtv-border)!important;min-width:0;}
+.sbtv-live-placeholder .sbtv-tv-heading {display:flex;align-items:center;gap:10px;}
+.sbtv-placeholder-status {display:block;opacity:.7;font-size:.85em;margin-top:4px;}
+.sbtv-page [data-sbtv-page][inert] .cbi-tblsection .cbi-button,
+.sbtv-page [data-sbtv-page][inert] .cbi-tblsection button,
+.sbtv-page [data-sbtv-page][inert] .cbi-tblsection [role=button] {opacity:.5!important;pointer-events:none;}
+.sbtv-dashboard-retry {margin-inline-start:8px;max-width:100%;}
