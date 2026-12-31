@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=25
+PKG_RELEASE:=26
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -143,6 +143,19 @@ if [ -e "$$cfg" ] || [ -L "$$cfg" ]; then
         sync || exit 1
     fi
 fi
+# The APK generated pre-upgrade hook runs before payload replacement; APK
+# upgrades do not use the old pre-deinstall hook to capture running state.
+# Always clear an earlier marker, including when a user manually stopped
+# SponsorBlockTV while leaving UCI autostart enabled. IPK prerm owns its marker.
+if { [ "$$1" = upgrade ] || [ "$$2" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; } && [ -f /lib/apk/packages/sponsorblocktv.list ]; then
+    was=/var/run/sponsorblocktv-was-running
+    [ ! -L "$$was" ] || exit 1
+    if [ -e "$$was" ]; then [ -f "$$was" ] && [ "$$(stat -c '%u:%a' "$$was")" = 0:600 ] || exit 1; fi
+    rm -f "$$was" || exit 1
+    if /etc/init.d/sponsorblocktv running; then
+        (umask 077; set -C; : > "$$was") || exit 1
+    fi
+fi
 exit 0
 endef
 
@@ -156,12 +169,32 @@ define Package/sponsorblocktv/postinst
 [ ! -L /usr/lib/sponsorblocktv/sponsorblocktv_uclient.so ] ||
     rm -f /usr/lib/sponsorblocktv/sponsorblocktv_uclient.so
 /usr/sbin/sponsorblocktv-merge-config || logger -t sponsorblocktv 'Configuration merge skipped; existing configuration retained'
-# OpenWrt default_postinst invokes start after this package hook.
-# Restore the link if an older backend disabled it during upgrade.
-if [ -f /var/run/sponsorblocktv-was-running ] || [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
-    /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
+# APK's generated post-upgrade runs default_postinst before this hook;
+# IPK sources custom postinst first. The init upgrade guard makes either
+# default start a no-op. Restore only a recorded running service after config
+# preparation, and leave a manually stopped service and upgrade boot links alone.
+if [ "$$1" = upgrade ] || [ "$$2" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; then
+    was=/var/run/sponsorblocktv-was-running
+    [ ! -L "$$was" ] || exit 1
+    if [ -e "$$was" ]; then
+        [ -f "$$was" ] && [ "$$(stat -c '%u:%a' "$$was")" = 0:600 ] || exit 1
+        if ! /etc/init.d/sponsorblocktv running; then
+            PKG_UPGRADE=0 /etc/init.d/sponsorblocktv start || exit 1
+            restored=0
+            for n in 1 2 3 4 5; do
+                if /etc/init.d/sponsorblocktv running; then restored=1; break; fi
+                sleep 1
+            done
+            [ "$$restored" = 1 ] || { echo 'SponsorBlockTV: previously running service did not resume' >&2; exit 1; }
+        fi
+        rm -f "$$was" || exit 1
+    fi
+else
+    if [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
+        /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
+    fi
+    /etc/init.d/sponsorblocktv-auto enable >/dev/null 2>&1 || :
 fi
-/etc/init.d/sponsorblocktv-auto enable >/dev/null 2>&1 || :
 [ ! -x /etc/init.d/rpcd ] || /etc/init.d/rpcd reload >/dev/null 2>&1 || :
 exit 0
 endef

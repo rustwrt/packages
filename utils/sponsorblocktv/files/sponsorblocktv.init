@@ -60,14 +60,17 @@ stop_service() {
 }
 
 start_service() {
-    config_load sponsorblocktv
-    local was_running=0
-    [ ! -f /var/run/sponsorblocktv-was-running ] || was_running=1
-    rm -f /var/run/sponsorblocktv-was-running
-    if [ "${PKG_UPGRADE:-0}" = 1 ] && [ "$was_running" = 0 ] && ! is_enabled; then
+    # rc.common opens an instance set before calling this hook, and always
+    # submits it afterwards. Returning early alone sends an empty service set,
+    # which deletes an existing running instance. Upgrade default hooks also
+    # run before the package-specific config merge on APK. Leave the procd
+    # service untouched; the package postinst restores a stopped prior-running
+    # service after its config is ready.
+    if [ "${PKG_UPGRADE:-0}" = 1 ] || running; then
+        procd_close_service() { return 0; }
         return 0
     fi
-    running && return 0
+    config_load sponsorblocktv
 
 	local has_device=0
 	config_foreach has_valid_device device

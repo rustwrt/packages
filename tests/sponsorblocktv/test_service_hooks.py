@@ -61,7 +61,11 @@ class PackageHooks(unittest.TestCase):
         for block in ("postinst","prerm"):
             hook=s.split("define Package/sponsorblocktv/"+block+"\n",1)[1].split("endef",1)[0]
             self.assertNotIn("/etc/init.d/sponsorblocktv stop",hook)
-            self.assertNotIn("/etc/init.d/sponsorblocktv start",hook)
+            if block == "prerm":
+                self.assertNotIn("/etc/init.d/sponsorblocktv start",hook)
+            else:
+                self.assertEqual(hook.count("PKG_UPGRADE=0 /etc/init.d/sponsorblocktv start"),1)
+                self.assertIn('if ! /etc/init.d/sponsorblocktv running; then',hook)
         self.assertNotIn("define Package/sponsorblocktv/conffiles",s)
         self.assertIn("/usr/share/sponsorblocktv/default.config",s)
         self.assertIn("/lib/upgrade/keep.d/sponsorblocktv-config",s)
