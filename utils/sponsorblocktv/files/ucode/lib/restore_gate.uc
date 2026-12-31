@@ -30,23 +30,26 @@ function acquire(path){
     }
     return f;
 }
-function fixed_output(args){
-    // Fixed argument arrays, no shell interpolation, no user data.
-    let p=fs.popen(args,'re');
+function fixed_output(kind){
+    // OpenWrt 25.x ucode accepts command strings, not argv arrays. Only
+    // these exact fixed literals are allowed; never interpolate user data.
+    let command=kind=='service'?"/bin/ubus -S call service list '{\"name\":\"sponsorblocktv\"}'":kind=='uci'?'/sbin/uci -q changes sponsorblocktv':null;
+    if(command==null)return null;
+    let p=fs.popen(command,'r');
     if(!p)return null;
     let data=p.read(4097),status=p.close();
     if(status!=0||type(data)!='string'||length(data)>4096)return null;
     return data;
 }
 function service_absent(){
-    let out=fixed_output(['/bin/ubus','-S','call','service','list','{"name":"sponsorblocktv"}']);
+    let out=fixed_output('service');
     if(out==null)return false;
     try{let s=json(out);return type(s)=='object'&&length(keys(s))==0;}catch(e){return false;}
 }
 function uci_clean(){
     // Package-specific UCI delta check, not global commit/revert.
-    let out=fixed_output(['/sbin/uci','-q','changes','sponsorblocktv']);
-    return out!=null&&match(out,/^[[:space:]]*$/)!=null;
+    let out=fixed_output('uci');
+    return out!=null&&length(out)==0;
 }
 function journal_pending(){return absent('/etc/sponsorblocktv/restore/journal.json')!=null;}
 function writer_enter(){let f=acquire(CONFIG);try{if(journal_pending())die('Recovery required');return f;}catch(e){f.close();die('Recovery required');}}

@@ -15,11 +15,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=32
+PKG_RELEASE:=33
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
-PKG_MAINTAINER:=Khải Phan
+PKG_MAINTAINER:=Kháº£i Phan
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 # Architecture-independent manager only; Core binaries are fetched separately.
@@ -45,7 +45,7 @@ endef
 
 define Package/sponsorblocktv/description
   Skips ads and selected segments, mutes ads, restores audio, and controls paired TVs.
-  Author (OpenWrt edition): Khải Phan.
+  Author (OpenWrt edition): Kháº£i Phan.
 endef
 
 define Build/Prepare

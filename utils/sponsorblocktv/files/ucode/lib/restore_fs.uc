@@ -225,7 +225,7 @@ function new_storage(paths,gate,codec,sync,fixture){
 // Caller must own stopped-service lifecycle/activation/config gate below.
 function production_storage(gate,codec){
     if(codec.data_dir!=PROD.data||!gate.writers_ready||!gate.locked())die('Restore unavailable');
-    return new_storage(PROD,gate,codec,()=>system(['/bin/sync'])==0,false);
+    return new_storage(PROD,gate,codec,()=>system('/bin/sync')==0,false);
 }
 // TEST ONLY: never expose in installed package or root RPC. No host sync.
 function fixture_storage(paths,gate,codec,sync){

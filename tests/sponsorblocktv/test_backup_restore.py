@@ -39,6 +39,20 @@ class BackupRestore(unittest.TestCase):
     def test_local_history_files_and_recovery(self):
         out=self.run_native('test_local_history_fs.uc',str(self.work))
         self.assertEqual(out.count('PASS '),3,out)
+    def test_native_gate_fixed_commands_and_empty_delta(self):
+        source=(LIB/'restore_gate.uc').read_text()
+        # The installed function accepts a fixed selector, never user shell input.
+        self.assertIn("fs.popen(command,'r')",source)
+        self.assertIn("out!=null&&length(out)==0",source)
+        self.assertNotIn("fs.popen(args",source)
+        source=source.replace("/sbin/uci -q changes sponsorblocktv", "/bin/true")
+        source=source.replace("export {production_gate,writer_enter,journal_pending};", "export {production_gate,writer_enter,journal_pending,fixed_output,uci_clean};")
+        module=self.d/'gate_fixture.uc';module.write_text(source)
+        (self.d/'gate_test.uc').write_text("import {fixed_output,uci_clean} from './gate_fixture.uc'; if(!uci_clean()||fixed_output('unknown')!=null)die('clean gate failed');print('GATE_EMPTY_PASS');")
+        self.assertIn('GATE_EMPTY_PASS',self.run_native('gate_test.uc'))
+        module.write_text(source.replace("/bin/true", "/bin/echo changed"))
+        (self.d/'gate_test.uc').write_text("import {uci_clean} from './gate_fixture.uc'; if(uci_clean())die('dirty delta accepted');print('GATE_DIRTY_REJECT_PASS');")
+        self.assertIn('GATE_DIRTY_REJECT_PASS',self.run_native('gate_test.uc'))
     def test_actual_pair_arguments(self):
         source=(ROOT/'utils/sponsorblocktv/files/ucode/sponsorblocktv-pair').read_text()
         start=source.index('function parse_args('); end=source.index('function main(',start)
