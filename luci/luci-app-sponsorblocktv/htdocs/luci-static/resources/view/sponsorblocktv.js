@@ -2462,74 +2462,151 @@ async function refreshGrid(section,parent){
     var next=await section.render();
     if(previous.isConnected)previous.replaceWith(next);
 }
-function openWhitelistDraft(section, parent, nameOption, idOption) {
+function whitelistNameValidation(section,value){
+    var name=String(value||'').trim();
+    if(!name)return tr('This field is required.');
+    return name.length<=200&&!/[\x00-\x1f\x7f]/.test(name)?true:tr('Use up to 200 characters, without control characters.');
+}
+function whitelistIdValidation(section,value){
+    var id=String(value||'').trim();
+    if(!id)return tr('This field is required.');
+    if(!/^UC[A-Za-z0-9_-]{22}$/.test(id))return tr('Enter a Channel ID (UC + 22 characters).');
+    var rows=uci.sections('sponsorblocktv','whitelist')||[];
+    if(rows.some(ch=>ch['.name']!==section&&ch.id===id))return tr('This channel is already added');
+    if(section==null&&rows.length>=1024)return tr('Maximum 1024 whitelisted channels.');
+    return true;
+}
+function openWhitelistDraft(section,parent,nameOption,idOption){
     if(parent.readonly || section._sbtvWhitelistSaving)return;
-    var busy=false, failed=false, closed=false;
+    var busy=false,failed=false,closed=false,verified=null,autofilled=null,epoch=0,timer=null,queued=null;
+    function invalidate(){
+        if(timer!==null)window.clearTimeout(timer);
+        timer=null;queued=null;verified=null;epoch++;
+        id.field.removeAttribute('aria-busy');
+    }
     function close(){
-        if(busy || closed)return;
-        closed=true;
-        ui.hideModal();
+        if(busy||closed)return;
+        closed=true;invalidate();ui.hideModal();
     }
     function validate(field,option,force){
         if(force)field._sbtvTouched=true;
-        var value=String(field.value||'').trim();
-        var result=option.validate(null,value);
-        var message=result===true?'':result;
+        var value=String(field.value||'').trim(),result=option.validate(null,value),message=result===true?'':result;
         if(field._sbtvTouched)fieldError(field,message);
         return message;
     }
-    function input(id,label,option){
-        var field=E('input',{'id':id,'class':'cbi-input-text','type':'text',
-            'aria-required':'true','aria-describedby':id+'-error',
-            'blur':function(ev){validate(ev.target,option,true);},
-            'input':function(ev){validate(ev.target,option,false);}});
-        return {field:field,node:E('div',{'class':'cbi-value'},[
-            E('label',{'class':'cbi-value-title','for':id},[label]),
-            E('div',{'class':'cbi-value-field'},[field,fieldErrorHint(id)])
-        ])};
+    function input(id,label,option,change){
+        var field=E('input',{id:id,class:'cbi-input-text',type:'text','aria-required':'true','aria-describedby':id+'-error',
+            blur:function(ev){validate(ev.target,option,true);updateSave();},
+            input:function(ev){validate(ev.target,option,false);if(change&&!ev.isComposing)change(false);else updateSave();}});
+        return {field:field,node:E('div',{class:'cbi-value'},[
+            E('label',{class:'cbi-value-title',for:id},[label]),E('div',{class:'cbi-value-field'},[field,fieldErrorHint(id)])])};
     }
     var name=input('sbtv-whitelist-name',tr('Channel name'),nameOption);
-    var id=input('sbtv-whitelist-id',tr('Channel ID'),idOption);
-    var status=E('div',{'role':'status','aria-live':'polite','style':'display:none;overflow-wrap:anywhere'});
-    var dismiss=E('button',{'type':'button','class':'btn cbi-button','click':close},[tr('Dismiss')]);
-    var submit=E('button',{'type':'button','class':'btn cbi-button cbi-button-positive important','click':function(){
-        if(busy || failed || closed || parent.readonly)return;
-        var errors=[validate(name.field,nameOption,true),validate(id.field,idOption,true)];
-        if(errors.some(Boolean)){
-            var first=errors[0]?name.field:id.field;
-            if(first.focus)first.focus();
+    var id=input('sbtv-whitelist-id',tr('Channel ID'),idOption,scheduleVerification);
+    id.field.setAttribute('autocomplete','off');id.field.setAttribute('autocapitalize','none');
+    id.field.setAttribute('spellcheck','false');id.field.setAttribute('enterkeyhint','go');
+    id.field.addEventListener('keydown',function(ev){if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();scheduleVerification(true);}});
+    id.field.addEventListener('compositionstart',function(){invalidate();clearFeedback(status);updateSave();});
+    id.field.addEventListener('compositionend',function(){scheduleVerification(false);});
+    var status=E('div',{id:'sbtv-whitelist-verify-status',role:'status','aria-live':'polite',style:'display:none;overflow-wrap:anywhere'});
+    id.field.setAttribute('aria-describedby','sbtv-whitelist-id-error sbtv-whitelist-verify-status');
+    id.node.querySelector('.cbi-value-field').appendChild(status);
+    function currentId(){return String(id.field.value||'').trim();}
+    function validProof(){
+        return verified&&verified.id===currentId()&&Date.now()>=verified.at&&Date.now()-verified.at<300000;
+    }
+    function pendingConflict(){
+        var data=parent.data||uci,rows=typeof data.sections==='function'?(data.sections('sponsorblocktv','whitelist')||[]):[];
+        if(rows.some(ch=>ch.id===currentId()))return tr('This channel is already added');
+        if(rows.length>=1024)return tr('Maximum 1024 whitelisted channels.');
+        return '';
+    }
+    function updateSave(){
+        if(!submit)return;
+        submit.disabled=!!(busy||failed||closed||parent.readonly||!validProof()||
+            nameOption.validate(null,String(name.field.value||'').trim())!==true||idOption.validate(null,currentId())!==true||!!pendingConflict());
+    }
+    function current(job){
+        return !closed&&!busy&&!failed&&!parent.readonly&&id.field.isConnected&&id.field.getClientRects().length>0&&
+            job.epoch===epoch&&job.id===currentId();
+    }
+    function scheduleVerification(immediate){
+        var value=currentId();
+        if(validProof()&&idOption.validate(null,value)===true){updateSave();return;}
+        if(queued?.id===value&&queued.epoch===epoch&&!immediate)return;
+        if(section._sbtvWhitelistLookup&&queued?.id===value&&queued.epoch===epoch&&queued.started)return;
+        invalidate();clearFeedback(status);
+        if(autofilled!==null&&name.field.value===autofilled)name.field.value='';
+        autofilled=null;updateSave();
+        if(validate(id.field,idOption,!!immediate)||closed||busy||failed||parent.readonly)return;
+        var conflict=pendingConflict();if(conflict){fieldError(id.field,conflict);return;}
+        var job={id:value,epoch:epoch,ready:!!immediate,started:false};queued=job;
+        if(immediate){runVerification(job);return;}
+        timer=window.setTimeout(function(){timer=null;job.ready=true;runVerification(job);},500);
+    }
+    function runVerification(job){
+        if(queued!==job||!job.ready||job.started||!current(job))return;
+        // One request per whitelist section, including modal close/reopen.
+        if(section._sbtvWhitelistLookup){
+            var pending=section._sbtvWhitelistLookup;
+            if(job.waiting!==pending){job.waiting=pending;pending.then(function(){runVerification(job);},function(){runVerification(job);});}
             return;
         }
-        var data=parent.data||uci, sid;
+        job.started=true;id.field.setAttribute('aria-busy','true');
+        actionFeedback(status,tr('Verifying channel...'),'busy',true);
+        var task=Promise.resolve().then(function(){return fs.exec('/usr/sbin/sponsorblocktv-channel-check',[job.id]);}).then(function(res){
+            if(!current(job))return;
+            var reply;try{reply=JSON.parse(res.stdout||'{}');}catch(e){}
+            if(res.code!==0||typeof reply?.channel_id!=='string'||reply.channel_id!==job.id||!['api','public'].includes(reply.source)){
+                var message=res.code!==0&&reply?.error==='NOT_FOUND'?'YouTube did not return this channel.':'Could not verify channel. Check the ID or try again.';
+                actionFeedback(status,tr(message),'error',true);return;
+            }
+            if(validate(id.field,idOption,true)){clearFeedback(status);return;}
+            var conflict=pendingConflict();if(conflict){clearFeedback(status);fieldError(id.field,conflict);return;}
+            verified={id:job.id,at:Date.now()};
+            var title=typeof reply.name==='string'?reply.name.trim():'';
+            if(!name.field.value.trim()&&title&&nameOption.validate(null,title)===true){name.field.value=title;autofilled=title;fieldError(name.field,'');}
+            actionFeedback(status,tr('Channel verified.'),'success',true);
+        }).catch(function(){
+            if(current(job))actionFeedback(status,tr('Could not verify channel. Check the ID or try again.'),'error',true);
+        }).finally(function(){
+            if(section._sbtvWhitelistLookup===task)section._sbtvWhitelistLookup=null;
+            if(job.epoch===epoch){id.field.removeAttribute('aria-busy');queued=null;updateSave();}
+        });
+        section._sbtvWhitelistLookup=task;
+    }
+    var saveStatus=E('div',{id:'sbtv-whitelist-save-status',role:'status','aria-live':'polite',style:'display:none;overflow-wrap:anywhere'});
+    var dismiss=E('button',{type:'button',class:'btn cbi-button',click:close},[tr('Dismiss')]);
+    var submit=E('button',{type:'button',class:'btn cbi-button cbi-button-positive important',click:function(){
+        if(busy||failed||closed||parent.readonly)return;
+        var errors=[validate(name.field,nameOption,true),validate(id.field,idOption,true)];
+        if(errors.some(Boolean)){
+            (errors[0]?name.field:id.field).focus();updateSave();return;
+        }
+        if(!validProof()){scheduleVerification(true);return;}
+        var data=parent.data||uci,sid;
+        // Recheck the exact pending UCI rows if the form owns its own store.
+        var conflict=pendingConflict();
+        if(conflict){fieldError(id.field,conflict);updateSave();return;}
         busy=section._sbtvWhitelistSaving=true;
         dismiss.disabled=name.field.disabled=id.field.disabled=true;
-        buttonBusy(submit,true,tr('Saving...'));
-        actionFeedback(status,tr('Saving...'),'busy');
+        buttonBusy(submit,true,tr('Saving...'));actionFeedback(saveStatus,tr('Saving...'),'busy');
         return Promise.resolve().then(function(){
             sid=data.add('sponsorblocktv','whitelist');
             data.set('sponsorblocktv',sid,'name',String(name.field.value).trim());
-            data.set('sponsorblocktv',sid,'id',String(id.field.value).trim());
-            return data.save();
-        }).then(function(){
-            return refreshGrid(section,parent);
-        }).then(function(){
-            busy=false;close();
-        }).catch(function(){
-            // A transport failure may have occurred after UCI accepted the row.
-            // Do not automatically retry or delete a possibly saved entry.
-            failed=true;
-            actionFeedback(status,tr('Unable to confirm channel save. Reload the page before retrying.'),'error');
+            data.set('sponsorblocktv',sid,'id',currentId());return data.save();
+        }).then(function(){return refreshGrid(section,parent);}).then(function(){busy=false;close();}).catch(function(){
+            // Never retry a possibly committed UCI request.
+            failed=true;actionFeedback(saveStatus,tr('Unable to confirm channel save. Reload the page before retrying.'),'error');
         }).finally(function(){
-            busy=section._sbtvWhitelistSaving=false;
-            dismiss.disabled=false;
-            name.field.disabled=id.field.disabled=failed;
-            buttonBusy(submit,false,tr('Save'));
-            submit.disabled=failed;
+            busy=section._sbtvWhitelistSaving=false;dismiss.disabled=false;
+            name.field.disabled=id.field.disabled=failed;buttonBusy(submit,false,tr('Save'));updateSave();
         });
     }},[tr('Save')]);
+    updateSave();
     ui.showModal(tr('Whitelisted channel'),[
-        E('div',{'class':'sbtv-whitelist-modal sbtv-add-modal'},[name.node,id.node,status]),
-        E('div',{'class':'button-row sbtv-modal-footer sbtv-add-footer'},[dismiss,' ',submit])
+        E('div',{class:'sbtv-whitelist-modal sbtv-add-modal'},[id.node,name.node]),
+        E('div',{class:'button-row sbtv-modal-footer sbtv-add-footer'},[dismiss,' ',submit]),saveStatus
     ]);
 }
 function validateDeviceField(field,kind,force) {
@@ -3061,20 +3138,14 @@ return view.extend({
 		s.nodescriptions = true;
 		o = s.option(form.Value, 'name', tr('Channel name'));
         o.rmempty=false;
-        o.validate=function(section,value){return String(value||'').trim()?true:tr('This field is required.');};
+        o.validate=whitelistNameValidation;
         var whitelistNameOption=o;
 		o = s.option(form.Value, 'id', tr('Channel ID'));
 		o.datatype = 'string';
         o.rmempty = false;
-        o.validate = function(section, value) {
-            if (!String(value||'').trim())return tr('This field is required.');
-            if (!/^UC[A-Za-z0-9_-]{22}$/.test(value || ''))
-                return tr('Enter a Channel ID (UC + 22 characters).');
-            var duplicate = (uci.sections('sponsorblocktv', 'whitelist') || []).some(function(ch) {
-                return ch['.name'] !== section && ch.id === value;
-            });
-            return duplicate ? tr('This channel is already added') : true;
-        };
+        // Existing identity is not editable without the verified Add flow.
+        o.readonly = true;
+        o.validate = whitelistIdValidation;
 
         var whitelistIdOption=o;
         deferSectionValidation(s);

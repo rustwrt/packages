@@ -570,5 +570,10 @@
   "Verifying Screen ID...": "Đang xác minh Screen ID...",
   "Could not verify Screen ID. Check the ID or open YouTube on the TV, then retry.": "Không thể xác minh Screen ID. Kiểm tra mã hoặc mở YouTube trên TV rồi thử lại.",
   "Enter the Screen ID of your TV. It will be verified automatically. Press Enter to retry.": "Nhập Screen ID của TV. Mã sẽ được tự động xác minh. Nhấn Enter để thử lại.",
-  "Scan result expired or incomplete; rescan": "Kết quả quét đã hết hạn hoặc chưa hoàn tất; hãy quét lại."
+  "Scan result expired or incomplete; rescan": "Kết quả quét đã hết hạn hoặc chưa hoàn tất; hãy quét lại.",
+  "Verifying channel...": "Đang xác minh kênh...",
+  "Channel verified.": "Đã xác minh kênh.",
+  "YouTube did not return this channel.": "YouTube không trả về kênh này.",
+  "Could not verify channel. Check the ID or try again.": "Không thể xác minh kênh. Kiểm tra ID hoặc thử lại.",
+  "Maximum 1024 whitelisted channels.": "Tối đa 1024 kênh trong danh sách cho phép."
 }

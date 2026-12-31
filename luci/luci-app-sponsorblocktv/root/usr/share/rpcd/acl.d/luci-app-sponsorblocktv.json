@@ -9,6 +9,9 @@
         "/usr/sbin/sponsorblocktv-pair --list *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-channel-check *": [
+          "exec"
+        ],
         "/etc/init.d/sponsorblocktv running": [
           "exec"
         ],

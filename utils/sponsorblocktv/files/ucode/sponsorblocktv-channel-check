@@ -1,0 +1,65 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Read-only, fixed-host validation of one user-entered channel ID.
+'use strict';
+import * as fs from 'fs';
+import * as http from '/usr/lib/sponsorblocktv/http.uc';
+import * as identity from '/usr/lib/sponsorblocktv/channel-identity.uc';
+let uloop=require('uloop');
+function local_key(){
+    // Fixed read-only UCI query. No key in argv, output, URLs or tracing.
+    let p=null;
+    try{
+        p=fs.popen('uci -q get sponsorblocktv.main.apikey','r');
+        if(!p)return '';
+        let key=replace(p.read(258)||'',/^\s+|\s+$/g,'');
+        let rc=p.close();p=null;
+        return rc==0 && length(key)<=256 && match(key,/^[A-Za-z0-9_-]+$/)?key:'';
+    }catch(e){if(p)try{p.close();}catch(e2){}return '';}
+}
+function api_check(id,key){
+    let result=null;
+    try{
+        uloop.init();
+        http.get_json({url:'https://www.googleapis.com/youtube/v3/channels?part=snippet&id='+id,
+            headers:{'X-Goog-Api-Key':key},timeout_ms:6000,max_body_bytes:65536,
+            on_done:(data,status)=>{result=identity.api_identity(data,status,id);uloop.end();},
+            on_error:()=>{uloop.end();}});
+        uloop.run();
+    }catch(e){}
+    return result;
+}
+function public_check(id){
+    // Same fixed-host, credential-free distribution curl policy as the
+    // existing watch-page worker. One bounded request, no redirects.
+    let args=['/usr/bin/curl','-q','--silent','--fail','--proto','=https',
+        '--cacert','/etc/ssl/certs/ca-certificates.crt','--connect-timeout','4','--max-time','6',
+        '--max-filesize',''+identity.MAX_PUBLIC_BODY,'--header','Accept: text/html',
+        '--header','Accept-Encoding: identity','--write-out','%{http_code}',
+        '--','https://www.youtube.com/channel/'+id];
+    let p=null,body='',tail='';
+    try{
+        p=fs.popen('exec '+join(' ',map(args,arg=>"'"+replace(arg,"'","'\\''")+"'")),'r');
+        if(!p)return null;
+        let chunk;
+        while((chunk=p.read(4096))!=null&&length(chunk)){
+            let part=tail+chunk,n=length(part)-3;
+            if(n<=0){tail=part;continue;}
+            if(length(body)+n>identity.MAX_PUBLIC_BODY){p.close();return null;}
+            body+=substr(part,0,n);tail=substr(part,n);
+        }
+        let rc=p.close();p=null;
+        return rc==0 && tail=='200'?identity.public_identity(body,200,id):null;
+    }catch(e){if(p)try{p.close();}catch(e2){}return null;}
+}
+function main(){
+    if(length(ARGV)!=1||!identity.valid_id(ARGV[0]))return 2;
+    let id=ARGV[0],key=local_key(),result=key?api_check(id,key):null;
+    if(!result)result=public_check(id);
+    if(result?.status=='verified'){
+        printf('%.J\n',{channel_id:id,name:result.name,source:result.source});return 0;
+    }
+    printf('%.J\n',{error:result?.status=='not_found'?'NOT_FOUND':'UNVERIFIED'});
+    return 1;
+}
+let rc=1;try{rc=main();}catch(e){}exit(rc);

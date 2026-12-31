@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=26
+PKG_RELEASE:=27
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -82,6 +82,7 @@ define Package/sponsorblocktv/install
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-write-config $(1)/usr/sbin/sponsorblocktv-write-config
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-policy $(1)/usr/sbin/sponsorblocktv-policy
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-pair $(1)/usr/sbin/sponsorblocktv-pair
+	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-channel-check $(1)/usr/sbin/sponsorblocktv-channel-check
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-discover $(1)/usr/sbin/sponsorblocktv-discover
 	$(INSTALL_BIN) ./files/core/sponsorblocktv-cast-bridge $(1)/usr/sbin/sponsorblocktv-cast-bridge
 	$(INSTALL_BIN) ./files/ucode/sponsorblocktv-watch-page $(1)/usr/sbin/sponsorblocktv-watch-page

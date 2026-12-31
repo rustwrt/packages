@@ -217,7 +217,7 @@ function build_config(sections) {
 	for (let i = 0; i < length(whitelist_sections); i++) {
 		let section = whitelist_sections[i];
 		let channel_id = util.trim('' + (section.options.id || ''));
-		if (!channel_id || seen_channels[channel_id])
+		if (!match(channel_id,/^UC[A-Za-z0-9_-]{22}$/) || seen_channels[channel_id])
 			continue;
 		seen_channels[channel_id]=true;
 		whitelist[length(whitelist)] = {
@@ -299,7 +299,7 @@ function validate_runtime_config(cfg,allow_empty){
     }
     if(cfg.channel_whitelist!=null){
         if(type(cfg.channel_whitelist)!='array' || length(cfg.channel_whitelist)>1024)die('Invalid channel whitelist');
-        for(let ch in cfg.channel_whitelist)if(type(ch)!='object' || type(ch.id)!='string' || !length(ch.id) || length(ch.id)>128 || match(ch.id,/[[:cntrl:]]/))die('Invalid whitelist channel');
+        let seen={};for(let ch in cfg.channel_whitelist){if(type(ch)!='object'||type(ch.id)!='string'||!match(ch.id,/^UC[A-Za-z0-9_-]{22}$/)||seen[ch.id])die('Invalid whitelist channel');seen[ch.id]=true;}
     }
     if(cfg.minimum_skip_length!=null && (type(cfg.minimum_skip_length)!='int' || cfg.minimum_skip_length<0 || cfg.minimum_skip_length>604800))die('Invalid minimum segment length');
     for(let k in ['mute_ads','skip_ads','auto_play','skip_count_tracking','use_proxy'])if(cfg[k]!=null && type(cfg[k])!='bool')die('Invalid boolean setting: '+k);

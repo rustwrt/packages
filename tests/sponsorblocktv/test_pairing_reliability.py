@@ -95,6 +95,22 @@ printf('PASS');
             self.assertEqual(r.returncode,0,r.stdout+r.stderr)
             self.assertEqual(r.stdout.strip(),'PASS')
 
+    def test_whitelist_runtime_rejects_invalid_duplicate_ids(self):
+        self.run_fixture(r'''
+'use strict';
+import * as cfg from './config.uc';
+let id='UCabcdefghijklmnopqrstuv', other='UCABCDEFGHIJKLMNOPQRSTUV';
+let text="sponsorblocktv.main=sponsorblocktv\nsponsorblocktv.ok=whitelist\nsponsorblocktv.ok.id='"+id+"'\nsponsorblocktv.ok.name='Known'\nsponsorblocktv.bad=whitelist\nsponsorblocktv.bad.id='wrong'\nsponsorblocktv.dupe=whitelist\nsponsorblocktv.dupe.id='"+id+"'\nsponsorblocktv.other=whitelist\nsponsorblocktv.other.id='"+other+"'\n";
+let c=cfg.build_config(cfg.parse_uci_show(text));
+if(length(c.channel_whitelist)!=2||c.channel_whitelist[0].id!=id||c.channel_whitelist[1].id!=other)die('legacy filter');
+cfg.validate_runtime_config(c,true);
+for(let bad in ['wrong',id]){
+    let copy={...c,channel_whitelist:[c.channel_whitelist[0],{id:bad}]},rejected=false;
+    try{cfg.validate_runtime_config(copy,true);}catch(e){rejected=true;}
+    if(!rejected)die('invalid or duplicate direct runtime ID');
+}
+printf('PASS');
+''')
     def test_commit_then_package_event_only_on_change(self):
         self.run_fixture(r'''
 'use strict';
