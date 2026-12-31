@@ -35,11 +35,13 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   const live=api.createLivePlayer(()=>{}),control=api.control(),corePanel=api.createCorePanel();q('#view').append(E('div',{class:'sbtv-page'},[E('div',{'data-sbtv-page':'true'},[corePanel,control,live.panel])]));
   await live.refresh();await tick();
   const perf=q('#sbtv-core-performance');check(perf&&perf.closest('.sbtv-service-panel')&&!perf.closest('.sbtv-core-panel'),'performance inside service control');
-  check(perf.hidden&&getComputedStyle(perf).display==='none','initial hidden');
+  const frame=q('#sbtv-service-state-frame'), svc=q('#sbtv-control-status'), actions=q('#sbtv-control-actions');check(frame&&frame.contains(svc)&&frame.contains(perf)&&frame.compareDocumentPosition(actions)&Node.DOCUMENT_POSITION_FOLLOWING,'one status frame above service controls');
+  check(perf.hidden&&getComputedStyle(perf).display==='none'&&frame.dataset.running==='false','initial hidden');
   api.setServicePerformanceRunning(true);await live.refresh();await tick();
-  check(!perf.hidden&&perf.textContent.includes('5.6%')&&perf.textContent.includes('5.00 MiB'),'running snapshot from existing live RPC');
+  check(!perf.hidden&&frame.dataset.running==='true'&&perf.textContent.includes('5.6%')&&perf.textContent.includes('5.00 MiB'),'running snapshot from existing live RPC');
+  check(perf.getBoundingClientRect().bottom<=actions.getBoundingClientRect().top+1,'performance above buttons');
   check(perf.querySelectorAll('[data-performance-value]').length===3,'global metrics only');
-  const oldPerfTicket=api.servicePerformanceTicket();api.setServicePerformanceRunning(false);await live.refresh();check(perf.hidden&&getComputedStyle(perf).display==='none'&&!perf.textContent.includes('5.6%'),'stopped hides and clears metrics');
+  const oldPerfTicket=api.servicePerformanceTicket();api.setServicePerformanceRunning(false);await live.refresh();check(perf.hidden&&frame.dataset.running==='false'&&getComputedStyle(perf).display==='none'&&!perf.textContent.includes('5.6%'),'stopped hides and clears metrics');
   api.setServicePerformanceRunning(true);api.renderComponentPerformance({cpu_percent:99,memory_rss_bytes:1048576},99,oldPerfTicket);check(!perf.textContent.includes('99.0%'),'old RPC cannot repopulate after restart');await live.refresh();await tick();check(!perf.hidden&&perf.textContent.includes('5.6%'),'fresh snapshot after restart');
 
   const btn=label=>[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent.trim()===label);

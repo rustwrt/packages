@@ -1758,6 +1758,7 @@ function setServicePerformanceRunning(running){
         for(const cell of node.querySelectorAll?.('[data-performance-value]')||[])stableText(cell,tr('Not available'));
     }
     node.hidden=!visible;
+    document.getElementById?.('sbtv-service-state-frame')?.setAttribute('data-running',String(visible));
 }
 function componentPerformanceValues(resources,elapsed){
     resources=resources||{};
@@ -1776,8 +1777,7 @@ function renderComponentPerformance(resources,elapsed,ticket){
 }
 function createServicePerformance(){
     var labels=['Core CPU usage','Core RAM usage','LuCI status response time'];
-    const panel=E('section',{id:'sbtv-core-performance',class:'sbtv-service-performance','aria-labelledby':'sbtv-performance-title'},[
-        E('h4',{id:'sbtv-performance-title'},[tr('Performance')]),
+    const panel=E('section',{id:'sbtv-core-performance',class:'sbtv-service-performance','aria-label':tr('Performance')},[
         E('dl',{class:'sbtv-service-metrics'},labels.map(function(label){
             return E('div',{class:'sbtv-service-metric'},[E('dt',{},[tr(label)]),E('dd',{'data-performance-value':''},[tr('Not available')])]);
         }))
@@ -2460,7 +2460,7 @@ async function updateControlButtons() {
 	status.textContent = running === null ? tr('Service status unavailable') : !hasDevices ? tr('Add a TV before starting the service.') : running ? tr('Running') : tr('Stopped');
     status.removeAttribute('aria-busy');
     status.setAttribute('data-kind', running === null ? 'error' : !hasDevices ? 'waiting' : running ? 'running' : 'stopped');
-    setServicePerformanceRunning(running===true);
+    setServicePerformanceRunning(running===true&&hasDevices);
 	['start', 'stop', 'restart'].forEach(function(action) {
 		var button = document.getElementById('sbtv-control-' + action);
 		if (!button) return;
@@ -3657,7 +3657,10 @@ return view.extend({
 		var controlBox = E('section', { 'class': 'cbi-section sbtv-panel sbtv-service-panel', 'aria-labelledby':'sbtv-service-title' }, [
 			E('h3', {'class':'sbtv-panel-title','id':'sbtv-service-title'}, [ tr('Service control') ]),
 
-			E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','role': 'status', 'aria-live': 'polite', 'aria-busy':'true', 'style': 'display:block;margin:0 0 14px 0;font-weight:400' },[E('span',{class:'sbtv-skeleton sbtv-skeleton-status','aria-hidden':'true'})]),
+            E('div',{id:'sbtv-service-state-frame',class:'sbtv-service-state-frame','data-running':'false'},[
+                E('div', { 'id': 'sbtv-control-status', 'class':'sbtv-service-status','role': 'status', 'aria-live': 'polite', 'aria-busy':'true', 'style': 'display:block;font-weight:400' },[E('span',{class:'sbtv-skeleton sbtv-skeleton-status','aria-hidden':'true'})]),
+                createServicePerformance()
+            ]),
             E('p', { 'id': 'sbtv-control-warning', 'class': 'alert-message warning', 'hidden': true, 'role': 'alert', 'style': 'padding:10px 12px;margin:12px 0' }),
             E('style', {}, [ '@keyframes sbtv-control-pulse { 0%,100% { opacity:0.7; } 50% { opacity:0.4; } }' ]),
 			E('div', { 'class': 'cbi-value', 'id':'sbtv-control-actions' }, [
@@ -3692,8 +3695,7 @@ return view.extend({
 					}, [ tr('Start') ])
 				])
 			]),
-            E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;overflow-wrap:anywhere;margin-top:8px' }),
-            createServicePerformance()
+            E('div', { 'id': 'sbtv-action-feedback', 'role': 'status', 'aria-live': 'polite', 'style': 'display:none;overflow-wrap:anywhere;margin-top:8px' })
 		]);
 
 		/* The pairing, control, dependency and discovery widgets are not form

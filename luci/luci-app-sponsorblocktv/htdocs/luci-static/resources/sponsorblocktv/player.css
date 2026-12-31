@@ -787,8 +787,12 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-diagnostic-badge[data-positive=true] {background:rgba(46,125,50,.12);border-color:var(--ok,#2e8540);}
 .sbtv-performance-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
 .sbtv-page .sbtv-service-performance[hidden] {display:none!important;}
-.sbtv-page .sbtv-service-performance {margin-top:14px;padding-top:12px;border-top:1px solid var(--sbtv-border);}
-.sbtv-page .sbtv-service-performance h4 {margin:0 0 9px;font-size:.92rem;font-weight:600;}
+.sbtv-page .sbtv-service-state-frame {margin-block-end:14px;}
+.sbtv-page .sbtv-service-state-frame[data-running=true] {border-inline-start:3px solid var(--sbtv-positive);background:rgba(46,125,50,.10);}
+.sbtv-page .sbtv-service-state-frame[data-running=true] > .sbtv-service-status {background:transparent;border:0;}
+.sbtv-page .sbtv-service-state-frame > .sbtv-service-status {margin:0!important;}
+.sbtv-page .sbtv-service-performance {padding:0 12px 12px;}
+@media(max-width:600px){.sbtv-page .sbtv-service-performance {padding:0 10px 10px;}}
 .sbtv-service-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;}
 .sbtv-service-metric {min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--sbtv-soft);border:1px solid var(--sbtv-border);}
 .sbtv-service-metric dt {font-size:.78rem;line-height:1.35;overflow-wrap:anywhere;}
