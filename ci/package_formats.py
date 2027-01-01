@@ -166,8 +166,10 @@ def apk_payload_files(decoded: Any) -> list[str]:
     return sorted(set(result))
 
 
-def inspect_apk(package: Path, apk_tool: Path | None = None) -> dict[str, Any]:
+def inspect_apk(package: Path, apk_tool: Path | None = None, *, keys_dir: Path | None = None) -> dict[str, Any]:
     if not apk_tool:
+        if keys_dir is not None:
+            raise ValueError("signed APK verification requires the SDK tool")
         return {"tool_verified": False, "fields": {}, "files": []}
     dump = subprocess.run(
         [str(apk_tool), "adbdump", "--format", "json", str(package)],
@@ -177,8 +179,11 @@ def inspect_apk(package: Path, apk_tool: Path | None = None) -> dict[str, Any]:
         stderr=subprocess.STDOUT,
     )
     metadata = json.loads(dump.stdout)
+    # Existing unsigned metadata inspection remains unchanged; the separate
+    # VM lab demands positive producer signature verification.
+    trust = ["--keys-dir", str(keys_dir)] if keys_dir is not None else ["--allow-untrusted"]
     subprocess.run(
-        [str(apk_tool), "--allow-untrusted", "verify", str(package)],
+        [str(apk_tool), *trust, "verify", str(package)],
         check=True,
         text=True,
         stdout=subprocess.PIPE,
