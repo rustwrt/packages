@@ -9,15 +9,13 @@ import * as config from '/usr/lib/sponsorblocktv/config.uc';
 import * as fs from 'fs';
 
 function shared_profile_marker(cfg,dir){
-    config.validate_data_dir(dir);
-    fs.error();let registry=fs.lstat(dir+'/profiles-v1.json');
-    if(registry==null&&fs.error()!='No such file or directory')die('Shared profiles storage unavailable');
+    let shared=config.shared_profile_state(dir);
     let capable=false;
-    try{let p=fs.popen('/usr/sbin/sponsorblocktv-core profiles-offline-capable','r');if(p){let out=p.read(16),rc=p.close();capable=rc==0&&util.trim(out||'')=='1';}}catch(e){}
-    if(registry!=null&&!capable)die('Shared profiles require compatible Core');
+    try{let p=fs.popen('/usr/sbin/sponsorblocktv-core profiles-marker-capable','r');if(p){let out=p.read(16),rc=p.close();capable=rc==0&&util.trim(out||'')=='1';}}catch(e){}
+    if(shared&&!capable)die('Shared profiles require compatible Core');
     // New registry activation is limited to the existing supported private
     // Backup/Restore data directory. Existing registries remain authoritative.
-    if(capable&&(registry!=null||dir=='/etc/sponsorblocktv/data'))cfg.shared_profiles_schema=1;
+    if(capable&&(shared||dir=='/etc/sponsorblocktv/data'))cfg.shared_profiles_schema=1;
 }
 
 function main(argv) {

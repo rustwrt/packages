@@ -75,7 +75,8 @@ function transfer_result(args,result,error){
         // provider responses, filesystem paths, or arbitrary exceptions.
         let labels={'Restore pending':'recovery-required','Pair target first':'pairing-required',
                     'Pair source and target first':'pairing-required','Target already has data':'target-has-data','Shared profile conflict':'target-has-data',
-                    'Identity collision':'identity-conflict','Insufficient restore space':'insufficient-space'};
+                    'Identity collision':'identity-conflict','Insufficient restore space':'insufficient-space',
+                    'Shared profile registry missing':'profile-registry-missing','Invalid shared profile marker':'profile-marker-invalid'};
         let code=type(e)=='object'&&type(e.message)=='string'?e.message:type(e)=='string'?e:null;
         out={status:!gate?'unavailable':(code!=null?labels[code]:null)??'rejected'};
     }

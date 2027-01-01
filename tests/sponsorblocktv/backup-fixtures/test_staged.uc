@@ -86,4 +86,17 @@ test('shared backup creation rejects changed exact registry between reads',()=>{
  let m=shared_mock(),decode=m.decode_current,seen=0;m.decode_current=(raw)=>{let s=decode(raw);if(++seen==1)m.files['profile-registry']='{"fixture":"changed"}';return s;};
  eq(dispatch(['create'],m.open).status,'preview-changed');eq(m.s,null);
 });
+test('restore preview token binds exact snapshot revision even if plan is unchanged',()=>{
+ let m=mock();eq(dispatch(['create'],m.open).status,'created');let preview=dispatch(['preview'],m.open);eq(preview.status,'preview');
+ m.s.created_at+=1;eq(dispatch(['restore',preview.token],m.open).status,'preview-changed');eq(m.trace,[]);
+});
+test('post-commit sidecar conflict retains journal and never reports restored',()=>{
+ let m=mock(),s=m.decode_current(RAW);s.devices[0].statistics=stats(2);let p=prepare_staged(s,m),commit=m.commit;
+ m.commit=()=>{let r=commit();m.files[key('stats',A)]=json_dumps(stats(99));return r;};
+ eq(execute_staged(p,m).status,'recovery-required');eq(m.j.phase,'committed');eq(recover_staged(m).status,'conflict');eq(json(m.read(key('stats',A))).skips,99);
+});
+test('oversized journal before creation returns capacity limit without recovery',()=>{
+ let m=mock(),s=m.decode_current(RAW);s.devices[0].statistics=stats(2);let p=prepare_staged(s,m);m.begin=()=>die('Transaction too large');
+ eq(execute_staged(p,m).status,'capacity-limit');eq(m.j,null);eq(m.trace,[]);
+});
 print(sprintf('%d tests PASS\n',count));

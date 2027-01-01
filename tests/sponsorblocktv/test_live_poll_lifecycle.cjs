@@ -53,7 +53,7 @@ function fixture(configured=true){
     const snap=(name,connection='connected',cpu=12)=>({devices:[{name,connection}],resources:{cpu_percent:cpu,memory_rss_bytes:1048576}});
     const empty=()=>({devices:[],resources:{cpu_percent:90,memory_rss_bytes:2097152}});
     const tickOld=r.tick(),postPair=r.player.refresh();
-    assert.equal(r.pending.length,2);r.pending[1].resolve(snap('New TV'));await postPair;
+    assert.equal(r.pending.length,2);r.pending[1].resolve(snap('New TV'));const freshResult=await postPair;assert(Number.isInteger(freshResult.generation));assert.equal(freshResult.devices[0].name,'New TV');
     assert.equal(r.summary.message,'1/1 TVs connected');assert.deepEqual(r.received.at(-1),['New TV']);
     assert.equal(r.cells[0].textContent,'12.0%');
     const afterNew=r.received.length;r.pending[0].resolve(empty());await tickOld;
@@ -63,13 +63,13 @@ function fixture(configured=true){
     assert.equal(r.calls,3,'no extra RPC in overlap');
     // Stale errors are ignored, even if they settle before the newer request.
     let old=r.player.refresh(),fresh=r.player.refresh();
-    r.pending.at(-2).reject(new Error('Object not found'));await old;
+    r.pending.at(-2).reject(new Error('Object not found'));assert.equal(await old,undefined);
     assert.equal(r.summary.message,'1/1 TVs connected');assert.equal(r.received.length,afterNew);
     assert.equal(r.cells[0].textContent,'12.0%');
     r.pending.at(-1).resolve(snap('Current','disconnected',4));await fresh;
     assert.equal(r.summary.message,'0/1 TVs connected');assert.deepEqual(r.received.at(-1),['Current']);
     // Current failure must remain observable, and fresh success recovers.
-    fresh=r.player.refresh();r.pending.at(-1).reject(new Error('RPC failed'));await fresh;
+    fresh=r.player.refresh();r.pending.at(-1).reject(new Error('RPC failed'));assert.equal(await fresh,undefined);
     assert.equal(r.summary.message,'Live status unavailable');assert.equal(r.cells[0].textContent,'Not available');
     fresh=r.player.refresh();r.pending.at(-1).resolve(snap('Recovered'));await fresh;
     // Neither detached late success nor late failure may mutate the UI.

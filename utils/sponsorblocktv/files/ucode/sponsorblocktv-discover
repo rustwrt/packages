@@ -43,7 +43,7 @@ function verify_and_store(d,name_override) {
     let specific=reported && !match(lc(reported),/^(youtube (on )?tv|tv)$/);
     let name=name_override==null?(specific?reported:''):name_override;
     let source=!name?'default':name_override!=null&&name!=reported?'custom':specific?'discovered':'custom';
-    try {let result=pair_store.store_device_result('',d.screen_id,name,source);return reply({added:true,name:name,changed:result.changed,activation:result.activation});}
+    try {let result=pair_store.store_device_result('',d.screen_id,name,source,'0');return reply({added:true,name:name,changed:result.changed,activation:result.activation});}
     catch(e){return reply({error:''+e},1);}
 }
 function connect_candidate(d,snapshot,name_override) {

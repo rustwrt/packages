@@ -24,7 +24,7 @@ function fixture({selected=null,legacy=false}={}){
     let rev=1;
     let device={id:TV,profile_id:selected,profile_revision:revision(rev),policies:{...policies[selected?1:0].policy,statistics:'1'}};
     const catalog=()=>({revision:revision(rev),profiles:[{id:PROFILE,name:'Living room',attached_count:device.profile_id?1:0}]});
-    let calls=[],gates=[],paint=[],response,refreshOverride,listOverride,readOverride;
+    let calls=[],gates=[],paint=[],response,refreshOverride,listOverride,readOverride,hostBusy=false;
     const client={
         list:()=>{calls.push('list');return listOverride?listOverride():Promise.resolve(catalog());},
         assign:async(tv,profile,expected)=>{
@@ -35,7 +35,7 @@ function fixture({selected=null,legacy=false}={}){
         }
     };
     const app=api.createTVProfileSelector(client,{
-        id:TV,supported:!legacy,read:()=>readOverride?readOverride():device,
+        id:TV,supported:!legacy,read:()=>readOverride?readOverride():device,hostBusy:()=>hostBusy,
         refresh:async()=>{calls.push('refresh');return refreshOverride?refreshOverride():device;},
         setOwnedLocked:locked=>gates.push(locked),
         applySnapshot:async d=>{paint.push(d);assert.equal(gates.at(-1),true,'paint must precede releasing locks');}
@@ -45,7 +45,7 @@ function fixture({selected=null,legacy=false}={}){
         assignments:()=>calls.filter(Array.isArray),
         getDevice:()=>device,
         update:(profile=selected)=>{rev++;device={...device,profile_id:profile,profile_revision:revision(rev)};},
-        respond:v=>response=v,refreshWith:v=>refreshOverride=v,listWith:v=>listOverride=v,readWith:v=>readOverride=v
+        respond:v=>response=v,refreshWith:v=>refreshOverride=v,listWith:v=>listOverride=v,readWith:v=>readOverride=v,hostLock:v=>{hostBusy=v;app.syncHostGate();}
     };
 }
 (async()=>{
@@ -65,6 +65,11 @@ function fixture({selected=null,legacy=false}={}){
     let after=f.select.change('custom');assert.equal(f.gates.at(-1),true);assert.equal(await after,true);assert.equal(f.gates.at(-1),false);
     assert.equal(f.paint.at(-1).policies.auto_mute_mode,'normal');assert.equal(f.paint.at(-1).policies.statistics,'1');
     assert.equal(f.select.value,'custom');assert.equal(f.assignments().length,2);
+    // A host settings write owns the selector gate, even for a forced change event.
+    f=fixture();await f.app.refresh();f.hostLock(true);
+    assert(f.select.disabled&&f.reload.disabled);assert.equal(await f.select.change(PROFILE),false);
+    assert.equal(await f.app.refresh(),false);assert.equal(f.assignments().length,0);
+    f.hostLock(false);assert(!f.select.disabled);assert.equal(await f.select.change(PROFILE),true);
     // Current revision changed before click: no mutation, no enabled old settings.
     f=fixture();await f.app.refresh();f.update();assert.equal(await f.select.change(PROFILE),false);assert.equal(f.assignments().length,0);assert(f.select.disabled&&f.gates.at(-1));assert(!f.reload.hidden);
     await f.reload.click();assert(!f.select.disabled);

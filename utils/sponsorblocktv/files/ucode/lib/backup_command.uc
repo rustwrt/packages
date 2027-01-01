@@ -35,14 +35,14 @@ function dispatch(a,open){
             let current=io.read_snapshot_state(),s=current.snapshot;
             r=s==null?{status:'no-backup',revision:current.revision}:{status:'available',revision:current.revision,devices:length(s.devices),created_at:s.created_at};
         }else{
-            let s=io.read_snapshot();
+            let state=io.read_snapshot_state(),s=state.snapshot;
             if(s==null)r={status:'no-backup'};
             else{
-                let p=prepare_staged(s,io),t=sha256_hex(json_dumps(map(p.journal.entries,(e)=>({key:e.key,before:e.before_digest,after:e.after_digest}))));
+                let p=prepare_staged(s,io),t=sha256_hex(json_dumps({snapshot_revision:state.revision,entries:map(p.journal.entries,(e)=>({key:e.key,before:e.before_digest,after:e.after_digest}))}));
                 r=op=='preview'?{...p.preview,token:t}:t!=a[1]?{status:'preview-changed'}:execute_staged(p,io);
             }
         }
-    }catch(e){let code=type(e)=='object'&&type(e.message)=='string'?e.message:type(e)=='string'?e:null;r={status:ctx?(code=='Insufficient restore space'?'insufficient-space':code=='Shared profile in use outside backup'?'profile-in-use':code=='Shared profile conflict'?'profile-conflict':'rejected'):'unavailable'};}
+    }catch(e){let code=type(e)=='object'&&type(e.message)=='string'?e.message:type(e)=='string'?e:null;r={status:ctx?(code=='Insufficient restore space'?'insufficient-space':index(['Transaction too large','Backup too large','Profile planner input too large'],code)>=0?'capacity-limit':code=='Shared profile in use outside backup'?'profile-in-use':code=='Shared profile conflict'?'profile-conflict':code=='Shared profile registry missing'?'profile-registry-missing':code=='Invalid shared profile marker'?'profile-marker-invalid':'rejected'):'unavailable'};}
     if(ctx)try{ctx.close();}catch(e){return {status:'rejected'};}
     return r;
 }

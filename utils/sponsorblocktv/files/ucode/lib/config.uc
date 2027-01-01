@@ -346,6 +346,34 @@ function validate_data_dir(data_dir) {
     if(match(data_dir,/\/$/)) die('data directory must not end with slash');
 
 }
+// Durable Core-owned initialization sentinel. Backend only reads it;
+// missing canonical registry after initialization is NEVER legacy mode.
+// Test adapter may exercise this fixed-name check at its fixture UID.
+function shared_profile_files(data_dir,uid){
+    function stat_or_absent(path){
+        fs.error();let s=fs.lstat(path);
+        if(s!=null)return s;
+        if(fs.error()!='No such file or directory')die('Shared profiles storage unavailable');
+        return null;
+    }
+    function marker_ok(s){return s!=null&&s.type=='file'&&s.uid==uid&&s.mode==384&&s.nlink==1&&s.size==12;}
+    function same(a,b){return marker_ok(a)&&marker_ok(b)&&a.inode==b.inode&&a.dev.major==b.dev.major&&a.dev.minor==b.dev.minor&&a.mtime==b.mtime&&a.ctime==b.ctime;}
+    let canonical=data_dir+'/profiles-v1.json',path=data_dir+'/profiles-v1.seeded',before=stat_or_absent(path);
+    if(before==null)return stat_or_absent(canonical)!=null;
+    if(!marker_ok(before))die('Invalid shared profile marker');
+    let f=fs.open(path,'re');
+    if(!f)die('Invalid shared profile marker');
+    let fd=fs.stat('/proc/self/fd/'+f.fileno());
+    if(!same(before,fd)){f.close();die('Invalid shared profile marker');}
+    let bytes=f.read(13),post=fs.stat('/proc/self/fd/'+f.fileno()),closed=f.close();
+    if(!closed||bytes!='profiles-v1\n'||!same(before,post)||!same(before,stat_or_absent(path)))die('Invalid shared profile marker');
+    if(stat_or_absent(canonical)==null)die('Shared profile registry missing');
+    return true;
+}
+function shared_profile_state(data_dir){
+    validate_data_dir(data_dir);
+    return shared_profile_files(data_dir,0);
+}
 function write_config(config, data_dir) {
     validate_data_dir(data_dir);
 	// Ensure the parent directory exists (fs.mkdir does not create parents).
@@ -635,5 +663,5 @@ function main(argv) {
 
 export {
 	parse_uci_show, build_config, write_config, read_uci, main,
-	PACKAGE, VALID_CATEGORIES, validate_data_dir, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, sync_category_policy, parse_category_modes, valid_policy_value, read_policy, save_policy, validate_policy, validate_stats, read_stats, save_stats
+	PACKAGE, VALID_CATEGORIES, validate_data_dir, shared_profile_state, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, sync_category_policy, parse_category_modes, valid_policy_value, read_policy, save_policy, validate_policy, validate_stats, read_stats, save_stats
 };

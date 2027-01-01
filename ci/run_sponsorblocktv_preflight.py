@@ -29,9 +29,13 @@ test_p3_settings.cjs
 test_category_cas.cjs
 test_global_profiles.cjs
 test_profile_host_transport.cjs
+test_profile_host_lifecycle.cjs
+test_profile_external_refresh.cjs
+test_schedule_guard.cjs
 test_tv_profile_selector.cjs
 test_pairing_pending_guard.cjs
 test_pairing_scan_locks.cjs
+test_scan_pending_confirmation.cjs
 test_p4_activity.cjs
 test_period_stats.cjs
 test_receiver_name.cjs
@@ -51,6 +55,7 @@ test_dashboard_loading_browser.cjs
 test_early_restore_browser.cjs
 test_feedback_position_browser.cjs
 test_global_profiles_browser.cjs
+test_mounted_shared_profiles_browser.cjs
 test_scan_add_guard_browser.cjs
 test_theme_geometry_browser.cjs
 test_whitelist_validation_browser.cjs

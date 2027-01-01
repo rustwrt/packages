@@ -20,8 +20,15 @@ journal=/etc/sponsorblocktv/restore/journal.json
 if [ "$#" = 1 ]; then
     case "$1" in
         /etc/sponsorblocktv/*|/mnt/*|/overlay/*|/root/*|/tmp/sponsorblocktv/*)
-            if [ -e "$1/profiles-v1.json" ] || [ -L "$1/profiles-v1.json" ]; then
-                [ "$(/usr/sbin/sponsorblocktv-core profiles-offline-capable)" = 1 ] || { echo 'Shared profiles require compatible Core' >&2; exit 1; }
+            registry="$1/profiles-v1.json"; marker="$1/profiles-v1.seeded"
+            if [ -e "$marker" ] || [ -L "$marker" ]; then
+                [ -e "$registry" ] || [ -L "$registry" ] || { echo 'Shared profile registry missing' >&2; exit 1; }
+                [ -f "$marker" ] && [ ! -L "$marker" ] &&
+                    [ "$(stat -c '%u:%a:%h:%s' "$marker")" = 0:600:1:12 ] &&
+                    [ "$(cat "$marker")" = profiles-v1 ] || { echo 'Invalid shared profile marker' >&2; exit 1; }
+            fi
+            if [ -e "$registry" ] || [ -L "$registry" ]; then
+                [ "$(/usr/sbin/sponsorblocktv-core profiles-marker-capable)" = 1 ] || { echo 'Shared profiles require compatible Core' >&2; exit 1; }
             fi;;
     esac
 fi

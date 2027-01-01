@@ -972,7 +972,7 @@ fi
 # exclusive lifecycle/activation/config locks, so do not recursively acquire
 # them here. This command reads only bounded stdin and writes a plan to stdout;
 # it never opens registry/state files, contacts a receiver, or commits anything.
-if [ "${1:-}" = profiles-offline-plan ] || [ "${1:-}" = profiles-offline-capable ]; then
+if [ "${1:-}" = profiles-offline-plan ] || [ "${1:-}" = profiles-offline-capable ] || [ "${1:-}" = profiles-marker-capable ]; then
     [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || exit 2
     [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || exit 75
     id=$(ready_id) && is_digest "$id" || exit 1
@@ -981,6 +981,10 @@ if [ "${1:-}" = profiles-offline-plan ] || [ "${1:-}" = profiles-offline-capable
     [ "$(jsonfilter -s "$info" -e '@.binary' 2>/dev/null)" = sponsorblocktv-engine ] &&
         [ "$(jsonfilter -s "$info" -e '@.profiles_offline_schema' 2>/dev/null)" = 1 ] || exit 1
     if [ "$1" = profiles-offline-capable ]; then printf '%s\n' 1; exit 0; fi
+    if [ "$1" = profiles-marker-capable ]; then
+        [ "$(jsonfilter -s "$info" -e '@.profiles_marker_schema' 2>/dev/null)" = 1 ] || exit 1
+        printf '%s\n' 1; exit 0
+    fi
     OPENSSL_CONF=/dev/null timeout 20 "$engine" profiles-offline-plan
     exit $?
 fi

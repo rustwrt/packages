@@ -144,7 +144,8 @@ function new_storage(paths,gate,codec,sync,fixture){
             if(s!=null&&(!file_ok(s,paths.uid,MAX_PLAN_INPUT)||!fs.unlink(input)))die('Unsafe profile planner input');
         }
         let payload=json_dumps(request);
-        if(!length(payload)||length(payload)>MAX_PLAN_INPUT||!free_ok(paths.private,length(payload)))die('Insufficient restore space');
+        if(!length(payload)||length(payload)>MAX_PLAN_INPUT)die('Profile planner input too large');
+        if(!free_ok(paths.private,length(payload)))die('Insufficient restore space');
         clear_input();
         let out=null,err=null;
         try{
@@ -195,6 +196,7 @@ function new_storage(paths,gate,codec,sync,fixture){
         j=checked_journal(j);if(!fixture&&j.entries[length(j.entries)-1].before_digest!=j.entries[length(j.entries)-1].after_digest)die('UCI mutation prohibited');mutation_guard();protect_private(true);
         if(j.phase!='prepared'||journal()!=null)return false;
         let bytes=json_dumps(j)+'\n';
+        if(length(bytes)>MAX_JFILE)die('Transaction too large');
         // Reserve enough for journal plus next committed marker and largest
         // single target temp, even near full persistent filesystem.
         if(!free_ok(paths.private,length(bytes)*2+MAX_CONFIG))die('Insufficient restore space');
@@ -253,7 +255,12 @@ function new_storage(paths,gate,codec,sync,fixture){
         return {schema:3,mode:base.mode,created_at:base.created_at,registry:s.registry,devices:base.devices};
     }
     function decode_current(raw,allow_missing){
-        let base=codec.decode_current(raw),target=fixed_target(paths,'profile-registry'),registry=read(target.path,target.max);
+        protect_private(false);let marker;
+        try{marker=read(paths.data+'/profiles-v1.seeded',12);}catch(e){die('Invalid shared profile marker');}
+        if(marker!=null&&marker!='profiles-v1\n')die('Invalid shared profile marker');
+        let target=fixed_target(paths,'profile-registry'),registry=read(target.path,target.max);
+        if(marker!=null&&registry==null)die('Shared profile registry missing');
+        let base=codec.decode_current(raw);
         if(registry==null)return base;
         return validate_private_snapshot({schema:3,mode:base.mode,created_at:base.created_at,registry,devices:base.devices},allow_missing);
     }
@@ -276,6 +283,7 @@ function new_storage(paths,gate,codec,sync,fixture){
         protect_private(true);
         if(journal()!=null)die('Restore pending');
         let bytes=json_dumps(s)+'\n';
+        if(length(bytes)>MAX_BACKUP)die('Backup too large');
         // The atomic writer checks the SAME expected revision immediately
         // before rename, not a newer revision silently read at create time.
         return atomic_write(backup,MAX_BACKUP,expected,bytes);
@@ -297,7 +305,7 @@ function new_storage(paths,gate,codec,sync,fixture){
     return {
         locked:function(){return gate.locked();},
         read:function(key){protect_private(false);let t=fixed_target(paths,key);return read(t.path,t.max);},
-        decode_current,validate_snapshot:validate_private_snapshot,plan_registry:codec.plan_registry,render_config:codec.render_config,check_config:codec.check_config,
+        decode_current,validate_snapshot:validate_private_snapshot,plan_registry:codec.plan_registry,check_recovery_config:codec.check_recovery_config,render_config:codec.render_config,check_config:codec.check_config,
         journal:function(){if(!protect_private(false))return null;return journal();},begin,commit,clear,cas,write_snapshot,read_snapshot,read_snapshot_state,export_profiles
     };
 }

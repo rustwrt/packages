@@ -7,12 +7,7 @@ import * as fs from 'fs';
 import {writer_enter,stopped_policy_enter} from '/usr/lib/sponsorblocktv/restore_gate.uc';
 let ubus=require('ubus');
 function shared_registry_present(cfg,dir){
-    if(cfg.shared_profiles_schema==1)return true;
-    fs.error();
-    let s=fs.lstat(dir+'/profiles-v1.json');
-    if(s!=null)return true;
-    if(fs.error()!='No such file or directory')die('Shared profiles storage unavailable');
-    return false;
+    return config.shared_profile_state(dir)||cfg.shared_profiles_schema==1;
 }
 function main(args,offline_locked,expected_id){
     let op=args[0],section=args[1],key=args[2],value=args[3];

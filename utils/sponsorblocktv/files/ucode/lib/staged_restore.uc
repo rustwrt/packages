@@ -114,7 +114,40 @@ function prepare_repair_staged(old_id,target_id,io){
 function sidecars(j){let g=j.entries[length(j.entries)-1];if(g.key!='uci-config'||g.before_digest!=g.after_digest)die('Unsafe UCI mutation');return filter(j.entries,(e)=>e.key!='uci-config');}
 function config_same(j,io){return digest(io.read('uci-config'))==j.entries[length(j.entries)-1].before_digest;}
 function side_match(rows,io,after){for(let e in rows)if(digest(io.read(e.key))!=(after?e.after_digest:e.before_digest))return false;return true;}
-function recover_staged(io){try{if(!io.locked())return {status:'unavailable'};let raw=io.journal();if(raw==null)return {status:'no-journal'};let j=validate_journal(raw),rows=sidecars(j);if(j.phase=='committed'){if(!side_match(rows,io,true))return {status:'conflict'};if(!config_same(j,io)){let c=validated_snapshot(io,io.decode_current(io.read('uci-config')));if(c.mode!='local-private'||!side_match(rows,io,true))return {status:'conflict'};return {status:io.clear()?'restored-config-changed':'recovery-required'};}return {status:io.clear()?'restored':'recovery-required'};}
- for(let e in rows){let k=digest(io.read(e.key));if(k!=e.before_digest&&k!=e.after_digest)return {status:'conflict'};}for(let e in reverse(rows))if(e.before_digest!=e.after_digest&&digest(io.read(e.key))==e.after_digest&&!io.cas(e.key,e.after_digest,e.before))return {status:'conflict'};if(!side_match(rows,io,false))return {status:'conflict'};return {status:io.clear()?'rolled-back':'recovery-required'};}catch(e){return {status:'recovery-required'};}}
-function execute_staged(p,io){let started=false;try{if(!io.locked())return {status:'unavailable'};if(io.journal()!=null)return {status:'recovery-required'};if(p.preview.status!='preview')return {status:'pairing-required'};let j=validate_journal(p.journal),rows=sidecars(j);if(!config_same(j,io)||!side_match(rows,io,false))return {status:'preview-changed'};if(!length(filter(rows,(e)=>e.before_digest!=e.after_digest)))return {status:'unchanged'};started=true;if(!io.begin(j))return {status:'recovery-required'};for(let e in rows){if(!config_same(j,io))return recover_staged(io);if(e.before_digest!=e.after_digest&&!io.cas(e.key,e.before_digest,e.after))return recover_staged(io);}if(!config_same(j,io)||!side_match(rows,io,true))return recover_staged(io);if(!io.commit())return {status:'recovery-required'};if(!config_same(j,io))return {status:'config-changed-after-commit'};return {status:io.clear()?'restored':'recovery-required'};}catch(e){let code=type(e)=='object'&&type(e.message)=='string'?e.message:type(e)=='string'?e:null;if(code=='Insufficient restore space'){try{if(io.journal()==null)return {status:'insufficient-space'};}catch(_){} }return {status:started?'recovery-required':'rejected'};}}
+function recover_staged(io){
+    try{
+        if(!io.locked())return {status:'unavailable'};
+        let raw=io.journal();if(raw==null)return {status:'no-journal'};
+        let j=validate_journal(raw),rows=sidecars(j);
+        if(j.phase=='committed'){
+            if(!side_match(rows,io,true))return {status:'conflict'};
+            let current=io.read('uci-config'),guard=j.entries[length(j.entries)-1];
+            if(digest(current)!=guard.before_digest){
+                if(j.schema==2){
+                    // The new, valid UCI TV has no canonical registry row
+                    // yet. Verify exact old/current UCI identities instead of
+                    // requiring full current registry closure before cleanup.
+                    if(type(io.check_recovery_config)!='function'||
+                       !io.check_recovery_config(guard.before,current,map(j.entries,(e)=>e.key)))
+                        return {status:'conflict'};
+                }else{
+                    let c=validated_snapshot(io,io.decode_current(current));
+                    if(c.mode!='local-private')return {status:'conflict'};
+                }
+                // Native UCI writers may not share our lock. Recheck exact
+                // bytes and every committed sidecar immediately before clear;
+                // never write/revert newer UCI or discard a conflicted journal.
+                if(!side_match(rows,io,true)||io.read('uci-config')!==current)return {status:'conflict'};
+                return {status:io.clear()?'restored-config-changed':'recovery-required'};
+            }
+            if(!side_match(rows,io,true)||io.read('uci-config')!==current)return {status:'conflict'};
+            return {status:io.clear()?'restored':'recovery-required'};
+        }
+        for(let e in rows){let k=digest(io.read(e.key));if(k!=e.before_digest&&k!=e.after_digest)return {status:'conflict'};}
+        for(let e in reverse(rows))if(e.before_digest!=e.after_digest&&digest(io.read(e.key))==e.after_digest&&!io.cas(e.key,e.after_digest,e.before))return {status:'conflict'};
+        if(!side_match(rows,io,false))return {status:'conflict'};
+        return {status:io.clear()?'rolled-back':'recovery-required'};
+    }catch(e){return {status:'recovery-required'};}
+}
+function execute_staged(p,io){let started=false;try{if(!io.locked())return {status:'unavailable'};if(io.journal()!=null)return {status:'recovery-required'};if(p.preview.status!='preview')return {status:'pairing-required'};let j=validate_journal(p.journal),rows=sidecars(j);if(!config_same(j,io)||!side_match(rows,io,false))return {status:'preview-changed'};if(!length(filter(rows,(e)=>e.before_digest!=e.after_digest)))return {status:'unchanged'};started=true;if(!io.begin(j))return {status:'recovery-required'};for(let e in rows){if(!config_same(j,io))return recover_staged(io);if(e.before_digest!=e.after_digest&&!io.cas(e.key,e.before_digest,e.after))return recover_staged(io);}if(!config_same(j,io)||!side_match(rows,io,true))return recover_staged(io);if(!io.commit())return {status:'recovery-required'};if(!side_match(rows,io,true))return {status:'recovery-required'};if(!config_same(j,io))return {status:'config-changed-after-commit'};return {status:io.clear()?'restored':'recovery-required'};}catch(e){let code=type(e)=='object'&&type(e.message)=='string'?e.message:type(e)=='string'?e:null;if(index(['Insufficient restore space','Transaction too large'],code)>=0){try{if(io.journal()==null)return {status:code=='Transaction too large'?'capacity-limit':'insufficient-space'};}catch(_){} }return {status:started?'recovery-required':'rejected'};}}
 export {prepare_staged,prepare_portable_staged,prepare_repair_staged,execute_staged,recover_staged};

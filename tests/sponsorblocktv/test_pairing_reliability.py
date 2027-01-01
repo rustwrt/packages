@@ -500,7 +500,8 @@ export {store_confirmed_device};
             tmp=Path(folder);self.setup_fixture(tmp)
             (tmp/'discover.uc').write_text((LIB.parent/'sponsorblocktv-discover').read_text().replace('/usr/lib/sponsorblocktv/','./'))
             (tmp/'pair_store.uc').write_text(r'''
-function store_device_result(section,screen,name,source){
+function store_device_result(section,screen,name,source,offset){
+ if(offset!=='0')die('scan must use confirmed store guard');
  if(screen!='screen_fixture_01'||name!=(getenv('TEST_EXPECTED_NAME')||'')||source!=getenv('TEST_EXPECTED_SOURCE'))die('wrong name or provenance');
  return {changed:true,activation:'stopped'};
 }

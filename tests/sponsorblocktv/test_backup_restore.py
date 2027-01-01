@@ -27,7 +27,11 @@ class BackupRestore(unittest.TestCase):
         source=fs_adapter.read_text()
         self.assertEqual(source.count('export {production_storage};'),1)
         fs_adapter.write_text(source.replace('export {production_storage};','export {production_storage,fixture_storage};'))
-        for name in ('digest.uc','test_staged.uc','test_local_history_fs.uc'):
+        cfg=self.d/'config.uc'
+        cfg_source=cfg.read_text()
+        self.assertEqual(cfg_source.count('PACKAGE, VALID_CATEGORIES, validate_data_dir, shared_profile_state,'),1)
+        cfg.write_text(cfg_source.replace('PACKAGE, VALID_CATEGORIES, validate_data_dir, shared_profile_state,','PACKAGE, VALID_CATEGORIES, validate_data_dir, shared_profile_state, shared_profile_files,'))
+        for name in ('digest.uc','test_staged.uc','test_local_history_fs.uc','test_shared_committed_config_recovery.uc','test_shared_profile_marker.uc'):
             shutil.copyfile(FIXTURES/name,self.d/name)
         self.work=self.d/'scratch'; self.work.mkdir(mode=0o700)
     def run_native(self,script,*args):
@@ -35,10 +39,35 @@ class BackupRestore(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stderr+r.stdout)
         return r.stdout
     def test_staged_restore_and_privacy(self):
-        self.assertIn('18 tests PASS',self.run_native('test_staged.uc'))
+        self.assertIn('21 tests PASS',self.run_native('test_staged.uc'))
     def test_local_history_files_and_recovery(self):
         out=self.run_native('test_local_history_fs.uc',str(self.work))
         self.assertEqual(out.count('PASS '),4,out)
+    def test_shared_committed_config_recovery(self):
+        out=self.run_native('test_shared_committed_config_recovery.uc',str(self.work))
+        self.assertEqual(out.count('PASS '),5,out)
+    def test_shared_profile_marker(self):
+        out=self.run_native('test_shared_profile_marker.uc',str(self.work))
+        self.assertEqual(out.count('PASS '),3,out)
+        # Actual config marker function; synthetic capability/read-only
+        # filesystem adapter. Old Core14 without a registry stays legacy.
+        source=(ROOT/'utils/sponsorblocktv/files/ucode/sponsorblocktv-write-config').read_text()
+        start=source.index('function shared_profile_marker(')
+        end=source.index('function main(',start)
+        (self.d/'profile_marker_gate.uc').write_text(
+            "let shared=false,capable=false; let config={shared_profile_state:()=>shared};"
+            "let util={trim:s=>trim(s)}; let fs={popen:(cmd,mode)=>{"
+            "if(cmd!='/usr/sbin/sponsorblocktv-core profiles-marker-capable')die('bad capability');"
+            "return {read:()=>capable?'1\n':'',close:()=>capable?0:1};}};"
+            +source[start:end]+
+            "let cfg={}; shared_profile_marker(cfg,'/etc/sponsorblocktv/data');"
+            "if(cfg.shared_profiles_schema!=null)die('old Core must stay legacy');"
+            "capable=true; cfg={}; shared_profile_marker(cfg,'/etc/sponsorblocktv/data');"
+            "if(cfg.shared_profiles_schema!=1)die('marker-capable Core not activated');"
+            "shared=true; capable=false; let rejected=false; try{shared_profile_marker({},'/etc/sponsorblocktv/data');}catch(e){rejected=true;}"
+            "if(!rejected)die('existing registry accepted markerless Core');"
+            "print('MARKER_CAPABILITY_PASS');")
+        self.assertIn('MARKER_CAPABILITY_PASS',self.run_native('profile_marker_gate.uc'))
     def test_native_gate_fixed_commands_and_empty_delta(self):
         source=(LIB/'restore_gate.uc').read_text()
         # The installed function accepts a fixed selector, never user shell input.

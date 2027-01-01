@@ -18,7 +18,36 @@ function parse_raw(raw){if(type(raw)!='string'||!length(raw)||length(raw)>104857
  let main=filter(sections,(d)=>d.type=='sponsorblocktv');if(length(main)!=1||main[0].lists.data_dir!=null||(main[0].options.data_dir??DATA)!=DATA)die('Unsupported data directory');
  for(let d in sections){if(d.type!='device')continue;if(d.lists.screen_id!=null)die('Invalid device ID');let id=d.options.screen_id;if(id==null||id=='')continue;if(!match(id,/^[A-Za-z0-9_-]{8,128}$/)||ids['id:'+id])die('Invalid device identity');ids['id:'+id]=true;count++;}if(count>64)die('Too many TVs');
  let cfg=build_config(sections);validate_runtime_config(cfg,true);if(length(cfg.devices)!=count)die('Device set mismatch');return {sections,cfg};}
-function make_codec(read){if(type(read)!='function')die('Missing reader');return {data_dir:DATA,render_config:()=>die('UCI write prohibited'),check_config:()=>false,decode_current:function(raw){let p=parse_raw(raw),sources={};for(let s in p.sections)sources[s.name]=s.options.name_source;let now=time();if(now<1577836800||now>=4102444800)now=0;
+// Read-only admission for a committed journal whose UCI guard changed.
+// A newly registered TV need not have a registry row until Core starts.
+// Validate both exact UCI images and reject an MD5 alias across the old/new
+// paired sets. Never inspect/modify UCI through the policy or registry writer.
+function check_recovery_config(recorded,current,targets){
+    try{
+        if(type(targets)!='array')return false;
+        let before=parse_raw(recorded).cfg,after=parse_raw(current).cfg,seen={},old_hashes={};
+        for(let d in before.devices){
+            let h=md5_hex(d.screen_id);
+            if(seen[h]!=null&&seen[h]!=d.screen_id)return false;
+            seen[h]=d.screen_id;old_hashes[h]=true;
+        }
+        // The committed transaction may touch only identities in the exact
+        // recorded UCI. The current image can add/remove/rename a TV.
+        for(let k in targets){
+            if(k=='uci-config'||k=='profile-registry')continue;
+            if(type(k)!='string')return false;
+            let m=match(k,/^(policy|stats|stats-local):([0-9a-f]{32})$/);
+            if(!m||!old_hashes[m[2]])return false;
+        }
+        for(let d in after.devices){
+            let h=md5_hex(d.screen_id);
+            if(seen[h]!=null&&seen[h]!=d.screen_id)return false;
+            seen[h]=d.screen_id;
+        }
+        return true;
+    }catch(e){return false;}
+}
+function make_codec(read){if(type(read)!='function')die('Missing reader');return {data_dir:DATA,check_recovery_config,render_config:()=>die('UCI write prohibited'),check_config:()=>false,decode_current:function(raw){let p=parse_raw(raw),sources={};for(let s in p.sections)sources[s.name]=s.options.name_source;let now=time();if(now<1577836800||now>=4102444800)now=0;
  let shared=read('profile-registry')!=null;
  function pf(id){let b=read('policy:'+md5_hex(id)),raw=b==null?{}:json(b);if(!shared)return raw;
     if(type(raw)!='object')die('Invalid local TV schedule');

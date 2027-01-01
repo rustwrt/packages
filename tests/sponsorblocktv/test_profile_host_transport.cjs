@@ -27,7 +27,10 @@ const client=api.createSharedProfileClient(async args=>{calls.push(args);return 
  function before(a,b){const i=offline.indexOf(a),j=offline.indexOf(b);assert(i>=0&&j>i);}
  before("if(shared_mode && (!live || !match(live.profile_revision",'let saved=config.read_policy');
  before('if(shared_registry_present(cfg,dir))','config.save_policy(dir,id,full)');
- assert(offline.includes("if(fs.error()!='No such file or directory')die('Shared profiles storage unavailable')"));
+ const config=fs.readFileSync(path.join(root,'utils/sponsorblocktv/files/ucode/lib/config.uc'),'utf8');
+ assert(offline.includes("return config.shared_profile_state(dir)||cfg.shared_profiles_schema==1"));
+ assert(config.includes("if(fs.error()!='No such file or directory')die('Shared profiles storage unavailable')"));
+ assert(config.includes("if(stat_or_absent(canonical)==null)die('Shared profile registry missing')"));
  assert(offline.includes('Shared profiles require the running compatible Core'));
  console.log('PASS shared Profiles exact typed routes, bounded reply, no fallback, ACL read/write split and native section mount');
 })().catch(e=>{console.error(e);process.exitCode=1;});
