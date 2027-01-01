@@ -870,5 +870,15 @@
   "Profiles are busy. Refresh before trying again.": "Hồ sơ đang bận. Làm mới trước khi thử lại.",
   "Profile change not confirmed. Refresh before trying again.": "Chưa xác nhận thay đổi hồ sơ. Làm mới trước khi thử lại.",
   "Choose a profile or customize this TV.": "Chọn hồ sơ hoặc tùy chỉnh TV này.",
-  "Schedule": "Lịch"
+  "Schedule": "Lịch",
+  "Loading settings": "Đang tải cài đặt",
+  "Add a window to set quiet hours.": "Thêm khung giờ để đặt thời gian yên lặng.",
+  "Maximum 16 schedule windows.": "Tối đa 16 khung giờ.",
+  "Loading LAN IP ranges": "Đang tải dải IP LAN",
+  "Dry run unavailable. Try again.": "Không thể mô phỏng. Hãy thử lại.",
+  "Update Core to use Dry run.": "Cập nhật Core để dùng chế độ mô phỏng.",
+  "Checking backup": "Đang kiểm tra sao lưu",
+  "Creating backup": "Đang tạo sao lưu",
+  "Restoring backup": "Đang khôi phục sao lưu",
+  "Recovering restore": "Đang phục hồi"
 }

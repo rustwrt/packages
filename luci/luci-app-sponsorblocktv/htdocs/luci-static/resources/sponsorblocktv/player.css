@@ -100,7 +100,7 @@
 .sbtv-policy-modal { max-width:100%; min-width:0; }
 .sbtv-policy-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(84px,112px); align-items:center; gap:12px; border-bottom:1px solid rgba(128,128,128,.18); padding:12px 0; }
 .sbtv-policy-row .cbi-section-descr { line-height:1.4; margin:4px 0 0; opacity:.8; }
-.sbtv-policy-row select,.sbtv-policy-row input { margin:0 !important; min-width:0; width:100% !important; box-sizing:border-box; }
+.sbtv-policy-row select,.sbtv-policy-row input:not([type=radio]):not([type=checkbox]) { margin:0 !important; min-width:0; width:100% !important; box-sizing:border-box; }
 .sbtv-category-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); gap:2px 12px; }
 .sbtv-modal-footer { display:flex; justify-content:flex-end; margin-top:12px; }
 .sbtv-modal-footer button { min-height:40px; min-width:88px; }
@@ -425,7 +425,7 @@
 .sbtv-page .cbi-value-field input:not([type=checkbox]):not([type=radio]),
 .sbtv-page .cbi-value-field select,.sbtv-page .cbi-value-field textarea,
 .sbtv-add-modal input,.sbtv-add-modal select,.sbtv-policy-modal select,
-.sbtv-policy-modal input:not([type=checkbox]) {
+.sbtv-policy-modal input:not([type=checkbox]):not([type=radio]) {
     box-sizing:border-box!important; max-width:100%!important; min-width:0!important;
 }
 .sbtv-add-modal > .sbtv-panel { margin:0 0 12px!important; }
@@ -851,6 +851,40 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 [data-sbtv-feedback=info],[data-sbtv-feedback=warning] {padding:8px 10px!important;line-height:1.45;border-inline-start:3px solid var(--sbtv-info,#3479bc);background:rgba(52,121,188,.09);}
 [data-sbtv-feedback=warning] {border-inline-start-color:var(--sbtv-attention,#b8860b);background:rgba(184,134,11,.10);}
 .sbtv-live-summary {margin-top:5px;font-size:.86rem;font-weight:500;max-width:100%;}
+/* The title occupies its own row. Align Add TV with the connection notice,
+ * not with the combined height of title + notice. Keep the pair in one row
+ * even when the localized status wraps at narrow viewport widths. */
+.sbtv-page .sbtv-live-header {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,max-content);
+    grid-template-areas:"title title" "status add";
+    align-items:stretch;
+    gap:8px 12px;
+}
+.sbtv-page .sbtv-live-header > #sbtv-live-title {grid-area:title;}
+.sbtv-page .sbtv-live-header > .sbtv-live-summary {
+    grid-area:status;
+    display:flex;
+    align-items:center;
+    box-sizing:border-box;
+    min-width:0;
+    min-height:44px;
+    margin:0!important;
+    overflow-wrap:anywhere;
+}
+.sbtv-page .sbtv-live-header > button {
+    grid-area:add;
+    align-self:stretch;
+    justify-self:stretch;
+    justify-content:center;
+    height:auto!important;
+    min-height:44px!important;
+    min-width:0;
+}
+@media(max-width:520px) {
+    .sbtv-page .sbtv-live-header {gap:8px;}
+}
+
 .sbtv-controller-notice[data-sbtv-notice] {opacity:1;}
 #sbtv-scan-status[data-sbtv-notice=success] {display:block;}
 #sbtv-scan-status .sbtv-scan-warning {margin-top:8px;}
@@ -927,7 +961,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-policy-row > .sbtv-policy-feedback {grid-column:1/-1;}
 .sbtv-policy-modal .sbtv-policy-row > .sbtv-policy-suboption {grid-column:1/-1;min-width:0;margin-block-start:8px;padding:10px 12px;background:var(--sbtv-soft);border-inline-start:2px solid var(--sbtv-border);}
 .sbtv-policy-suboption .sbtv-early-check {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;margin:0 0 5px;cursor:pointer;}
-.sbtv-policy-row .sbtv-early-check input.sbtv-toggle-switch {appearance:none!important;-webkit-appearance:none!important;position:relative;display:inline-block;flex:0 0 44px;width:44px!important;min-width:44px!important;max-width:44px!important;height:24px!important;min-height:24px!important;margin:0!important;padding:0!important;border:1px solid var(--sbtv-border)!important;border-radius:999px!important;background:#888!important;cursor:pointer;vertical-align:middle;}
+.sbtv-policy-row .sbtv-early-check input.sbtv-toggle-switch {appearance:none!important;-webkit-appearance:none!important;position:relative;display:inline-block;flex:0 0 44px;width:44px!important;min-width:44px!important;max-width:44px!important;height:24px!important;min-height:24px!important;margin:0!important;padding:0!important;border:1px solid var(--sbtv-border)!important;border-radius:999px!important;background:#767676!important;cursor:pointer;vertical-align:middle;}
 .sbtv-policy-row .sbtv-toggle-switch::before {content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border:0;box-shadow:none;border-radius:50%;background:#fff;transition:transform .15s ease;}
 .sbtv-policy-row .sbtv-toggle-switch::after {content:none!important;display:none!important;}
 .sbtv-policy-row .sbtv-early-check input.sbtv-toggle-switch:checked {background:var(--sbtv-positive,#278644)!important;}
@@ -1005,14 +1039,15 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-backup-group { display:grid; gap:8px; min-width:0; padding:12px; border:1px solid rgba(128,128,128,.28); }
 .sbtv-backup-heading strong { display:block; }
 .sbtv-backup-heading p { margin:4px 0 0; opacity:.82; line-height:1.4; }
-.sbtv-backup-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; min-width:0; }
-.sbtv-backup-actions button { max-width:100%; min-height:40px; white-space:normal; overflow-wrap:normal; }
+.sbtv-backup-actions { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:stretch; min-width:0; }
+.sbtv-backup-actions > button { min-width:0!important; width:100%!important; max-width:100%; min-height:44px!important; margin:0!important; white-space:normal; overflow-wrap:anywhere; }
+.sbtv-backup-actions > button[data-recovery] { grid-column:1/-1; }
 .sbtv-backup-panel [hidden] { display:none !important; }
 .sbtv-backup-feedback[data-kind="success"] { border-inline-start-color:#368f52; background:rgba(54,143,82,.09); }
 .sbtv-backup-feedback[data-kind="warning"] { border-inline-start-color:#b98720; background:rgba(185,135,32,.10); }
 .sbtv-backup-feedback[data-kind="error"] { border-inline-start-color:#b44a4a; background:rgba(180,74,74,.09); }
 .sbtv-backup-notice[data-kind=warning] { border-inline-start-color:#b98720; background:rgba(185,135,32,.10); }
-@media(max-width:480px){.sbtv-backup-actions button{flex:1 1 100px;min-height:44px;} .sbtv-backup-group{padding:10px;}}
+@media(max-width:480px){.sbtv-backup-group{padding:10px;}}
 
 .sbtv-profile-row .sbtv-profile-actions,.sbtv-profile-row .sbtv-profile-save,.sbtv-profile-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; margin-top:8px; }
 .sbtv-profile-row .sbtv-profile-actions select,.sbtv-profile-row .sbtv-profile-save input { flex:1 1 160px; min-width:0; max-width:100%; }
@@ -1052,44 +1087,77 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-dry-run-result:empty {display:none;}
 .sbtv-dry-run-result .sbtv-policy-help {margin:8px 0;}
 
-/* Consistent native switch and three-option segmented policy fields. */
+/* One native three-option row across themes and viewport sizes. The actual
+ * radio stays keyboard-focusable; only the visual control is customised. */
 .sbtv-policy-modal .sbtv-policy-row.sbtv-mode-fieldset{
-    display:flex;flex-direction:column;align-items:stretch;gap:8px;
-    border:0;border-bottom:1px solid var(--sbtv-border);margin-inline:0;min-inline-size:0;
+    display:flex!important;flex-direction:column;align-items:stretch;gap:8px;
+    border:0;border-bottom:1px solid var(--sbtv-border);margin:0;
+    min-inline-size:0;width:100%;box-sizing:border-box;
 }
-.sbtv-mode-fieldset>legend{max-inline-size:100%;margin:0;padding:0;font:inherit;font-weight:650;}
-.sbtv-mode-segments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;min-width:0;}
-.sbtv-mode-segment{display:block;position:relative;min-inline-size:0;margin:0;cursor:pointer;}
-.sbtv-mode-segment>input[type=radio]{
-    position:absolute;inline-size:1px;block-size:1px;padding:0;margin:-1px;border:0;
+.sbtv-policy-modal .sbtv-mode-fieldset>legend{
+    max-inline-size:100%;margin:0!important;padding:0!important;
+    font:inherit!important;font-weight:650!important;line-height:1.35!important;
+}
+.sbtv-policy-modal .sbtv-mode-segments{
+    display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+    align-items:stretch;gap:4px;min-width:0;width:100%;
+}
+.sbtv-policy-modal .sbtv-mode-segment{
+    display:block!important;position:relative;min-width:0;width:auto!important;
+    float:none!important;margin:0!important;padding:0!important;cursor:pointer;
+}
+.sbtv-policy-modal .sbtv-mode-segment>input[type=radio]{
+    position:absolute!important;inline-size:1px!important;block-size:1px!important;
+    width:1px!important;height:1px!important;min-width:1px!important;max-width:1px!important;
+    min-height:1px!important;max-height:1px!important;padding:0!important;margin:0!important;border:0!important;
     clip:rect(0,0,0,0);clip-path:inset(50%);overflow:hidden;white-space:nowrap;
 }
-.sbtv-mode-button{
+.sbtv-policy-modal .sbtv-mode-segment>.sbtv-mode-button{
     box-sizing:border-box;display:flex!important;align-items:center;justify-content:center;
-    min-block-size:44px;inline-size:100%;height:100%;padding:7px 4px!important;
+    min-block-size:44px;min-width:0!important;inline-size:100%;height:100%;
+    margin:0!important;padding:7px 4px!important;
     border:1px solid var(--sbtv-border,#a8aeb5)!important;
     font:inherit;line-height:1.25;text-align:center;white-space:normal!important;overflow-wrap:anywhere;
 }
-.sbtv-mode-segment>input[type=radio]:checked+.sbtv-mode-button{
+.sbtv-policy-modal .sbtv-mode-segment>input[type=radio]:checked+.sbtv-mode-button{
     border-color:#1769b0!important;background:#1769b0!important;color:white!important;font-weight:600;
 }
-.sbtv-mode-segment>input[type=radio]:focus-visible+.sbtv-mode-button{outline:2px solid currentColor;outline-offset:2px;}
-.sbtv-mode-segment>input[type=radio]:disabled+.sbtv-mode-button{opacity:.55;cursor:not-allowed;}
+.sbtv-policy-modal .sbtv-mode-segment>input[type=radio]:focus-visible+.sbtv-mode-button{outline:2px solid currentColor;outline-offset:2px;}
+.sbtv-policy-modal .sbtv-mode-segment>input[type=radio]:disabled+.sbtv-mode-button{opacity:.55;cursor:not-allowed;}
 .sbtv-mode-description{margin-block-start:2px;}
-.sbtv-policy-modal .sbtv-policy-toggle-slot{grid-area:control;display:flex;justify-content:flex-end;align-items:center;min-height:44px;margin:0;cursor:pointer;}
-.sbtv-policy-modal .sbtv-policy-row[data-control=switch]{grid-template-columns:minmax(0,1fr) minmax(48px,56px);}
+/* A binary switch always stays at the right of its label/description pair. */
+.sbtv-policy-modal .sbtv-policy-row[data-control=switch]{
+    display:grid!important;grid-template-columns:minmax(0,1fr) 56px;
+    grid-template-areas:"label control" "detail control";align-items:center;
+    gap:4px 10px;min-width:0;
+}
+.sbtv-policy-modal .sbtv-policy-toggle-slot{
+    grid-area:control;display:flex!important;justify-content:flex-end;align-items:center;
+    justify-self:stretch;align-self:center;min-height:44px;margin:0!important;padding:0!important;cursor:pointer;
+}
 .sbtv-policy-modal .sbtv-policy-row .sbtv-policy-toggle-slot .sbtv-toggle-switch{min-height:24px!important;}
-@media(forced-colors:active){.sbtv-mode-segment>input[type=radio]:checked+.sbtv-mode-button{border:2px solid Highlight!important;color:HighlightText!important;background:Highlight!important;forced-color-adjust:none;}}
+@media(forced-colors:active){.sbtv-policy-modal .sbtv-mode-segment>input[type=radio]:checked+.sbtv-mode-button{border:2px solid Highlight!important;color:HighlightText!important;background:Highlight!important;forced-color-adjust:none;}}
 
 /* Reuse current LuCI button/theme styles; no globally scoped overrides. */
 .sbtv-global-profiles .sbtv-profile-header {
-    display: flex;
+    display: grid!important;
+    grid-template-columns: minmax(0,1fr) auto;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-width:0;
+    padding-bottom:12px;
+    border-bottom:1px solid var(--sbtv-border);
 }
-.sbtv-profile-header > h3 { margin: 0; }
+.sbtv-global-profiles .sbtv-profile-header > h3 {
+    width:auto!important;min-width:0;max-width:100%;margin:0!important;padding:0!important;
+    border:0!important;font-size:1.12rem!important;line-height:1.35!important;overflow-wrap:anywhere;
+}
+.sbtv-global-profiles .sbtv-profile-header > button {
+    justify-self:end;min-width:0!important;width:auto!important;max-width:100%;min-height:44px!important;
+    margin:0!important;white-space:normal!important;overflow-wrap:anywhere;
+}
+.sbtv-profile-retry {display:flex;justify-content:flex-end;padding-top:6px;min-width:0;}
+.sbtv-profile-retry > button {min-height:44px;}
 .sbtv-profile-list { list-style: none; padding: 0; margin: 0; }
 .sbtv-profile-column-labels,
 .sbtv-profile-list-row {
@@ -1186,3 +1254,207 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-policy-modal .sbtv-tv-profile-selector{display:flex;flex-direction:column;align-items:stretch;gap:6px;border-inline-start:3px solid var(--sbtv-info,#3479bc);padding:8px 10px;margin:0 0 8px;background:var(--sbtv-soft);}
 .sbtv-tv-profile-selector>label{display:grid;gap:5px;width:100%;min-width:0;}
 .sbtv-tv-profile-selector select{width:100%;max-width:100%;}
+
+/* Native LuCI Flag rocker: only explicitly decorated boolean options.
+ * The original input, label, hidden value and change handlers remain intact. */
+.sbtv-native-flag {display:flex!important;align-items:center;justify-content:flex-end;min-width:44px;width:100%;max-width:100%;}
+.sbtv-native-flag .sbtv-native-flag-input {
+    position:absolute!important; display:block!important; inline-size:1px!important;
+    block-size:1px!important; width:1px!important; height:1px!important;
+    min-width:0!important; min-height:0!important; max-width:1px!important;
+    margin:0!important; padding:0!important; border:0!important; overflow:hidden!important;
+    clip:rect(0,0,0,0)!important; clip-path:inset(50%)!important; opacity:0!important; visibility:visible!important;
+}
+.sbtv-native-flag .sbtv-native-flag-label {
+    display:inline-flex!important; align-items:center!important; justify-content:flex-start!important;
+    position:relative!important;width:auto!important;height:auto!important;
+    min-inline-size:44px!important; min-block-size:44px!important;
+    margin:0!important; padding:0!important; border:0!important;
+    background:none!important; box-shadow:none!important; cursor:pointer;
+}
+.sbtv-native-flag .sbtv-native-flag-label::before,
+.sbtv-native-flag .sbtv-native-flag-label::after { content:none!important; display:none!important; }
+.sbtv-native-flag .sbtv-native-flag-track {
+    display:block!important; position:relative; flex:0 0 44px; box-sizing:border-box;
+    width:44px!important; min-width:44px!important; max-width:44px!important;
+    height:24px!important; min-height:24px!important;
+    border:1px solid var(--sbtv-border)!important; border-radius:999px!important;
+    background:#767676!important; pointer-events:none;
+}
+.sbtv-native-flag .sbtv-native-flag-track::before {
+    content:''; position:absolute; top:2px; left:2px; width:18px; height:18px;
+    border:0; border-radius:50%; background:#fff; transition:transform .15s ease;
+}
+.sbtv-native-flag:has(.sbtv-native-flag-input:checked) .sbtv-native-flag-track {background:#278644!important;}
+.sbtv-native-flag:has(.sbtv-native-flag-input:checked) .sbtv-native-flag-track::before {transform:translateX(20px);}
+.sbtv-native-flag:has(.sbtv-native-flag-input:indeterminate) .sbtv-native-flag-track {background:#767676!important;}
+.sbtv-native-flag:has(.sbtv-native-flag-input:indeterminate) .sbtv-native-flag-track::before {transform:translateX(10px);}
+.sbtv-native-flag:has(.sbtv-native-flag-input:disabled) .sbtv-native-flag-label {cursor:not-allowed;}
+.sbtv-native-flag:has(.sbtv-native-flag-input:disabled) .sbtv-native-flag-track {opacity:.45;}
+.sbtv-native-flag:has(.sbtv-native-flag-input:focus-visible) .sbtv-native-flag-track {outline:2px solid currentColor!important;outline-offset:3px;}
+@media(prefers-reduced-motion:reduce){.sbtv-native-flag .sbtv-native-flag-track::before{transition:none;}}
+
+/* Visual language for the new features. Action color, state color and text
+ * are separate; native theme foregrounds remain readable in light/dark.
+ * Scope all selectors to the application rather than to LuCI controls globally. */
+.sbtv-page,.sbtv-policy-modal,.sbtv-add-modal,.sbtv-diagnostics {
+    --sbtv-action-solid:#1769b0;
+    --sbtv-green-solid:#24723a;
+    --sbtv-amber-border:#b8790d;
+    --sbtv-danger-solid:#a32926;
+    --sbtv-info-surface:rgba(23,105,176,.10);
+    --sbtv-good-surface:rgba(36,114,58,.11);
+    --sbtv-warn-surface:rgba(184,121,13,.13);
+    --sbtv-danger-surface:rgba(163,41,38,.11);
+}
+/* Current navigation/selection is blue; it never implies successful execution. */
+.sbtv-tv-settings-tabs {gap:4px;padding:3px;background:var(--sbtv-soft,rgba(128,128,128,.07));}
+.sbtv-policy-modal .sbtv-tv-settings-tabs button[aria-pressed=true]:not(:disabled),
+.sbtv-profile-editor .sbtv-profile-template-buttons button[aria-pressed=true]:not(:disabled),
+.sbtv-live-card .sbtv-stat-period-tabs button[aria-pressed=true]:not(:disabled) {
+    background:var(--sbtv-action-solid,#1769b0)!important;
+    border-color:var(--sbtv-action-solid,#1769b0)!important;color:#fff!important;
+    font-weight:650;box-shadow:none!important;
+}
+.sbtv-live-card .sbtv-stat-period-tabs button {min-height:44px!important;}
+.sbtv-policy-modal .sbtv-profile-template-buttons button:disabled,
+.sbtv-policy-modal .sbtv-tv-settings-tabs button:disabled {cursor:not-allowed;}
+/* Profile membership and count are clearly information, never health status. */
+.sbtv-policy-modal .sbtv-tv-profile-selector {
+    background:var(--sbtv-info-surface);border-inline-start-color:var(--sbtv-action-solid);
+    padding:12px!important;gap:8px;
+}
+.sbtv-global-profiles .sbtv-profile-usage {
+    justify-self:start;padding:4px 8px;border:1px solid var(--sbtv-border);
+    background:var(--sbtv-soft);
+}
+.sbtv-global-profiles .sbtv-profile-column-labels {
+    background:var(--sbtv-soft);padding-inline:8px;
+}
+.sbtv-global-profiles .sbtv-profile-list-row {padding-inline:8px;}
+.sbtv-global-profiles .sbtv-profile-row-actions button {min-height:44px;}
+.sbtv-global-profiles .sbtv-profile-row-actions .cbi-button-remove:not(:disabled),
+.sbtv-policy-modal .sbtv-recovery-row .cbi-button-negative:not(:disabled) {
+    border-color:var(--sbtv-danger-solid)!important;
+    background:var(--sbtv-danger-surface)!important;
+}
+.sbtv-policy-modal .sbtv-profile-group,
+.sbtv-policy-modal .sbtv-segment-settings {
+    border:1px solid var(--sbtv-border);border-inline-start:3px solid var(--sbtv-border);
+    margin-block:10px;padding:8px 10px;
+}
+.sbtv-policy-modal .sbtv-segment-settings[data-segments-enabled=true] {
+    border-inline-start-color:var(--sbtv-green-solid);background:var(--sbtv-good-surface);
+}
+.sbtv-policy-modal .sbtv-policy-category select,
+.sbtv-policy-modal .sbtv-profile-categories select {min-height:44px;}
+.sbtv-policy-modal .sbtv-policy-category select:has(option[value=auto]:checked),
+.sbtv-policy-modal .sbtv-profile-categories select:has(option[value=auto]:checked) {
+    border-inline-start:4px solid var(--sbtv-green-solid)!important;
+}
+.sbtv-policy-modal .sbtv-policy-category select:has(option[value=mark]:checked),
+.sbtv-policy-modal .sbtv-profile-categories select:has(option[value=mark]:checked) {
+    border-inline-start:4px solid var(--sbtv-action-solid)!important;
+}
+.sbtv-policy-modal .sbtv-profile-warning,.sbtv-policy-modal .sbtv-early-warning {
+    border-inline-start:3px solid var(--sbtv-amber-border)!important;
+    background:var(--sbtv-warn-surface);padding:8px 10px!important;opacity:1;
+}
+/* Each schedule window is a separate group; active day has explicit checkbox
+ * plus accent. Keep actual multi-selection semantics, not a switch. */
+.sbtv-policy-modal .sbtv-schedule-window {
+    padding:10px;border:1px solid var(--sbtv-border);background:var(--sbtv-soft);
+    margin-block:4px 8px;
+}
+.sbtv-policy-modal .sbtv-schedule-days label {
+    min-height:44px;gap:6px;cursor:pointer;box-sizing:border-box;
+}
+.sbtv-policy-modal .sbtv-schedule-days label:has(input:checked) {
+    border-color:var(--sbtv-action-solid);background:var(--sbtv-info-surface);font-weight:600;
+}
+.sbtv-policy-modal .sbtv-schedule-days input {accent-color:var(--sbtv-action-solid);}
+.sbtv-policy-modal .sbtv-schedule-time input {min-height:44px;}
+/* The two settings recovery actions are different from a Core rollback. */
+.sbtv-policy-modal .sbtv-recovery-row {border:1px solid var(--sbtv-border);padding:12px!important;margin-block:10px;}
+.sbtv-policy-modal .sbtv-recovery-row .sbtv-profile-actions {margin:0;}
+/* Live TV: own service, snooze/scheduled pause and user commands do not
+ * masquerade as errors or successful TV acknowledgments. */
+.sbtv-live-card .sbtv-controller-self {
+    color:inherit!important;background:var(--sbtv-info-surface)!important;
+    border:1px solid var(--sbtv-action-solid)!important;padding:3px 7px;
+}
+.sbtv-live-card .sbtv-snooze-badge {
+    color:inherit!important;border-color:var(--sbtv-amber-border)!important;
+    background:var(--sbtv-warn-surface)!important;
+}
+.sbtv-live-card .sbtv-whitelist-current:not(:disabled) {
+    border-color:var(--sbtv-action-solid)!important;background:var(--sbtv-info-surface)!important;
+}
+.sbtv-live-card .sbtv-activity-panel:not([hidden]) {
+    border-block-start:1px solid var(--sbtv-border);
+    padding:8px 0;margin:10px 0;
+}
+.sbtv-live-card .sbtv-activity-panel button {min-height:44px;margin:0;}
+.sbtv-live-card .sbtv-activity-health:not(:empty) {
+    flex:1 1 180px;background:var(--sbtv-warn-surface);
+    border-inline-start:3px solid var(--sbtv-amber-border);
+}
+.sbtv-diagnostics .sbtv-activity-history-group {
+    margin:8px 0;border:1px solid var(--sbtv-border,rgba(128,128,128,.28));
+}
+.sbtv-diagnostics .sbtv-activity-event {padding:10px;}
+.sbtv-diagnostics .sbtv-diagnostic-debug {border-inline-start:3px solid var(--sbtv-action-solid);}
+.sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=success] {border-color:var(--sbtv-green-solid);background:var(--sbtv-good-surface);}
+.sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=warning] {border-color:var(--sbtv-amber-border);background:var(--sbtv-warn-surface);}
+.sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=error] {border-color:var(--sbtv-danger-solid);background:var(--sbtv-danger-surface);}
+.sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=info] {border-color:var(--sbtv-action-solid);background:var(--sbtv-info-surface);}
+.sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=neutral] {border-color:var(--sbtv-border,#888);background:rgba(128,128,128,.10);}
+@media(max-width:480px) {
+    .sbtv-policy-modal .sbtv-schedule-window {padding:8px;}
+    .sbtv-policy-modal .sbtv-schedule-days {gap:4px;}
+    .sbtv-policy-modal .sbtv-schedule-days label {padding:5px 6px;}
+    .sbtv-live-card .sbtv-activity-panel {align-items:stretch;}
+    .sbtv-live-card .sbtv-activity-panel button {flex:1 1 100%;}
+}
+@media(forced-colors:active) {
+    .sbtv-policy-modal .sbtv-tv-settings-tabs button[aria-pressed=true]:not(:disabled),
+    .sbtv-profile-editor .sbtv-profile-template-buttons button[aria-pressed=true]:not(:disabled),
+    .sbtv-live-card .sbtv-stat-period-tabs button[aria-pressed=true]:not(:disabled) {
+       background:Highlight!important;color:HighlightText!important;border:2px solid Highlight!important;
+       forced-color-adjust:none;
+    }
+}
+
+/* Separate grouped controls from the preceding option. The native fieldset
+ * legend sits above its content box; margin belongs to the group, not legend. */
+.sbtv-policy-modal .sbtv-policy-row.sbtv-mode-fieldset:not(:first-child) {
+    margin-block-start:16px!important;
+}
+.sbtv-policy-modal .sbtv-mode-fieldset > legend {
+    margin-block-end:8px!important;
+}
+.sbtv-policy-modal .sbtv-mode-fieldset > .sbtv-policy-suboption {
+    margin-block-start:6px;
+    padding-block:10px;
+}
+
+/* Concise, neutral history empties; reserve warning/error for real problems. */
+.sbtv-activity-history .sbtv-activity-empty[data-sbtv-notice],
+.sbtv-debug-rows .sbtv-debug-empty[data-sbtv-notice] {margin:6px 0;opacity:1;font-family:inherit;}
+.sbtv-debug-rows:has(> .sbtv-debug-empty:only-child){border:0;font-family:inherit;}
+.sbtv-schedule-retry {display:flex;justify-content:flex-start;gap:8px;}
+.sbtv-schedule-retry button,.sbtv-schedule-row button,
+.sbtv-schedule-days label,.sbtv-schedule-time input {min-height:44px!important;}
+.sbtv-schedule-hint:empty {display:none!important;}
+.sbtv-scan-networks[data-scope-state=loading] {display:flex;align-items:center;gap:8px;font-weight:400;}
+.sbtv-scan-networks[data-scope-state=unavailable] {font-weight:500;overflow-wrap:anywhere;}
+
+.sbtv-backup-message{min-width:0;flex:1;overflow-wrap:anywhere;}
+.sbtv-backup-message p{margin:6px 0 0!important;line-height:1.45;font-size:.9em;}
+.sbtv-backup-feedback[data-kind=busy]{align-items:center;}
+.sbtv-repair-note{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:10px;margin:8px 0 14px;border-inline-start:3px solid var(--sbtv-info,#3479bc);background:var(--sbtv-tint,rgba(52,121,188,.09));}
+.sbtv-repair-note p{margin:0!important;line-height:1.45;}
+.sbtv-repair-note p+p{margin-top:5px!important;font-size:.88em;}
+.sbtv-repair-fields{display:grid;gap:12px;min-width:0;}
+.sbtv-repair-field{display:grid;gap:5px;min-width:0;font-weight:600;}
+.sbtv-repair-field select,.sbtv-repair-field input{min-height:44px!important;width:100%!important;max-width:100%;min-width:0;box-sizing:border-box;}

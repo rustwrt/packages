@@ -9,7 +9,8 @@ const app=path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci
 const css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8');
 const toggleRule=css.match(/\.sbtv-policy-row \.sbtv-early-check input\.sbtv-toggle-switch\s*\{[^}]*\}/)?.[0];assert(toggleRule&&/border-radius:999px!important/.test(toggleRule),'functional switch pill must remain scoped');
-for(const text of [css.replace(toggleRule,''),source]) {
+const nativeToggleRule=css.match(/\.sbtv-native-flag \.sbtv-native-flag-track\s*\{[^}]*\}/)?.[0];assert(nativeToggleRule&&/border-radius:999px!important/.test(nativeToggleRule),'native Flag rocker pill must remain scoped');
+for(const text of [css.replace(toggleRule,'').replace(nativeToggleRule,''),source]) {
  const radii=[...text.matchAll(/border-radius\s*:\s*([^;'"}]+)/g)].map(x=>x[1].trim());
  assert(radii.every(r=>r==='50%'),'app must own only functional circles');
 }
@@ -46,7 +47,18 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      const ui={showModal:(title,children)=>{const o=document.querySelector('#modal_overlay');document.body.classList.add('modal-overlay-active');o.className='active';o.style.transition='none';o.style.display='block';o.replaceChildren(E('div',{class:'modal'},[E('h4',{},[title]),children]));},hideModal:()=>{const o=document.querySelector('#modal_overlay');document.body.classList.remove('modal-overlay-active');o.style.display='none';o.className='';o.replaceChildren();}};
      const L={resource:s=>'/'+s};
      const runtime=new Function('rpc','uci','ui','L','E',factory)(rpc,uci,ui,L,E);const player=runtime.createLivePlayer(()=>{});
-     const map=E('div',{class:'cbi-map','data-sbtv-page':'true'},[player.panel]);const root=E('div',{class:'sbtv-page'},[map]);document.querySelector('#view').append(root);await player.refresh();
+     const map=E('div',{class:'cbi-map','data-sbtv-page':'true'},[player.panel]);const root=E('div',{class:'sbtv-page'},[map]);document.querySelector('#view').append(root);
+     function headerAligned(panel){
+      const h=panel.querySelector('.sbtv-live-header'),title=h.querySelector('#sbtv-live-title'),
+       summary=h.querySelector('.sbtv-live-summary'),add=h.querySelector('button[aria-label]');
+      const a=add.getBoundingClientRect(),s=summary.getBoundingClientRect(),t=title.getBoundingClientRect(),header=h.getBoundingClientRect();
+      return h.children.length===3&&h.querySelectorAll('button').length===1&&getComputedStyle(h).display==='grid'&&
+       a.height>=44&&s.height>=44&&Math.abs(a.top-s.top)<=1&&Math.abs(a.bottom-s.bottom)<=1&&
+       t.bottom<=s.top&&s.right<=a.left&&s.left>=header.left-1&&a.right<=header.right+1&&
+       h.scrollWidth-h.clientWidth<=1&&summary.scrollWidth-summary.clientWidth<=1;
+     }
+     const initialHeader=headerAligned(player.panel);
+     await player.refresh();
      const reference=(tag,cls,parent)=>{const n=E(tag,{class:cls,style:'position:absolute;visibility:hidden'},['Reference']);parent.append(n);return n;};
      const refs={section:reference('section','cbi-section',map),card:reference('div','ifacebox',player.panel),button:reference('button','btn cbi-button',player.panel),label:reference('span','label',player.panel),ad:reference('div','alert-message warning',player.panel)};
      const colorPair=n=>{const c=getComputedStyle(n);return [c.color,c.backgroundColor,c.backgroundImage];};
@@ -69,7 +81,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
 document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.click();
      // Exact device connection states, not playback, service, or API errors.
      const phases={connected:'Connected',connecting:'Disconnected',checking:'Disconnected',reconnecting:'Disconnected',pending:'Disconnected',retrying:'Disconnected',retry:'Disconnected',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
-     const phaseChecks=[];
+     const phaseChecks=[initialHeader,headerAligned(player.panel)];
      // The badge uses the packaged mute glyph only after confirmed TV mute.
      for(const [fields,label,visible] of [
       [{mute_known:true,muted:true},'Muted',true],
@@ -107,6 +119,7 @@ document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.c
       const connection=phase==='undefined'?undefined:phase==='null'?null:phase;
       state.devices=[{...tv,connection,connection_reason:['network_error','auth_error','offline','unavailable','inactive'].includes(phase)?phase:undefined}];await player.refresh();
       const status=q('.sbtv-tv-status'), playback=q('.sbtv-tv-playback'), body=q('.sbtv-live-body');
+      phaseChecks.push(headerAligned(player.panel));
       phaseChecks.push(status.textContent===label && status.dataset.connection===label.toLowerCase() && card===q('.sbtv-live-card') && body.hidden===(phase!=='connected') && body.inert===(phase!=='connected') && (phase==='connected'?playback.textContent.includes('Playing'):playback.style.display==='none'));
       phaseChecks.push(noUpNext(root));
       const badgeStyle=getComputedStyle(status,'::before');
@@ -138,12 +151,14 @@ document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.c
       phaseChecks.push(badge.dataset.playback===kind,badge.classList.contains('label'),style.maskImage.includes(asset),style.animationName==='none',card.scrollWidth-card.clientWidth<=1);
      }
      // A real page loads language before constructing the cards.
-     const localized=runtime.createLivePlayer(()=>{});root.append(localized.panel);state.devices=[tv];await localized.refresh();
+     const localized=runtime.createLivePlayer(()=>{});root.append(localized.panel);phaseChecks.push(headerAligned(localized.panel));state.devices=[tv];await localized.refresh();
+     phaseChecks.push(headerAligned(localized.panel));
+     state.devices=[];await localized.refresh();phaseChecks.push(headerAligned(localized.panel));state.devices=[tv];await localized.refresh();
      phaseChecks.push(statsMatch(localized.panel,[vi['Lifetime statistics'],vi.Advertisement,vi.Skipped,vi.Muted,vi['Video segments']]),noUpNext(localized.panel));
      localized.panel.remove();
      document.documentElement.lang='en';await runtime.loadAppLanguage();
-     for(const issue of ['Object not found','RPC failed']) {failure=issue;await player.refresh();const summary=q('.sbtv-live-summary');phaseChecks.push(!q('.sbtv-live-card')&&summary.textContent.includes(issue==='Object not found'?'Waiting for the service to start.':'Live status unavailable'));}
-     failure=null;state.devices=[];await player.refresh();phaseChecks.push(!q('.sbtv-live-card')&&q('.sbtv-live-summary').textContent.includes('Restart the service to load paired TVs.'));
+     for(const issue of ['Object not found','RPC failed']) {failure=issue;await player.refresh();const summary=q('.sbtv-live-summary');phaseChecks.push(headerAligned(player.panel));phaseChecks.push(!q('.sbtv-live-card')&&summary.textContent.includes(issue==='Object not found'?'Waiting for the service to start.':'Live status unavailable'));}
+     failure=null;state.devices=[];await player.refresh();phaseChecks.push(headerAligned(player.panel));phaseChecks.push(!q('.sbtv-live-card')&&q('.sbtv-live-summary').textContent.includes('Restart the service to load paired TVs.'));
      state.devices=[tv];await player.refresh();
      // Test that changes to theme tokens affect app and native ref equally.
      let tokenCheck=true;if(getComputedStyle(document.documentElement).getPropertyValue('--r-lg').trim() && getComputedStyle(document.documentElement).getPropertyValue('--r').trim()){

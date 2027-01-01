@@ -24,6 +24,8 @@ test_feedback_lifecycle.cjs
 test_live_card_order.cjs
 test_live_poll_lifecycle.cjs
 test_missing_core_service.cjs
+test_native_switch_design.cjs
+test_new_ui_state.cjs
 test_observability.cjs
 test_p3_settings.cjs
 test_category_cas.cjs
@@ -31,6 +33,7 @@ test_global_profiles.cjs
 test_profile_host_transport.cjs
 test_profile_host_lifecycle.cjs
 test_profile_external_refresh.cjs
+test_backup_recovery_dom.cjs
 test_schedule_guard.cjs
 test_tv_profile_selector.cjs
 test_pairing_pending_guard.cjs
@@ -47,6 +50,7 @@ test_ui_refinements.cjs
 """.split())
 BROWSER = frozenset("""
 test_backup_restore_browser.cjs
+test_policy_layout_browser.cjs
 test_add_flow_visual_browser.cjs
 test_diagnostics_activity_browser.cjs
 test_live_context_browser.cjs

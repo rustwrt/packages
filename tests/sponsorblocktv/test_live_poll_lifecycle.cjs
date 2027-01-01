@@ -22,7 +22,12 @@ function fixture(configured=true){
     const api=new Function('E','tr','liveIcon','uci','document','window','getLiveStatus','noticeState','checkCoreDepsFn','updateControlButtons','actionFeedback','clearFeedback','poll','stableText',live+'\n'+performance+'\n'+locking+'\n'+startup+'\nvar dashboardInitializing=true,dashboardWrapper=null,mapNode=null,sbtvCoreReady=false,pairCommitBusy=false; async function checkCoreDeps(){sbtvCoreReady=await checkCoreDepsFn();return sbtvCoreReady;} return {createLivePlayer,startDashboardCheck,bind(w,n){dashboardWrapper=w;mapNode=n;}};')(
         elem,x=>x,()=>elem('icon'),{sections:()=>configured?[{'.name':'tv0',screen_id:'fixtureScreen'}]:[]},doc,win,()=>{calls++;return deferred?new Promise((resolve,reject)=>pending.push({resolve,reject})):Promise.resolve({devices:[]});},(n,msg)=>{n.message=msg;},async()=>true,async()=>true,()=>{},()=>{},poll,(n,t)=>{n.textContent=t;});
     const player=api.createLivePlayer(()=>{},{resolve:()=>({name:'TV'}),update:ds=>received.push(ds.map(d=>d.name))});
-    const summary=player.panel.children[0].children[0].children[1];
+    const header=player.panel.children[0],summary=header.children[1];
+    assert(header.attrs.class.includes('sbtv-live-header'));
+    assert.equal(header.children.length,3,'title, notice and Add TV must be grid siblings');
+    assert.equal(header.children[0].attrs.id,'sbtv-live-title');
+    assert.equal(summary.attrs.class,'sbtv-live-summary');
+    assert.equal(header.children[2].attrs['aria-label'],'Add TV');
     api.bind(wrapper,node);api.startDashboardCheck(wrapper,node,loadingStyle,player);
     return {doc,perf,cells,received,summary,wrapper,player,queue,intervals,pending,defer(){deferred=true;},get calls(){return calls;},get unrelated(){return unrelated;},get removes(){return removes;},async mount(){
         // Initial wrapper/panel are built off-DOM, as in the actual view render.
