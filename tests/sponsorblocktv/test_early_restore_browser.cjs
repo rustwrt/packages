@@ -18,8 +18,8 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
   const q=s=>document.querySelector(s),check=(ok,msg)=>{if(!ok)throw Error(msg);}, tick=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   const wait=async(p,msg)=>{const end=Date.now()+4000;while(Date.now()<end){if(p())return;await new Promise(r=>setTimeout(r,10));}throw Error('wait '+msg);};
-  const id='a'.repeat(32),ticket='b'.repeat(32)+':1',policy={controller_mode:'cooperative',auto_mute_mode:'normal',skip_ads:'1',auto_play:'1',skip_sponsorblock:'1',statistics:'1',early_audio_restore:'0',skip_categories:'sponsor',minimum_skip_length:'0'};
-  const tv={id,config_section:'tv0',name:'Fixture TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Fixture video',author:'Fixture author',position:65,duration:180,position_known:true,volume:32,muted:false,mute_known:true,has_previous:true,has_next:true,controller_count:2,controllers:[{name:'First'},{name:'Second'}],controller_age:3,policy_ready:true,policy_overrides:policy,segments:[{start:60,end:77}],debug_capture_offline_supported:true,snooze:{mode:'off',active:false,remaining_ms:null}};
+  const id='a'.repeat(32),ticket='b'.repeat(32)+':1',policy={controller_mode:'cooperative',auto_mute_mode:'normal',skip_ads:'1',auto_play:'1',skip_sponsorblock:'1',statistics:'1',early_audio_restore:'0',skip_categories:'sponsor',segment_category_modes:['sponsor','selfpromo','intro','outro','music_offtopic','interaction','exclusive_access','preview','filler','hook'].map(k=>k+':'+(k==='sponsor'?'auto':'ignore')).join(','),minimum_skip_length:'0'};
+  const tv={id,config_section:'tv0',name:'Fixture TV',connection:'connected',playback:1,ad_active:false,video_id:'abcdefghijk',title:'Fixture video',author:'Fixture author',position:65,duration:180,position_known:true,volume:32,muted:false,mute_known:true,has_previous:true,has_next:true,controller_count:2,controllers:[{name:'First'},{name:'Second'}],controller_age:3,policy_ready:true,category_edit_epoch:'c'.repeat(32),policy_overrides:policy,segments:[{start:60,end:77}],debug_capture_offline_supported:true,snooze:{mode:'off',active:false,remaining_ms:null}};
   let state={devices:[tv],resources:{cpu_percent:5.6,memory_rss_bytes:5242880}}, resolveSend,resolveStatus,policyReject,commandCalls=0,policyCalls=0,snoozeCalls=0;
   const response=result=>({code:0,stdout:JSON.stringify({v:1,ok:true,result})});
   const fs={exec:(cmd,args)=>{
@@ -47,32 +47,33 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
 
   const btn=label=>[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent.trim()===label);
   btn('TV settings').click();await tick();
-  const auto=q('select[aria-label="Auto mute"]'),early=q('input[aria-label="Restore audio early"]'),row=early.closest('.sbtv-policy-suboption');
-  check(row.closest('.sbtv-policy-row')===auto.closest('.sbtv-policy-row'),'same Auto mute frame');
+  const auto=q('fieldset[aria-label="Auto mute"]'),early=q('input[aria-label="Restore audio early"]'),row=early.closest('.sbtv-policy-suboption');
+  check(row.closest('.sbtv-policy-row')===auto.closest('.sbtv-policy-row'),'same Auto mute frame');check(auto.querySelectorAll('input[type=radio]').length===3&&auto.querySelector('input:checked').value==='normal','native three modes, selected');check([...document.querySelectorAll('.sbtv-policy-row[data-control=switch] input')].length===4&&[...document.querySelectorAll('.sbtv-policy-row[data-control=switch] input')].every(x=>x.getAttribute('role')==='switch'),'four binary policy switches');
   const cb=early.getBoundingClientRect(), lb=early.parentElement.getBoundingClientRect(), rb=row.getBoundingClientRect();check(early.getAttribute('role')==='switch'&&cb.width>=42&&cb.width<=46&&cb.right>=lb.right-2&&rb.width>cb.width*3,'right-aligned accessible switch');
-  const group=q('.sbtv-segment-settings');check(group&&group.textContent.includes('Video segments')&&group.textContent.includes('Segment categories')&&group.textContent.includes('Minimum segment length'),'one shared segment settings frame');
+  const group=q('.sbtv-segment-settings');check(group&&group.textContent.includes('Video segments')&&group.textContent.includes('Segment categories')&&group.querySelector('input[aria-label="Minimum segment length"]'),'one shared segment settings frame');
   check(getComputedStyle(row).display!=='none'&&!early.disabled,'visible in Normal');
   check(!early.checked&&row.textContent.includes('May briefly play advertisement audio'),'default unchecked and warning');
   check(!/default off|m?c ??nh t?t|youtube/i.test(row.textContent),'warning neutral');
   early.click();await wait(()=>policy.early_audio_restore==='1'&&!early.disabled,'checked persisted in Normal');
-  auto.value='aggressive';auto.dispatchEvent(new Event('change'));
+  auto.querySelector('input[value="aggressive"]').click();
   await wait(()=>policy.auto_mute_mode==='aggressive'&&getComputedStyle(row).display!=='none'&&!early.disabled,'visible in Aggressive');
   check(early.checked,'checked retained between enabled modes');
   early.click();await wait(()=>!early.disabled&&q('.sbtv-policy-feedback').textContent.includes('Unable to save'),'rollback on failure');
   check(early.checked&&policy.early_audio_restore==='1','rollback preserves saved true');
-  auto.value='off';auto.dispatchEvent(new Event('change'));await wait(()=>getComputedStyle(row).display==='none','hidden when Off');
-  auto.value='normal';auto.dispatchEvent(new Event('change'));await wait(()=>policy.auto_mute_mode==='normal'&&getComputedStyle(row).display!=='none'&&!early.disabled,'visible again');
+  auto.querySelector('input[value="off"]').click();await wait(()=>getComputedStyle(row).display==='none','hidden when Off');
+  auto.querySelector('input[value="normal"]').click();await wait(()=>policy.auto_mute_mode==='normal'&&getComputedStyle(row).display!=='none'&&!early.disabled,'visible again');
   check(early.checked&&policyCalls===5,'retained preference; five changes, no extra mutation');
   const snooze=q('select[aria-label="Pause automation"]');check(snooze&&snooze.value==='off','snooze supported by new Core');snooze.value='15m';snooze.dispatchEvent(new Event('change'));await wait(()=>!snooze.disabled&&tv.snooze.active,'confirmed snooze accepted');await live.refresh();check(!q('.sbtv-snooze-badge').hidden,'active snooze badge');
   snooze.value='video';snooze.dispatchEvent(new Event('change'));await wait(()=>!snooze.disabled&&snooze.value==='15m','failed video mode rolled back');
   snooze.value='off';snooze.dispatchEvent(new Event('change'));await wait(()=>!snooze.disabled&&!tv.snooze.active,'explicit resume accepted');await live.refresh();check(q('.sbtv-snooze-badge').hidden&&snoozeCalls===3,'resume hides badge, no retries');
   ui.hideModal();
-  delete tv.snooze;delete policy.early_audio_restore;policy.auto_mute_mode='aggressive';
+  delete tv.snooze;delete tv.category_edit_epoch;delete policy.segment_category_modes;delete policy.early_audio_restore;policy.auto_mute_mode='aggressive';
   // Simulate a fresh older-Core view with no new policy capability.
   const old=api.createLivePlayer(()=>{});q('#view').replaceChildren(old.panel);
   await old.refresh();await tick();btn('TV settings').click();await tick();
   const legacy=q('input[aria-label="Restore audio early"]');
   check(legacy.disabled&&legacy.closest('.sbtv-policy-row').textContent.includes('Update Core'),'older Core disabled');
+  check([...q('.sbtv-policy-category').querySelectorAll('input,select')].every(x=>x.disabled),'older Core cannot send stale category changes');
   check(policyCalls===5,'older Core no write');
   ui.hideModal();
   return {width:window.innerWidth,success:true};

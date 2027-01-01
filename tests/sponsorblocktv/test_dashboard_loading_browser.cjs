@@ -56,7 +56,7 @@ const epath=process.env.CHROMIUM_PATH;
       controls:[...q('#sbtv-control-actions').querySelectorAll('button')].every(n=>n.disabled),
       liveName:q('.sbtv-live-placeholder .sbtv-tv-name').textContent,
       noConnection:!live.panel.textContent.match(/Connected|Disconnected|Playing/),
-      addDisabled:live.panel.querySelector('.sbtv-live-header-actions button.cbi-button-action').disabled,
+      addDisabled:live.panel.querySelector('.sbtv-section-header > button.cbi-button-action').disabled,headerButtons:[...live.panel.querySelectorAll('.sbtv-section-header > button')].map(n=>n.textContent.trim()),addHeight:live.panel.querySelector('.sbtv-section-header > button').getBoundingClientRect().height,addInline:getComputedStyle(live.panel.querySelector('.sbtv-section-header > button')).display,
       editLocked:map.inert,
       autoUnknown:setting._sbtvAutoToggle.indeterminate&&setting._sbtvAutoToggle.disabled,
       footerLocked:q('.cbi-page-actions').inert,
@@ -87,7 +87,7 @@ const epath=process.env.CHROMIUM_PATH;
    const {initial:i,timed:t,final:f}=outcome;
    assert.deepEqual(i.labels,['LuCI App','Backend','Core','Architecture']);assert.equal(i.values,4);
    for(const k of ['coreCheck','controls','noConnection','addDisabled','editLocked','autoUnknown','footerLocked','footerVisible','noRpc'])assert.equal(i[k],true,k);
-   assert.equal(i.coreBusy,'true');assert.equal(i.statusBusy,'true');assert.equal(i.enable,'Disable');assert.equal(i.liveName,'Living room TV');assert.equal(i.depCalls,1);assert(i.overflow<=1);
+   assert.deepEqual(i.headerButtons,['Add TV']);assert(i.addHeight>=44);assert(['flex','inline-flex'].includes(i.addInline));assert.equal(i.coreBusy,'true');assert.equal(i.statusBusy,'true');assert.equal(i.enable,'Disable');assert.equal(i.liveName,'Living room TV');assert.equal(i.depCalls,1);assert(i.overflow<=1);
    assert(f.initialized&&f.footerRestored);assert.equal(f.mutations,0);assert.equal(f.footerHeight,i.footerHeight);
    if(variant==='timeout'){assert(t.retry&&t.mapLocked&&t.footerLocked&&t.notice&&t.noDuplicate);assert.equal(t.cardName,'Living room TV');}
    if(variant==='error'){assert(f.mapLocked&&f.footerLocked&&f.checkDisabled&&f.retry);assert.equal(f.coreBusy,null);}

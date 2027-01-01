@@ -3,11 +3,11 @@
 // root restore command. Never expose path/codec/gate arguments via RPC.
 'use strict';
 import * as fs from 'fs';
-import {json_dumps} from './util.uc';
+import {json_dumps,md5_hex} from './util.uc';
 import {validate_snapshot,portable_snapshot} from './backup_model.uc';
 import {validate_journal,digest} from './restore_txn.uc';
 
-const MAX_CONFIG=1048576, MAX_POLICY=4096, MAX_STATS=16384, MAX_STATS_LOCAL=128*1024, MAX_BACKUP=1048576;
+const MAX_CONFIG=1048576, MAX_POLICY=4096, MAX_STATS=16384, MAX_STATS_LOCAL=128*1024, MAX_REGISTRY=1048576, MAX_BACKUP=4*1048576;
 // Journal embeds exact before+after strings; serialized escaping can expand it.
 const MAX_JFILE=12*1048576;
 const NEXT='.sbtv-restore.next';
@@ -61,6 +61,7 @@ function safe_read(path,uid,max){
 }
 function fixed_target(paths,key){
     if(key=='uci-config')return {path:paths.config,max:MAX_CONFIG,parent:fs.dirname(paths.config)};
+    if(key=='profile-registry')return {path:paths.data+'/profiles-v1.json',max:MAX_REGISTRY,parent:paths.data};
     let p=match(key,/^(policy|stats|stats-local):([0-9a-f]{32})$/);
     if(!p)die('Invalid restore target');
     if(p[1]=='stats-local')return {path:paths.data+'/tv-stats-'+p[2]+'.local.json',max:MAX_STATS_LOCAL,parent:paths.data};
@@ -131,13 +132,67 @@ function new_storage(paths,gate,codec,sync,fixture){
         if(read(path,max)!=data)die('Restore verification failed');
         return true;
     }
+    const MAX_PLAN_INPUT=5*1048576+65536,MAX_PLAN_OUTPUT=2*1048576+65536;
+    function profile_plan(request){
+        if(fixture)die('Production planner unavailable in fixture');
+        mutation_guard();protect_private(true);
+        let input=paths.private+'/profiles-plan.input';
+        // This is a fixed root-only staging file under the existing writer
+        // lock. No user-controlled file path or shell argument is accepted.
+        function clear_input(){
+            let s=stat_absent(input);
+            if(s!=null&&(!file_ok(s,paths.uid,MAX_PLAN_INPUT)||!fs.unlink(input)))die('Unsafe profile planner input');
+        }
+        let payload=json_dumps(request);
+        if(!length(payload)||length(payload)>MAX_PLAN_INPUT||!free_ok(paths.private,length(payload)))die('Insufficient restore space');
+        clear_input();
+        let out=null,err=null;
+        try{
+            let f=fs.open(input,'wxe',384);
+            if(!f)die('Profile planner input unavailable');
+            let n=f.write(payload),flushed=f.flush(),closed=f.close();
+            if(n!=length(payload)||!flushed||!closed||read(input,MAX_PLAN_INPUT)!=payload)die('Profile planner input unavailable');
+            let proc=fs.popen('/usr/sbin/sponsorblocktv-core profiles-offline-plan < /etc/sponsorblocktv/restore/profiles-plan.input','r');
+            if(!proc)die('Shared profile planner unavailable');
+            let raw=proc.read(MAX_PLAN_OUTPUT+1),rc=proc.close();
+            if(rc!=0||type(raw)!='string'||!length(raw)||length(raw)>MAX_PLAN_OUTPUT)die('Shared profile planner unavailable');
+            out=json(raw);
+            if(type(out)!='object'||index(['ready','rejected'],out.status)<0)die('Invalid profile planner response');
+        }catch(e){err=e;}
+        clear_input();
+        if(err)die('Shared profile planner unavailable');
+        return out;
+    }
+    if(!fixture){
+        codec.validate_registry=(raw)=>{let r=profile_plan({op:'inspect',current:raw});return r.status=='ready'&&type(r.registry)=='string';};
+        codec.plan_registry=profile_plan;
+    }
+    let verified_registry_images={};
+    function checked_journal(raw){
+        let j=validate_journal(raw);
+        if(j.schema==2){
+            if(type(codec.validate_registry)!='function')die('Shared profile recovery requires compatible Core');
+            let row=filter(j.entries,(e)=>e.key=='profile-registry')[0];
+            if(!row)die('Invalid profile registry image');
+            // validate_journal rechecks both exact digests each read. Cache only
+            // those already validated by the compatible Core in this process.
+            for(let side in ['before','after']){
+                let d=row[side+'_digest'];
+                if(!verified_registry_images[d]){
+                    if(!codec.validate_registry(row[side]))die('Invalid profile registry image');
+                    verified_registry_images[d]=true;
+                }
+            }
+        }
+        return j;
+    }
     function journal(){
         let bytes=read(active,MAX_JFILE);
         if(bytes==null)return null;
-        return validate_journal(json(bytes));
+        return checked_journal(json(bytes));
     }
     function begin(j){
-        j=validate_journal(j);if(!fixture&&j.entries[length(j.entries)-1].before_digest!=j.entries[length(j.entries)-1].after_digest)die('UCI mutation prohibited');mutation_guard();protect_private(true);
+        j=checked_journal(j);if(!fixture&&j.entries[length(j.entries)-1].before_digest!=j.entries[length(j.entries)-1].after_digest)die('UCI mutation prohibited');mutation_guard();protect_private(true);
         if(j.phase!='prepared'||journal()!=null)return false;
         let bytes=json_dumps(j)+'\n';
         // Reserve enough for journal plus next committed marker and largest
@@ -148,7 +203,7 @@ function new_storage(paths,gate,codec,sync,fixture){
     function commit(){
         if(!protect_private(false))return false;mutation_guard();let old=read(active,MAX_JFILE);
         if(old==null)return false;
-        let j=validate_journal(json(old));
+        let j=checked_journal(json(old));
         if(j.phase!='prepared')return false;
         j.phase='committed';
         return atomic_write(active,MAX_JFILE,digest(old),json_dumps(j)+'\n');
@@ -183,23 +238,49 @@ function new_storage(paths,gate,codec,sync,fixture){
         }
         return atomic_write(t.path,t.max,expected,after);
     }
-    function write_snapshot(s){
-        s=validate_snapshot(s);if(s.mode!='local-private')die('Invalid local backup');
-        mutation_guard();protect_private(true);
-        if(journal()!=null)die('Restore pending');
-        let bytes=json_dumps(s)+'\n',old=read(backup,MAX_BACKUP);
-        if(old!=null){let previous=validate_snapshot(json(old));if(previous.mode!='local-private')die('Invalid existing backup');}
-        return atomic_write(backup,MAX_BACKUP,digest(old),bytes);
+    function validate_private_snapshot(s,allow_missing){
+        if(allow_missing!=null&&!match(allow_missing,/^[0-9a-f]{32}$/))die('Invalid repair target');
+        if(s?.schema!=3)return validate_snapshot(s);
+        if(type(s)!='object'||length(keys(s))!=5||s.mode!='local-private'||type(s.registry)!='string'||
+            !length(s.registry)||length(s.registry)>MAX_REGISTRY||type(codec.plan_registry)!='function')die('Invalid shared profile backup');
+        for(let k in ['schema','mode','created_at','registry','devices'])if(index(keys(s),k)<0)die('Invalid shared profile backup');
+        let base=validate_snapshot({schema:2,mode:s.mode,created_at:s.created_at,devices:s.devices});
+        let check=codec.plan_registry({op:'inspect',current:s.registry});
+        if(check.status!='ready'||type(check.tv_ids)!='array'||length(check.tv_ids)>64||type(check.revision)!='string')die('Invalid shared profile registry');
+        // A registry may retain inactive rows; only currently paired rows have
+        // exact raw Screen-ID metadata, and every paired row must exist.
+        for(let d in base.devices){let id=md5_hex(d.screen_id);if(index(check.tv_ids,id)<0&&id!=allow_missing)die('Missing profile binding');}
+        return {schema:3,mode:base.mode,created_at:base.created_at,registry:s.registry,devices:base.devices};
     }
-    function read_snapshot(){
-        if(!protect_private(false))return null;
+    function decode_current(raw,allow_missing){
+        let base=codec.decode_current(raw),target=fixed_target(paths,'profile-registry'),registry=read(target.path,target.max);
+        if(registry==null)return base;
+        return validate_private_snapshot({schema:3,mode:base.mode,created_at:base.created_at,registry,devices:base.devices},allow_missing);
+    }
+    function write_snapshot(s,expected){
+        s=validate_private_snapshot(s);if(s.mode!='local-private')die('Invalid local backup');
+        if(type(expected)!='string'||(expected!='absent'&&!match(expected,/^sha256:[0-9a-f]{64}$/)))die('Invalid backup revision');
+        mutation_guard();
+        // Check the exact consented snapshot before mkdir/staging/rename.
+        let current=read_snapshot_state();
+        if(current.revision!=expected)return false;
+        protect_private(true);
+        if(journal()!=null)die('Restore pending');
+        let bytes=json_dumps(s)+'\n';
+        // The atomic writer checks the SAME expected revision immediately
+        // before rename, not a newer revision silently read at create time.
+        return atomic_write(backup,MAX_BACKUP,expected,bytes);
+    }
+    function read_snapshot_state(){
+        if(!protect_private(false))return {snapshot:null,revision:'absent'};
         if(journal()!=null)die('Restore pending');
         let bytes=read(backup,MAX_BACKUP);
-        if(bytes==null)return null;
-        let s=validate_snapshot(json(bytes));
+        if(bytes==null)return {snapshot:null,revision:'absent'};
+        let s=validate_private_snapshot(json(bytes));
         if(s.mode!='local-private')die('Invalid local backup');
-        return s; // PRIVATE root process only
+        return {snapshot:s,revision:digest(bytes)}; // PRIVATE root process only
     }
+    function read_snapshot(){return read_snapshot_state().snapshot;}
     function export_profiles(){
         let s=read_snapshot();
         if(s==null)return null;
@@ -216,8 +297,8 @@ function new_storage(paths,gate,codec,sync,fixture){
     return {
         locked:function(){return gate.locked();},
         read:function(key){protect_private(false);let t=fixed_target(paths,key);return read(t.path,t.max);},
-        decode_current:codec.decode_current,render_config:codec.render_config,check_config:codec.check_config,
-        journal:function(){if(!protect_private(false))return null;return journal();},begin,commit,clear,cas,write_snapshot,read_snapshot,export_profiles
+        decode_current,validate_snapshot:validate_private_snapshot,plan_registry:codec.plan_registry,render_config:codec.render_config,check_config:codec.check_config,
+        journal:function(){if(!protect_private(false))return null;return journal();},begin,commit,clear,cas,write_snapshot,read_snapshot,read_snapshot_state,export_profiles
     };
 }
 // Production scope is deliberately fixed default data_dir; reject custom

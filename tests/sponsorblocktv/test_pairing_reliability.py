@@ -10,9 +10,10 @@ ROOT=Path(__file__).resolve().parents[2]
 LIB=ROOT/'utils/sponsorblocktv/files/ucode/lib'
 UCODE=os.environ.get('UCODE') or shutil.which('ucode')
 
-FS=r'''let calls=[], show='', commit_rc=0, event_rc=0;
+FS=r'''let calls=[], show='', commit_rc=0, event_rc=0, delta=[], pending=0;
 let stderr={write:(text)=>{}};
-function reset(text, commit, event){calls=[];show=text;commit_rc=commit;event_rc=event;}
+function reset(text, commit, event){calls=[];show=text;commit_rc=commit;event_rc=event;delta=[];pending=0;}
+function pending_at(stage){pending=stage;}
 function mkdir(path,mode){push(calls,'lock');return true;}
 function rmdir(path){push(calls,'unlock');return true;}
 function chmod(path,mode){push(calls,'chmod');return true;}
@@ -30,7 +31,13 @@ function popen(cmd,mode){
  let text='', rc=0;
  push(calls,cmd);
  if(index(cmd,"'show'")>=0)text=show;
- else if(index(cmd,"'add'")>=0)text='tvnew';
+ else if(index(cmd,"'add'")>=0){text='tvnew';push(delta,'sponsorblocktv.tvnew=device');}
+ else if(index(cmd,"'set'")>=0){let m=match(cmd,/'sponsorblocktv\.tvnew\.([A-Za-z0-9_]+)=/);if(m)push(delta,'sponsorblocktv.tvnew.'+m[1]+'=fixture');}
+ else if(index(cmd,"'changes'")>=0){
+  if(pending==1)text="sponsorblocktv.other.enabled='0'\n";
+  else if(index(cmd,"'-X'")>=0)text=join('\n',delta)+(pending==2?"\nsponsorblocktv.other.enabled='0'":'');
+ }
+ else if(index(cmd,"'revert'")>=0)delta=[];
  else if(index(cmd,"'commit'")>=0)rc=commit_rc;
  else if(index(cmd,'/etc/init.d/sponsorblocktv reload running-only')==0)rc=event_rc;
  else if(index(cmd,'cast-bridge interfaces')>=0)text='{"ipv4":["192.168.1.1"]}';
@@ -38,7 +45,7 @@ function popen(cmd,mode){
  else if(index(cmd,'engine verify')>=0){if(!getenv('TEST_VERIFY'))die('unexpected verification in ambiguity rejection');text=getenv('TEST_VERIFY');}
  return {read:(kind)=>text,close:()=>rc};
 }
-export {calls,stderr,reset,mkdir,rmdir,chmod,lstat,readfile,lsdir,writefile,rename,unlink,popen};
+export {calls,stderr,reset,pending_at,mkdir,rmdir,chmod,lstat,readfile,lsdir,writefile,rename,unlink,popen};
 '''
 
 @unittest.skipUnless(UCODE,'native ucode not available')
@@ -50,7 +57,7 @@ class PairingReliability(unittest.TestCase):
             (tmp/name).write_text(body)
         # The production pair store now acquires a shared writer-admission
         # guard. Exercise lock/release order while forbidding real /var/run.
-        (tmp/'restore_gate.uc').write_text("import * as fs from 'fs'; function writer_enter(){let closed=false;push(fs.calls,'lock');return {close:()=>{if(closed)die('guard closed twice');closed=true;push(fs.calls,'unlock');}};} function production_gate(){die('backup gate forbidden in pairing fixture');} export {writer_enter,production_gate};")
+        (tmp/'restore_gate.uc').write_text("import * as fs from 'fs'; function writer_enter(){let closed=false;push(fs.calls,'lock');return {close:()=>{if(closed)die('guard closed twice');closed=true;push(fs.calls,'unlock');}};} function production_gate(){die('backup gate forbidden in pairing fixture');} function journal_pending(){die('journal forbidden in pairing fixture');} export {writer_enter,production_gate,journal_pending};")
         (tmp/'restore_fs.uc').write_text("function production_storage(){die('backup storage forbidden in pairing fixture');} export {production_storage};")
         (tmp/'restore_codec.uc').write_text("function make_codec(){die('backup codec forbidden in pairing fixture');} export {make_codec};")
         (tmp/'staged_restore.uc').write_text("function prepare_portable_staged(){die('unexpected portable import');} function prepare_repair_staged(){die('unexpected repair');} function execute_staged(){die('unexpected restore');} export {prepare_portable_staged,prepare_repair_staged,execute_staged};")
@@ -79,6 +86,13 @@ let real=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:' L
 if(real.name!='Living Room TV'||real.name_source!='youtube')die('reported name');
 let generic=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:'YouTube on TV'}});
 if(generic.name_source!='generic')die('generic name');
+for(let name in ['TV',' tv ','YouTube TV']){
+ let plain=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:name}});
+ if(plain.name!='TV'||plain.name_source!='generic')die('generic TV alias');
+ let named=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:name,screenName:'Phòng khách'}});
+ if(named.name!='Phòng khách'||named.name_source!='youtube')die('generic alias must not conflict');
+}
+
 for(let name in [null,'',12,'\n\t']){
  let missing=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:name}});
  if(missing.name!='TV'||missing.name_source!='default')die('fallback');
@@ -90,6 +104,12 @@ if(conflict.name!='TV'||conflict.name_source!='default')die('conflicting aliases
 let model=normalize_pair_response({name:'Outer name',screen:{screenId:'screen_fixture_123',model:'Model X',manufacturer:'Vendor'}});
 if(model.name!='TV'||model.name_source!='default')die('unbound/model data');
 let longname='';for(let i=0;i<201;i++)longname+='x';
+let multi='';for(let i=0;i<66;i++)multi+='ế';
+let limit=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:multi+'é'}});
+if(limit.name!=multi+'é'||limit.name_source!='youtube')die('exactly 200 UTF-8 bytes');
+let too_long=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:multi+'ế'}});
+if(too_long.name!='TV'||too_long.name_source!='default')die('201 UTF-8 bytes');
+
 for(let name in [longname,'a\nb','a\tb']){
  let invalid=normalize_pair_response({screen:{screenId:'screen_fixture_123',name:name}});
  if(invalid.name!='TV'||invalid.name_source!='default')die('invalid name');
@@ -152,6 +172,29 @@ check(failed && index(fs.calls,event)<0&&length(filter(fs.calls,x=>x=='unlock'))
 printf('PASS');
 ''')
 
+    def test_confirmed_pair_does_not_commit_unrelated_cli_changes(self):
+        self.run_fixture(r'''
+'use strict';
+import * as store from './pair_store.uc';
+import * as fs from 'fs';
+let old="sponsorblocktv.tv=device\nsponsorblocktv.tv.screen_id='screen_old_123'\nsponsorblocktv.tv.name='TV'\n";
+let commit="'uci' 'commit' 'sponsorblocktv'", revert="'uci' 'revert' 'sponsorblocktv.tvnew'";
+function check(v,msg){if(!v)die(msg);}
+fs.reset(old,0,0);
+let saved=store.store_confirmed_device('screen_new_123','Room','custom','120');
+check(saved.changed&&index(fs.calls,commit)>=0&&index(fs.calls,"'uci' 'set' 'sponsorblocktv.tvnew.offset=120'")>=0,'scoped confirmed commit');
+for(let stage in [1,2]){
+ fs.reset(old,0,0);fs.pending_at(stage);let denied=false;
+ try{store.store_confirmed_device('screen_new_123','Room','custom','120');}catch(e){denied=e.message=='Pending configuration changes';}
+ check(denied&&index(fs.calls,commit)<0,'pending delta blocks commit');
+ check((index(fs.calls,revert)>=0)==(stage==2),'revert only own new staged section');
+}
+fs.reset(old,0,0);let denied=false;
+try{store.store_confirmed_device('screen_old_123','Room','custom','0');}catch(e){denied=e.message=='Screen ID already registered';}
+check(denied&&index(fs.calls,commit)<0,'concurrent duplicate blocked');
+printf('PASS');
+''')
+
     def test_stored_name_provenance_and_automatic_rename_guard(self):
         self.run_fixture(r'''
 'use strict';
@@ -174,6 +217,25 @@ check(r.changed && index(fs.calls,"'uci' 'set' 'sponsorblocktv.tv.name_source=cu
 fs.reset(old,0,0);
 let failed=false;try{store.store_device_result('', 'screen_new_123','TV','invalid');}catch(e){failed=true;}
 check(failed && index(fs.calls,"'uci' 'commit' 'sponsorblocktv'")<0,'invalid source never commits');
+printf('PASS');
+''')
+
+    def test_duplicate_tv_name_keeps_complete_utf8_codepoints(self):
+        self.run_fixture(r'''
+'use strict';
+import {unique_device_name} from './pair_store.uc';
+let multi='', emoji='', ascii='';
+for(let i=0;i<66;i++)multi+='ế';
+for(let i=0;i<50;i++)emoji+='📺';
+for(let i=0;i<200;i++)ascii+='a';
+for(let sample in [{base:multi+'é',prefix:substr(multi,0,195)},{base:emoji,prefix:substr(emoji,0,196)},{base:ascii,prefix:substr(ascii,0,197)}]){
+ let rows=[{name:'original',type:'device',options:{name:sample.base,screen_id:'screen_original'}}];
+ let allocated=unique_device_name(rows,sample.base,'');
+ if(allocated!=sample.prefix+' #2'||length(allocated)>200)die('UTF-8 suffix boundary');
+ push(rows,{name:'second',type:'device',options:{name:allocated,screen_id:'screen_second'}});
+ if(unique_device_name(rows,sample.base,'')!=sample.prefix+' #3')die('second duplicate');
+ if(unique_device_name(rows,sample.base,'original')!=sample.base)die('exclude existing target');
+}
 printf('PASS');
 ''')
 
@@ -337,6 +399,101 @@ export {refresh_auth,pair_with_code};
             for invalid in [['--screen','screen_fixture_01'],['--list','--screen','bad'],['--list','--screen','screen_fixture_01','--code','123456789012'],['--list','--screen','screen_fixture_01','--name','Evil'],['--list','--screen','screen_fixture_01','--section','tv']]:
                 bad=subprocess.run(args+invalid,cwd=tmp,capture_output=True,text=True,timeout=10)
                 self.assertEqual(bad.returncode,2,bad.stdout+bad.stderr);self.assertNotIn('PRIVATE_FIXTURE_TOKEN',bad.stdout+bad.stderr)
+
+
+    def test_transfer_cli_binds_fresh_provider_response_before_gate(self):
+        # Exercise actual CLI, no network, real TV, UCI or real filesystem writes.
+        # Planners are checked separately against actual staged modules.
+        acl=json.loads((ROOT/'luci/luci-app-sponsorblocktv/root/usr/share/rpcd/acl.d/luci-app-sponsorblocktv.json').read_text())['luci-app-sponsorblocktv']
+        self.assertIn('/usr/sbin/sponsorblocktv-pair --code *',acl['write']['file'])
+        self.assertNotIn('/usr/sbin/sponsorblocktv-pair --code *',acl['read']['file'])
+        with tempfile.TemporaryDirectory() as folder:
+            tmp=Path(folder);self.setup_fixture(tmp)
+            (tmp/'pair.uc').write_text((LIB.parent/'sponsorblocktv-pair').read_text().replace('/usr/lib/sponsorblocktv/','./'))
+            (tmp/'uloop.uc').write_text('return {init:()=>{},run:()=>{},end:()=>{}};')
+            (tmp/'pair_store.uc').write_text("function store_device(){die('transfer must not call UCI store');} export {store_device};")
+            (tmp/'sponsorblock.uc').write_text(r'''
+let calls=0;
+function refresh_auth(){die('no second lookup');}
+function pair_with_code(code,ok,fail){
+ if(++calls!=1||code!='123456789012')die('unexpected lookup');
+ if(getenv('TEST_PAIR')=='expired')return fail('private fixture error');
+ ok({screen_id:getenv('TEST_PAIR')=='wrong'?'screen_other_01':'screen_target_01',
+     lounge_token:getenv('TEST_PAIR')=='no-token'?null:'PRIVATE_FIXTURE_TOKEN'});
+}
+export {refresh_auth,pair_with_code};
+''')
+            (tmp/'restore_gate.uc').write_text(r'''
+function production_gate(){
+ if(getenv('TEST_PAIR')!='valid')die('unverified gate access');
+ return {release:()=>{}};
+}
+function journal_pending(){return getenv('TEST_PLAN')=='pending';}
+export {production_gate,journal_pending};
+''')
+            (tmp/'restore_fs.uc').write_text("function production_storage(){return {};} export {production_storage};")
+            (tmp/'restore_codec.uc').write_text("function make_codec(){return {};} export {make_codec};")
+            (tmp/'staged_restore.uc').write_text(r'''
+function verify(target){
+ if(target!='screen_target_01')die('unbound identity');
+ if(getenv('TEST_PLAN')=='pending')die('pending journal must not plan');
+ if(getenv('TEST_PLAN')=='missing')die('Pair target first');
+ if(getenv('TEST_PLAN')=='occupied')die('Target already has data');
+ return {ok:true};
+}
+function prepare_portable_staged(p,id,io){return verify(id);}
+function prepare_repair_staged(old,id,io){if(old!='screen_source_01')die('invalid source');return verify(id);}
+function execute_staged(p,io){if(!p.ok)die('missing plan');return {status:'restored'};}
+export {prepare_portable_staged,prepare_repair_staged,execute_staged};
+''')
+            args=[UCODE,'-L',str(tmp),'--',str(tmp/'pair.uc'),'--code','123456789012']
+            target=['--target-screen','screen_target_01']
+            for transfer in [['--repair-from','screen_source_01']]:
+                for provider,plan,status,rc in [
+                    ('wrong','','target-mismatch',1),('no-token','','pairing-failed',1),
+                    ('expired','','pairing-failed',1),('valid','pending','recovery-required',1),
+                    ('valid','missing','pairing-required',1),('valid','occupied','target-has-data',1),
+                    ('valid','','restored',0)]:
+                    run=subprocess.run(args+target+transfer,cwd=tmp,capture_output=True,text=True,timeout=10,
+                        env={**os.environ,'TEST_PAIR':provider,'TEST_PLAN':plan})
+                    self.assertEqual(run.returncode,rc,run.stdout+run.stderr)
+                    self.assertEqual(json.loads(run.stdout),{'status':status})
+                    self.assertNotIn('PRIVATE_FIXTURE_TOKEN',run.stdout+run.stderr)
+                    self.assertNotIn('screen_target_01',run.stdout+run.stderr)
+                    self.assertNotIn('123456789012',run.stdout+run.stderr)
+                legacy=subprocess.run(args+transfer,cwd=tmp,capture_output=True,text=True,timeout=10)
+                self.assertEqual(legacy.returncode,2,legacy.stdout+legacy.stderr)
+            removed=subprocess.run(args+target+['--import-profile','{}'],cwd=tmp,capture_output=True,text=True,timeout=10)
+            self.assertEqual(removed.returncode,2,removed.stdout+removed.stderr)
+
+    def test_confirm_screen_rechecks_identity_before_scoped_store(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tmp=Path(folder);self.setup_fixture(tmp)
+            (tmp/'sponsorblocktv-pair.uc').write_text((LIB.parent/'sponsorblocktv-pair').read_text().replace('/usr/lib/sponsorblocktv/','./'))
+            (tmp/'uloop.uc').write_text('return {init:()=>{},run:()=>{},end:()=>{}};')
+            (tmp/'sponsorblock.uc').write_text(r'''
+function refresh_auth(id,ok,fail){ok({screen_id:getenv('TEST_MISMATCH')?'wrong_fixture_01':id,name:'Reported TV',name_source:'youtube',lounge_token:getenv('TEST_NO_TOKEN')?'':'PRIVATE_FIXTURE_TOKEN'});}
+function pair_with_code(){die('unexpected second code lookup');}
+export {refresh_auth,pair_with_code};
+''')
+            (tmp/'pair_store.uc').write_text(r'''
+function store_confirmed_device(id,name,source,offset){
+ if(id!='screen_fixture_01'||name!='Reported TV'||source!='youtube'||offset!='120')die('wrong scoped arguments');
+ return {changed:true,activation:'stopped'};
+}
+export {store_confirmed_device};
+''')
+            args=[UCODE,'-L',str(tmp),'--',str(tmp/'sponsorblocktv-pair.uc'),'--confirm-screen','screen_fixture_01','--name','Reported TV','--offset','120']
+            good=subprocess.run(args,cwd=tmp,capture_output=True,text=True,timeout=10)
+            self.assertEqual(good.returncode,0,good.stdout+good.stderr)
+            self.assertEqual(json.loads(good.stdout),{'status':'added','activation':'stopped'})
+            for flag in ['TEST_MISMATCH','TEST_NO_TOKEN']:
+                bad=subprocess.run(args,cwd=tmp,capture_output=True,text=True,timeout=10,env={**os.environ,flag:'1'})
+                self.assertEqual(bad.returncode,1);self.assertEqual(json.loads(bad.stdout),{'status':'unverified'})
+                self.assertNotIn('PRIVATE_FIXTURE_TOKEN',bad.stdout+bad.stderr)
+            for invalid in [args+['--section','other'],args[:-1]+['10001'],args[:-3]+['bad\nname','--offset','120']]:
+                bad=subprocess.run(invalid,cwd=tmp,capture_output=True,text=True,timeout=10)
+                self.assertEqual(bad.returncode,2)
 
     def test_scan_name_override_requires_fresh_completed_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:

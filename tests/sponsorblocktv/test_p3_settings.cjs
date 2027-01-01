@@ -7,6 +7,7 @@ const rev='a'.repeat(32)+':0';
 const good={revision:rev,undo_available:true,profiles:[{name:'Hồ sơ TV',policies:{secret:'not displayed'}}],schedule:{enabled:true,windows:[{days:1,start:1320,end:120}]},schedule_status:{valid:true,paused:false}};
 assert.deepStrictEqual(snapshot(good),{revision:rev,undo_available:true,names:['Hồ sơ TV'],schedule:good.schedule,valid:true,paused:false});
 assert(!JSON.stringify(snapshot(good)).includes('secret'));
+assert.deepEqual(snapshot({...good,presets:['balanced','aggressive','monitor']}).presets,['balanced','aggressive','monitor']);for(const presets of [[],['balanced','monitor','aggressive'],['balanced','aggressive','monitor','raw'],[['balanced'],'aggressive','monitor']])assert.equal(snapshot({...good,presets}),null);
 for(let m=0;m<1440;m++)assert.strictEqual(minute(time(m)),m);
 for(const v of ['24:00','00:60','9:00','12:34x',' 12:30','',null])assert.strictEqual(minute(v),null);
 for(const v of [-1,1440,1.5,null])assert.strictEqual(time(v),'');

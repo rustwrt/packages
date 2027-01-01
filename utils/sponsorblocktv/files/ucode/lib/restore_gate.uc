@@ -73,4 +73,23 @@ function production_gate(writers_ready){
     return {writers_ready:true,locked:()=>active,
         confirm_absent:()=>active&&service_absent()&&uci_clean(),release};
 }
-export {production_gate,writer_enter,journal_pending};
+function stopped_policy_enter(){
+    // Only a sidecar write, not a generic restore / UCI mutation.
+    if(fs.stat('/proc/self')?.uid!=0||!service_absent()||!uci_clean())die('TV service changed; reopen settings');
+    let locks=[];
+    function release(){for(let f in reverse(locks))f.close();locks=[];}
+    try{
+        push(locks,acquire(LIFECYCLE));
+        if(absent('/var/run/sponsorblocktv-uninstall')!=null)die('TV service changed; reopen settings');
+        let s=absent(RUN);
+        if(s==null){if(!fs.mkdir(RUN,448))die('TV service changed; reopen settings');s=absent(RUN);}
+        if(s==null||s.type!='directory'||s.uid!=0||s.mode!=448)die('TV service changed; reopen settings');
+        // The native supervisor takes a shared activation lock BEFORE loading
+        // policy and retains that descriptor across exec. Exclusive lock
+        // therefore fences a concurrent engine start, even if procd changes.
+        push(locks,acquire(ACTIVATION));push(locks,acquire(CONFIG));
+        if(!service_absent()||!uci_clean()||journal_pending())die('TV service changed; reopen settings');
+        return {close:release};
+    }catch(e){release();die('TV service changed; reopen settings');}
+}
+export {production_gate,writer_enter,journal_pending,stopped_policy_enter};

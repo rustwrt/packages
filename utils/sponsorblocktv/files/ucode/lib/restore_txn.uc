@@ -7,6 +7,7 @@ import {validate_policy,validate_stats} from './config.uc';
 import {md5_hex,sha256_hex,json_dumps} from './util.uc';
 const MAX_SNAPSHOT=1048576;
 const MAX_CONFIG=1048576;
+const MAX_REGISTRY=1048576;
 const MAX_POLICY=4096;
 const MAX_STATS=16384;
 // Match Core LocalHistory retention/read ceiling. Opaque private before-image
@@ -20,6 +21,7 @@ function exact(obj,fields){
 }
 function limit_for(key){
     if(key=='uci-config')return MAX_CONFIG;
+    if(key=='profile-registry')return MAX_REGISTRY;
     if(type(key)=='string'&&match(key,/^policy:[0-9a-f]{32}$/))return MAX_POLICY;
     if(type(key)=='string'&&match(key,/^stats:[0-9a-f]{32}$/))return MAX_STATS;
     if(type(key)=='string'&&match(key,/^stats-local:[0-9a-f]{32}$/))return MAX_STATS_LOCAL;
@@ -27,7 +29,7 @@ function limit_for(key){
 }
 function image(key,data){
     let max=limit_for(key);
-    if(data==null){if(key=='uci-config')die('Missing app config');return null;}
+    if(data==null){if(key=='uci-config'||key=='profile-registry')die('Missing required restore image');return null;}
     if(type(data)!='string'||!length(data)||length(data)>max)die('Invalid transaction image');
     return data;
 }
@@ -56,7 +58,7 @@ function record(key,before,after){
 }
 function validate_journal(j){
     exact(j,['schema','phase','entries','counts']);
-    if(j.schema!=1||index(['prepared','committed'],j.phase)<0||type(j.entries)!='array'||length(j.entries)>MAX_ENTRIES)die('Invalid transaction');
+    if(index([1,2],j.schema)<0||index(['prepared','committed'],j.phase)<0||type(j.entries)!='array'||length(j.entries)>MAX_ENTRIES)die('Invalid transaction');
     exact(j.counts,['add','update','remove']);
     for(let k in ['add','update','remove'])if(type(j.counts[k])!='int'||j.counts[k]<0||j.counts[k]>64)die('Invalid transaction');
     if(j.counts.add+j.counts.update>64)die('Invalid transaction');
@@ -65,6 +67,7 @@ function validate_journal(j){
         let e=j.entries[i];
         exact(e,['key','before','after','before_digest','after_digest']);
         limit_for(e.key);
+        if(e.key=='profile-registry'&&j.schema!=2)die('Invalid transaction schema');
         if(seen[e.key]||(e.key=='uci-config'&&i!=length(j.entries)-1))die('Invalid transaction ordering');
         seen[e.key]=true;
         image(e.key,e.before);image(e.key,e.after);valid_sidecar(e.key,e.before);valid_sidecar(e.key,e.after);
@@ -73,11 +76,12 @@ function validate_journal(j){
         if(bytes>MAX_JOURNAL_BYTES)die('Transaction too large');
     }
     if(!seen['uci-config'])die('Missing configuration guard');
+    if(j.schema==2&&!seen['profile-registry'])die('Missing profile registry guard');
     return j;
 }
 function same_plan(a,b,phase){
     b=validate_journal(b);
-    if(b.phase!=phase||length(a.entries)!=length(b.entries))return false;
+    if(b.schema!=a.schema||b.phase!=phase||length(a.entries)!=length(b.entries))return false;
     for(let k in ['add','update','remove'])if(a.counts[k]!=b.counts[k])return false;
     for(let i=0;i<length(a.entries);i++){
         let x=a.entries[i],y=b.entries[i];

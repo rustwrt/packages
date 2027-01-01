@@ -6,6 +6,19 @@
 
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
 import * as config from '/usr/lib/sponsorblocktv/config.uc';
+import * as fs from 'fs';
+
+function shared_profile_marker(cfg,dir){
+    config.validate_data_dir(dir);
+    fs.error();let registry=fs.lstat(dir+'/profiles-v1.json');
+    if(registry==null&&fs.error()!='No such file or directory')die('Shared profiles storage unavailable');
+    let capable=false;
+    try{let p=fs.popen('/usr/sbin/sponsorblocktv-core profiles-offline-capable','r');if(p){let out=p.read(16),rc=p.close();capable=rc==0&&util.trim(out||'')=='1';}}catch(e){}
+    if(registry!=null&&!capable)die('Shared profiles require compatible Core');
+    // New registry activation is limited to the existing supported private
+    // Backup/Restore data directory. Existing registries remain authoritative.
+    if(capable&&(registry!=null||dir=='/etc/sponsorblocktv/data'))cfg.shared_profiles_schema=1;
+}
 
 function main(argv) {
 	if(length(argv)>1){util.error('write-config','Expected at most one data directory');return 2;}
@@ -25,7 +38,7 @@ function main(argv) {
 	}
 
 	let cfg,path;
-	try{cfg=config.build_config(config.parse_uci_show(text));config.validate_runtime_config(cfg,true);path=config.write_config(cfg,data_dir);}
+	try{cfg=config.build_config(config.parse_uci_show(text));config.validate_runtime_config(cfg,true);shared_profile_marker(cfg,data_dir);path=config.write_config(cfg,data_dir);}
 	catch(e){util.error('write-config','Configuration rejected: '+e);return 1;}
 	util.info('write-config', sprintf('Wrote %s (%d device(s))', path, length(cfg.devices)));
 	return 0;

@@ -35,10 +35,10 @@ class BackupRestore(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stderr+r.stdout)
         return r.stdout
     def test_staged_restore_and_privacy(self):
-        self.assertIn('13 tests PASS',self.run_native('test_staged.uc'))
+        self.assertIn('18 tests PASS',self.run_native('test_staged.uc'))
     def test_local_history_files_and_recovery(self):
         out=self.run_native('test_local_history_fs.uc',str(self.work))
-        self.assertEqual(out.count('PASS '),3,out)
+        self.assertEqual(out.count('PASS '),4,out)
     def test_native_gate_fixed_commands_and_empty_delta(self):
         source=(LIB/'restore_gate.uc').read_text()
         # The installed function accepts a fixed selector, never user shell input.
@@ -46,7 +46,8 @@ class BackupRestore(unittest.TestCase):
         self.assertIn("out!=null&&length(out)==0",source)
         self.assertNotIn("fs.popen(args",source)
         source=source.replace("/sbin/uci -q changes sponsorblocktv", "/bin/true")
-        source=source.replace("export {production_gate,writer_enter,journal_pending};", "export {production_gate,writer_enter,journal_pending,fixed_output,uci_clean};")
+        self.assertEqual(source.count("export {production_gate,writer_enter,journal_pending,stopped_policy_enter};"),1)
+        source=source.replace("export {production_gate,writer_enter,journal_pending,stopped_policy_enter};", "export {production_gate,writer_enter,journal_pending,stopped_policy_enter,fixed_output,uci_clean};")
         module=self.d/'gate_fixture.uc';module.write_text(source)
         (self.d/'gate_test.uc').write_text("import {fixed_output,uci_clean} from './gate_fixture.uc'; if(!uci_clean()||fixed_output('unknown')!=null)die('clean gate failed');print('GATE_EMPTY_PASS');")
         self.assertIn('GATE_EMPTY_PASS',self.run_native('gate_test.uc'))
@@ -55,6 +56,6 @@ class BackupRestore(unittest.TestCase):
         self.assertIn('GATE_DIRTY_REJECT_PASS',self.run_native('gate_test.uc'))
     def test_actual_pair_arguments(self):
         source=(ROOT/'utils/sponsorblocktv/files/ucode/sponsorblocktv-pair').read_text()
-        start=source.index('function parse_args('); end=source.index('function main(',start)
+        start=source.index('function parse_args('); end=source.index('// Explicit target chosen',start)
         (self.d/'pair_args.uc').write_text(source[start:end]+(FIXTURES/'pair_assertions.uc').read_text())
-        self.assertIn('7 pair argument cases PASS',self.run_native('pair_args.uc'))
+        self.assertIn('18 pair argument cases PASS',self.run_native('pair_args.uc'))

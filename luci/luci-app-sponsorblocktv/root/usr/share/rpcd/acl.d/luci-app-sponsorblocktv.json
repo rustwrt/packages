@@ -54,6 +54,12 @@
         "/usr/sbin/sponsorblocktv-command status *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-command profiles-list": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command profiles-get *": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-command settings-get *": [
           "exec"
         ],
@@ -79,6 +85,9 @@
           "exec"
         ],
         "/etc/init.d/sponsorblocktv start": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-pair --confirm-screen *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-pair --code *": [
@@ -123,6 +132,18 @@
         "/usr/sbin/sponsorblocktv-command settings-reset *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-command profiles-create *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command profiles-update *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command profiles-delete *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command profiles-assign *": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-command settings-profile-save *": [
           "exec"
         ],
@@ -147,6 +168,9 @@
         "/usr/sbin/sponsorblocktv-backup create": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-backup create *": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-backup preview": [
           "exec"
         ],
@@ -154,9 +178,6 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-backup recover": [
-          "exec"
-        ],
-        "/usr/sbin/sponsorblocktv-backup export-portable": [
           "exec"
         ]
       },

@@ -12,6 +12,8 @@ on:
       - 'net/**'
       - 'utils/**'
       - 'repository/config/**'
+      - 'tests/sponsorblocktv/**'
+      - 'tests/ci/test_sponsorblocktv_preflight.py'
   workflow_dispatch:
     inputs:
       build_packages:
@@ -81,7 +83,6 @@ jobs:
           # signs the published OPKG/APK repository indexes.
           echo "Feed index signing belongs to rustwrt/rustwrt-site"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'workflow_dispatch' && inputs.recover_from != ''
         with:
           persist-credentials: false
       - name: Wait for failed source to become terminal before reading stable
@@ -104,6 +105,13 @@ jobs:
           path: ${{ runner.temp }}/intent/intent.json
           if-no-files-found: error
           retention-days: 14
+      # Fail before planner / SDK work. This source-only gate does not imply
+      # a browser, native daemon or real receiver/VM test.
+      - name: Verify SponsorBlockTV source-only regression suites
+        timeout-minutes: 15
+        run: |
+          python3 -m unittest discover -s tests/ci -p test_sponsorblocktv_preflight.py
+          python3 ci/run_sponsorblocktv_preflight.py
 
   plan:
     needs: preflight

@@ -268,8 +268,38 @@ live_settings_revision() {
     case "$seq" in 0) return 0;; ''|0*|*[!0-9]*) return 1;; esac
     [ "${#seq}" -le 20 ]
 }
+
+# Shared profiles use a closed typed route with independent ACL verbs. An
+# older or malformed capability response never authorizes any mutation.
+live_profiles() {
+    local op method id ctl info caps
+    op=${1:-}; shift
+    case "$op" in
+        profiles-list) [ "$#" = 0 ] || { live_command_unavailable; return 0; }; method=list; set -- --json profiles list;;
+        profiles-get) [ "$#" = 1 ] && live_device_id "$1" || { live_command_unavailable; return 0; }; method=get; set -- --json profiles get "$1";;
+        profiles-create) [ "$#" = 3 ] && live_settings_revision "$1" && [ -n "$2" ] && [ "${#2}" -le 64 ] && [ -n "$3" ] && [ "${#3}" -le 4095 ] || { live_command_unavailable; return 0; }; method=create; set -- --json profiles create "$1" "$2" "$3";;
+        profiles-update) [ "$#" = 4 ] && live_settings_revision "$1" && live_device_id "$2" && [ -n "$3" ] && [ "${#3}" -le 64 ] && [ -n "$4" ] && [ "${#4}" -le 4095 ] || { live_command_unavailable; return 0; }; method=update; set -- --json profiles update "$1" "$2" "$3" "$4";;
+        profiles-delete) [ "$#" = 2 ] && live_settings_revision "$1" && live_device_id "$2" || { live_command_unavailable; return 0; }; method=delete; set -- --json profiles delete "$1" "$2";;
+        profiles-assign) [ "$#" = 3 ] && live_settings_revision "$1" && live_device_id "$2" && { [ "$3" = custom ] || live_device_id "$3"; } || { live_command_unavailable; return 0; }; method=assign; set -- --json profiles assign "$1" "$2" "$3";;
+        *) live_command_unavailable; return 0;;
+    esac
+    if ! id=$(ready_id) || ! is_digest "$id"; then live_command_unavailable; return 0; fi
+    ctl="$ROOT/releases/$id/sponsorblocktvctl"
+    if ! info=$(OPENSSL_CONF=/dev/null SBTV_SOCKET=/var/run/sponsorblocktv-rust/engine.sock timeout 5 "$ctl" --json core-info) ||
+       [ "$(jsonfilter -s "$info" -e '@.v' 2>/dev/null)" != 1 ] ||
+       [ "$(jsonfilter -s "$info" -e '@.ok' 2>/dev/null)" != true ] ||
+       [ "$(jsonfilter -s "$info" -e '@.result.binary' 2>/dev/null)" != sponsorblocktvctl ] ||
+       [ "$(jsonfilter -s "$info" -e '@.result.protocol_api' 2>/dev/null)" != 1 ] ||
+       ! caps=$(jsonfilter -s "$info" -e '@.result.capabilities[*]' 2>/dev/null) ||
+       ! printf '%s\n' "$caps" | grep -Fxq "profiles.$method"; then
+        printf '%s\n' '{"v":1,"ok":false,"error":{"code":"UNSUPPORTED"}}'; return 0
+    fi
+    OPENSSL_CONF=/dev/null SBTV_SOCKET=/var/run/sponsorblocktv-rust/engine.sock timeout 5 "$ctl" "$@"
+}
+
 live_command() {
     local op device action value text id ctl info caps
+    case "${1:-}" in profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign) live_profiles "$@"; return $?;; esac
     [ "$#" -ge 2 ] || { live_command_unavailable; return 0; }
     op=$1; device=$2
     live_device_id "$device" || { live_command_unavailable; return 0; }
@@ -280,6 +310,9 @@ live_command() {
         observe)
             [ "$#" = 2 ] || { live_command_unavailable; return 0; }
             set -- --json observability "$device";;
+        dry-run)
+            [ "$#" = 2 ] || { live_command_unavailable; return 0; }
+            set -- --json policy preview "$device";;
         status)
             [ "$#" = 3 ] && live_ticket_id "$3" || { live_command_unavailable; return 0; }
             set -- --json command status "$device" "$3";;
@@ -293,6 +326,10 @@ live_command() {
             [ "$#" = 4 ] && live_settings_revision "$3" &&
                 [ -n "$4" ] && [ "${#4}" -le 64 ] || { live_command_unavailable; return 0; }
             set -- --json settings "profile.${op#settings-profile-}" "$device" "$3" "$4";;
+        settings-preset-apply)
+            [ "$#" = 4 ] && live_settings_revision "$3" || { live_command_unavailable; return 0; }
+            case "$4" in balanced|aggressive|monitor) ;; *) live_command_unavailable; return 0;; esac
+            set -- --json settings preset.apply "$device" "$3" "$4";;
         settings-schedule)
             [ "$#" = 4 ] && live_settings_revision "$3" &&
                 [ -n "$4" ] && [ "${#4}" -le 4096 ] || { live_command_unavailable; return 0; }
@@ -921,6 +958,32 @@ prune_unused_releases() {
     done
     return 0
 }
+# Preview opens only an existing lifecycle lock read-only and never
+# runs the exit finalizer. No flash cleanup or other state changes.
+if [ "${1:-}" = live-command ] && [ "${2:-}" = dry-run ]; then
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] &&
+        [ -f "$LIFECYCLE" ] && [ ! -L "$LIFECYCLE" ] &&
+        [ "$(stat -c '%u:%a' "$LIFECYCLE")" = 0:600 ] || { live_command_unavailable; exit 0; }
+    exec 7<"$LIFECYCLE"
+    flock -s -n 7 && [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || { live_command_unavailable; exit 0; }
+    shift; live_command "$@"; exit $?
+fi
+# Root-only pure planner. The stopped restore caller already owns the
+# exclusive lifecycle/activation/config locks, so do not recursively acquire
+# them here. This command reads only bounded stdin and writes a plan to stdout;
+# it never opens registry/state files, contacts a receiver, or commits anything.
+if [ "${1:-}" = profiles-offline-plan ] || [ "${1:-}" = profiles-offline-capable ]; then
+    [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || exit 2
+    [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || exit 75
+    id=$(ready_id) && is_digest "$id" || exit 1
+    engine="$ROOT/releases/$id/sponsorblocktv-engine"
+    info=$(OPENSSL_CONF=/dev/null timeout 5 "$engine" core-info) || exit 1
+    [ "$(jsonfilter -s "$info" -e '@.binary' 2>/dev/null)" = sponsorblocktv-engine ] &&
+        [ "$(jsonfilter -s "$info" -e '@.profiles_offline_schema' 2>/dev/null)" = 1 ] || exit 1
+    if [ "$1" = profiles-offline-capable ]; then printf '%s\n' 1; exit 0; fi
+    OPENSSL_CONF=/dev/null timeout 20 "$engine" profiles-offline-plan
+    exit $?
+fi
 if lifecycle_enter; then :; else
     rc=$?
     if [ "${1:-}" = live-rpc ]; then shift; live_unavailable "$@"; exit 0; fi

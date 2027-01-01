@@ -381,7 +381,7 @@ function normalize_pair_response(data){
         if(type(candidate)!='string' || length(candidate)>200 || match(candidate,/[[:cntrl:]]/))continue;
         candidate=util.trim(candidate);
         if(!candidate)continue;
-        if(match(lc(candidate),/^youtube (on )?tv$/)){generic=true;continue;}
+        if(match(lc(candidate),/^(youtube (on )?tv|tv)$/)){generic=true;continue;}
         if(name && name!=candidate){conflict=true;break;}
         name=candidate;
     }

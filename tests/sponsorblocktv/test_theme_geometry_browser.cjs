@@ -4,11 +4,12 @@
  */
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), assert=require('node:assert/strict');
-const {chromium}=require('playwright');
+
 const app=path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
 const css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8');
-for(const text of [css,source]) {
+const toggleRule=css.match(/\.sbtv-policy-row \.sbtv-early-check input\.sbtv-toggle-switch\s*\{[^}]*\}/)?.[0];assert(toggleRule&&/border-radius:999px!important/.test(toggleRule),'functional switch pill must remain scoped');
+for(const text of [css.replace(toggleRule,''),source]) {
  const radii=[...text.matchAll(/border-radius\s*:\s*([^;'"}]+)/g)].map(x=>x[1].trim());
  assert(radii.every(r=>r==='50%'),'app must own only functional circles');
 }
@@ -24,16 +25,17 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
 const dir=process.env.THEME_FIXTURES_DIR;assert(dir);
 const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
 (async()=>{
- const browser=await chromium.launch({headless:!process.env.SBTV_HEADED,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
- const page=await browser.newPage({reducedMotion:'reduce'});
- await page.route('**/*',r=>r.request().resourceType()==='image'?r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>'}):r.abort());
+ let browser,page,puppeteer=false;
+ try {
+  const {chromium}=require('playwright');browser=await chromium.launch({headless:!process.env.SBTV_HEADED,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});page=await browser.newPage({reducedMotion:'reduce'});await page.route('**/*',r=>r.request().resourceType()==='image'?r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>'}):r.abort());
+ }catch(error){if(!process.env.CHROMIUM_PATH)throw error;const pp=require('puppeteer-core');puppeteer=true;browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});page=await browser.newPage();await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);await page.setRequestInterception(true);page.on('request',r=>r.resourceType()==='image'?r.respond({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"/>'}):r.abort());}
  let count=0;
  try {
   for(const theme of ['bootstrap','material','vantage']) {
    const themeCss=theme==='vantage'?read(theme,'vantage.css'):(theme==='material'?read(theme,'custom.css'):'')+read(theme,'cascade.css').replace(/@import url\("custom.css"\);/,'');
    const shell=theme==='vantage'?'<main class="vt-main"><div id="view"></div></main>':theme==='material'?'<div class="main"><div class="main-left" style="display:none"></div><div class="main-right"><div id="maincontent"><div class="container"><main id="view"></main></div></div></div></div>':'<div id="maincontent" class="container"><main id="view"></main></div>';
    for(const dark of [false,true]) for(const width of [320,360,412,768,1024]) {
-    await page.setViewportSize({width,height:1000});
+    if(puppeteer)await page.setViewport({width,height:1000});else await page.setViewportSize({width,height:1000});
     await page.setContent(`<!doctype html><html lang="en" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}<div id="modal_overlay"></div></body></html>`);
     const r=await page.evaluate(async ({factory,vi})=>{
      const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
@@ -41,7 +43,7 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      const state={devices:[tv]};let commands=0, failure=null;
      const rpc={declare:({method})=>()=>method==='status'?(failure?Promise.reject(new Error(failure)):Promise.resolve(state)):(commands++,Promise.resolve({ok:true}))};
      const uci={sections:()=>[{'.name':'tv0',screen_id:'fixture-screen',name:tv.name}]};
-     const ui={showModal:(title,children)=>{const o=document.querySelector('#modal_overlay');o.className='active';o.style.display='block';o.replaceChildren(E('div',{class:'modal'},[E('h4',{},[title]),children]));},hideModal:()=>{const o=document.querySelector('#modal_overlay');o.style.display='none';o.className='';o.replaceChildren();}};
+     const ui={showModal:(title,children)=>{const o=document.querySelector('#modal_overlay');document.body.classList.add('modal-overlay-active');o.className='active';o.style.transition='none';o.style.display='block';o.replaceChildren(E('div',{class:'modal'},[E('h4',{},[title]),children]));},hideModal:()=>{const o=document.querySelector('#modal_overlay');document.body.classList.remove('modal-overlay-active');o.style.display='none';o.className='';o.replaceChildren();}};
      const L={resource:s=>'/'+s};
      const runtime=new Function('rpc','uci','ui','L','E',factory)(rpc,uci,ui,L,E);const player=runtime.createLivePlayer(()=>{});
      const map=E('div',{class:'cbi-map','data-sbtv-page':'true'},[player.panel]);const root=E('div',{class:'sbtv-page'},[map]);document.querySelector('#view').append(root);await player.refresh();
@@ -56,15 +58,14 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1 && longLabel.getBoundingClientRect().width<=card.clientWidth;
      state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
      state.devices=[tv];await player.refresh();q('.sbtv-tv-header-actions > button:last-child').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');
-     const auto=document.querySelector('select[aria-label="Auto mute"]');
+     const auto=document.querySelector('fieldset[aria-label="Auto mute"]');
      const policy=document.querySelector('.sbtv-policy-modal');
      const help=[...policy.querySelectorAll('.sbtv-policy-help')];
-     const st=getComputedStyle(auto), ctx=document.createElement('canvas').getContext('2d');
-     ctx.font=st.font;
-     const textFits=auto.clientWidth-parseFloat(st.paddingLeft)-parseFloat(st.paddingRight)+1>=ctx.measureText(auto.options[auto.selectedIndex].text).width;
+     const options=[...auto.querySelectorAll('.sbtv-mode-button')], selected=auto.querySelector('input:checked + .sbtv-mode-button');
+     const textFits=options.length===3&&options.every(n=>n.scrollWidth<=n.clientWidth+1&&n.scrollHeight<=n.clientHeight+1&&n.getBoundingClientRect().height>=44);
      const fullHelp=help.every(n=>n.scrollHeight<=n.clientHeight+1 && !n.matches('.cbi-section-descr') && n.scrollWidth<=n.clientWidth+1);
      const policyFits=policy.scrollWidth<=policy.clientWidth+1;
-     const policyGeometry={textFits,fullHelp,policyFits,width:auto.clientWidth,selected:auto.options[auto.selectedIndex].text};
+     const policyGeometry={textFits,fullHelp,policyFits,width:auto.clientWidth,selected:selected?.textContent};
 document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.click();
      // Exact device connection states, not playback, service, or API errors.
      const phases={connected:'Connected',connecting:'Disconnected',checking:'Disconnected',reconnecting:'Disconnected',pending:'Disconnected',retrying:'Disconnected',retry:'Disconnected',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};
@@ -141,8 +142,8 @@ document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.c
      phaseChecks.push(statsMatch(localized.panel,[vi['Lifetime statistics'],vi.Advertisement,vi.Skipped,vi.Muted,vi['Video segments']]),noUpNext(localized.panel));
      localized.panel.remove();
      document.documentElement.lang='en';await runtime.loadAppLanguage();
-     for(const issue of ['Object not found','RPC failed']) {failure=issue;await player.refresh();const status=q('.sbtv-tv-status');phaseChecks.push(status.textContent==='Disconnected'&&status.title.length>0&&q('.sbtv-live-body').hidden);}
-     failure=null;state.devices=[];await player.refresh();phaseChecks.push(q('.sbtv-tv-status').textContent==='Disconnected');
+     for(const issue of ['Object not found','RPC failed']) {failure=issue;await player.refresh();const summary=q('.sbtv-live-summary');phaseChecks.push(!q('.sbtv-live-card')&&summary.textContent.includes(issue==='Object not found'?'Waiting for the service to start.':'Live status unavailable'));}
+     failure=null;state.devices=[];await player.refresh();phaseChecks.push(!q('.sbtv-live-card')&&q('.sbtv-live-summary').textContent.includes('Restart the service to load paired TVs.'));
      state.devices=[tv];await player.refresh();
      // Test that changes to theme tokens affect app and native ref equally.
      let tokenCheck=true;if(getComputedStyle(document.documentElement).getPropertyValue('--r-lg').trim() && getComputedStyle(document.documentElement).getPropertyValue('--r').trim()){

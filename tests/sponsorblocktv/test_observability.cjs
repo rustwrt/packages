@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const f=src.slice(src.indexOf('var P4_HEALTH='),src.indexOf('function showAutomationActivity('));
-const {p4Summary,p4History,p4Conflict,p5Caps,p5Preview,p5Setup}=new Function(f+';return {p4Summary,p4History,p4Conflict,p5Caps,p5Preview,p5Setup};')();
+const {p4Summary,p4History,p4Conflict,p5Caps,p5Preview}=new Function(f+';return {p4Summary,p4History,p4Conflict,p5Caps,p5Preview};')();
 const event={seq:1,at:null,action:'mute',phase:'transport_accepted',private:'SECRET'};
 const summary=p4Summary({schema:1,health:'attention',connection_failures:3,control_failures:0,latest:event});assert(summary);assert(!JSON.stringify(summary).includes('SECRET'));
 assert.equal(p4Summary({schema:1,health:'bad',connection_failures:3,control_failures:0,latest:null}),null);
@@ -12,14 +12,9 @@ assert.equal(p4History({schema:1,activity:[{...event,phase:'confirmed'}],connect
 assert(p4History({schema:1,activity:[event],connections:[{seq:2,at:null,state:'network_error'}]}));
 const d={connection:'connected',controller_count:2,ad_active:true,ad_can_skip:true,muted:true,mute_known:true,volume:20,policy_overrides:{controller_mode:'cooperative',skip_ads:'1',auto_mute_mode:'normal'}};
 assert.equal(p4Conflict(d),'shared_audio_priority');
-assert.equal(p5Preview(d).restore_audio.reason,'shared_controller');
-assert.equal(p5Preview({...d,controller_count:1,snooze:{active:true}}).skip_ad.reason,'snoozed');
-assert.equal(p5Preview({...d,controller_count:1,snooze:{active:true}}).restore_audio.reason,'ownership_required');
-const quiet={...d,controller_count:1,schedule:{enabled:true,valid:true,paused:true}};for(const action of ['skip_ad','mute','skip_segment','autoplay'])assert.equal(p5Preview(quiet)[action].reason,'snoozed',action+' must honor quiet hours');assert.equal(p5Preview(quiet).restore_audio.reason,'ownership_required');
-assert.equal(p5Preview({...d,policy_overrides:{controller_mode:'passive'}}).mute.reason,'passive');
+const result={schema:1,actions:{skip_ad:{state:'blocked',reason:'snoozed'},mute:{state:'blocked',reason:'shared_controller'},restore_audio:{state:'additional_checks',reason:'ownership_required'},skip_segment:{state:'additional_checks',reason:'internal_guards'},autoplay:{state:'blocked',reason:'disabled'}}};
+assert.deepEqual(p5Preview(result),result.actions);assert.equal(p5Preview(d),null);assert.equal(p5Preview({...result,secret:'raw'}),null);assert.equal(p5Preview({...result,actions:{...result.actions,skip_ad:{state:'confirmed',reason:'internal_guards'}}}),null);assert.equal(p5Preview({...result,actions:{...result.actions,restore_audio:{state:'additional_checks',reason:'secret'}}}),null);
 assert.equal(p5Caps({...d,connection:'disconnected'}).skip_ad,'unknown');
-assert.equal(p5Setup(false,'not_installed','stopped',0,null).core,'action');assert.equal(p5Setup(true,'ready','running',1,[d]).receiver,'done');
-assert.equal(p5Setup(true,'ready','running',1,[]).receiver,'unknown');
 assert(src.includes("r.self===true?'settings':'keyboard'")&&src.includes('sbtv-controller-self'));
-assert(src.includes("snooze.mode==='video'?'':': '+Math.ceil(snooze.remaining_ms/60000)"));
-console.log('PASS P4/P5 bounded privacy, conflict, preview, setup and controller marker');
+assert(src.includes("snooze.mode==='video'?' · '+tr('Until video ends'):': '+Math.ceil(snooze.remaining_ms/60000)"));
+console.log('PASS P4/P5 bounded privacy, conflict, preview and controller marker');

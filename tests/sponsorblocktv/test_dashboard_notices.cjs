@@ -19,7 +19,7 @@ render(n,'');assert.equal(n.textContent,'');assert.equal(n.attrs['data-sbtv-noti
 async function flush(){for(let i=0;i<15;i++)await Promise.resolve();}
 async function check(mode){
  const wrapper=elem('div',{'data-initializing':'true','data-sbtv-locked':'true'}),map=elem('map'),style=elem('style'),feedback=elem('div'),footer=elem('footer');footer.inert=false;
- let checkResolve,checkReject,timeout,add=0,refresh=0,err=0,unavailable=0,locked=true,callback,reload=0,depCalls=0;
+ let checkResolve,checkReject,timeout,add=0,refresh=0,err=0,unavailable=0,locked=true,callback,reload=0,depCalls=0,invalidated=0;
  const deps=()=>{depCalls++;return new Promise((r,j)=>{checkResolve=r;checkReject=j;});};
  const update=async ready=>ready?true:null;
  const win={requestAnimationFrame:f=>f(),setTimeout:(f,ms)=>{assert.equal(ms,12000);timeout=f;return 1;},clearTimeout:()=>{timeout=null;},location:{reload:()=>reload++}};
@@ -27,10 +27,10 @@ async function check(mode){
  const actionFeedback=(node,msg)=>{node._feedbackRevision=(node._feedbackRevision||0)+1;node.message=msg;err++;};
  const clearFeedback=node=>{node.message='';node._feedbackRevision++;};
  const poll={add:(f,n)=>{assert.equal(n,1);add++;callback=f;},remove:()=>{}};
- const main=new Function('window','document','checkCoreDepsFn','updateControlButtons','actionFeedback','clearFeedback','poll','tr','E',locking+'\n'+startup+'\nvar dashboardInitializing=true,dashboardWrapper=null,mapNode=null,sbtvCoreReady=false;async function checkCoreDeps(){sbtvCoreReady=await checkCoreDepsFn();return sbtvCoreReady;}return function(w,n,s,l){dashboardWrapper=w;mapNode=n;startDashboardCheck(w,n,s,l);};')(win,doc,deps,update,actionFeedback,clearFeedback,poll,x=>x,elem);
- main(wrapper,map,style,{panel:wrapper,refresh:()=>refresh++,setLocked:v=>locked=v,showUnavailable:()=>unavailable++});await flush();
+ const main=new Function('window','document','checkCoreDepsFn','updateControlButtons','actionFeedback','clearFeedback','poll','tr','E',locking+'\n'+startup+'\nvar dashboardInitializing=true,dashboardWrapper=null,mapNode=null,sbtvCoreReady=false,pairCommitBusy=false;async function checkCoreDeps(){sbtvCoreReady=await checkCoreDepsFn();return sbtvCoreReady;}return function(w,n,s,l){dashboardWrapper=w;mapNode=n;startDashboardCheck(w,n,s,l);};')(win,doc,deps,update,actionFeedback,clearFeedback,poll,x=>x,elem);
+ main(wrapper,map,style,{panel:wrapper,refresh:()=>refresh++,invalidateRefresh:()=>invalidated++,setLocked:v=>locked=v,showUnavailable:()=>unavailable++});await flush();
  assert.equal(map.inert,true);assert.equal(footer.inert,true);assert.equal(add,1);assert.equal(refresh,0);assert.equal(wrapper.attrs['data-initializing'],'true');assert.equal(err,0);
- await callback();assert.equal(refresh,0);assert.equal(depCalls,1);
+ await callback();assert.equal(refresh,0);assert.equal(depCalls,1);assert.equal(invalidated,1);
  if(mode==='timeout'){timeout();assert.equal(err,1);assert(map.inert&&footer.inert);assert.equal(refresh,0);assert.equal(unavailable,1);assert.equal(depCalls,1);assert.equal(feedback.children[0].textContent,'Retry');feedback.children[0].attrs.click();assert.equal(reload,1);checkResolve(true);}
  else if(mode==='error')checkReject(new Error('RPC failed PRIVATE_SENTINEL'));
  else if(mode==='missing')checkResolve(false);
@@ -43,7 +43,7 @@ async function check(mode){
  const blocked=mode==='error'||mode==='missing';assert.equal(map.inert,blocked);assert.equal(footer.inert,blocked);assert.equal(locked,blocked);
  if(mode==='timeout')assert.equal(feedback.message,'');
  if(mode==='error')assert.equal(feedback.message,'Unable to check service status');
- wrapper.isConnected=false;await callback();assert.equal(footer.inert,false);assert.equal(footer.attrs['aria-disabled'],undefined);
+ wrapper.isConnected=false;await callback();assert.equal(invalidated,2);assert.equal(footer.inert,false);assert.equal(footer.attrs['aria-disabled'],undefined);
 }
 (async()=>{for(const mode of ['success','timeout','error','missing','detached'])await check(mode);
 assert(!source.includes('Checking service status...'));assert(!source.includes("renderDevices(configuredDevices('unavailable'))"));assert(!source.includes("renderDevices(configuredDevices('inactive'))"));

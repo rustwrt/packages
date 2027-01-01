@@ -327,6 +327,6 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert(!source.includes('sbtv-developer-credit'));
  assert(!source.includes("Checking service status..."));
  assert(source.includes("node.inert = true;"));
- assert(source.includes("startDashboardCheck(wrapper,node,loadingStyle,livePlayer)"));
+ assert(source.includes("startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles)"));
  console.log('PASS Core panel, metadata, updates, failure, unsupported CPU, EN/VI and separate inert map');
 })().catch(e=>{console.error(e);process.exitCode=1;});

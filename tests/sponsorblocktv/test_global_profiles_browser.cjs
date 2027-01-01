@@ -1,0 +1,54 @@
+'use strict';
+// Actual source/DOM in headed Coc Coc; mocked RPC only, never router or TV.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const p=path.resolve(__dirname,'../..'),base=path.join(p,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
+const src=fs.readFileSync(path.join(base,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(base,'sponsorblocktv/player.css'),'utf8');
+const a=src.indexOf('var policyControlSequence=0;'),b=src.indexOf('// END global Profiles helper',a);assert(a>=0&&b>a);
+const sa=src.indexOf('// BEGIN TV profile selector helper'),sb=src.indexOf('// END TV profile selector helper',sa);assert(sa>=0&&sb>sa);
+const helper=src.slice(a,b)+'\n'+src.slice(sa,sb)+'\nreturn {createGlobalProfiles,globalProfileTemplates,createTVProfileSelector};';
+const themes=process.env.THEME_FIXTURES_DIR;
+(async()=>{const puppeteer=require('puppeteer-core');assert(process.env.CHROMIUM_PATH&&process.env.SBTV_HEADED);
+const browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH,headless:false,args:['--no-first-run','--disable-sync','--disable-background-networking']});
+try{for(const width of [320,390,1024]){
+ const page=await browser.newPage();await page.setViewport({width,height:900});await page.setRequestInterception(true);page.on('request',r=>r.abort());
+ const theme=themes?fs.readFileSync(path.join(themes,'bootstrap/cascade.css'),'utf8'):'';
+ await page.setContent('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+theme+'\n'+css+'\nbody{margin:8px}.modal{box-sizing:border-box;position:relative;max-width:760px;width:100%;max-height:85vh;overflow:auto;margin:12px auto;padding:10px;background:#fff;border:1px solid #aaa}</style><main class="sbtv-page" data-sbtv-page><section id="tvs" class="cbi-section"><h3>TVs</h3></section></main><div id="modal_overlay"></div>');
+ const out=await page.evaluate(async ({helper})=>{
+  const E=(tag,attrs={},children=[])=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')n.addEventListener(k,v);else n.setAttribute(k,v);}const add=x=>{if(Array.isArray(x))x.forEach(add);else if(x!=null)n.append(x instanceof Node?x:String(x));};add(children);return n;};
+  const ui={showModal(title,parts){document.querySelector('#modal_overlay').replaceChildren(E('div',{class:'modal'},[E('h4',{},[title]),parts]));},hideModal(){document.querySelector('#modal_overlay').replaceChildren();}};
+  const stableText=(n,t)=>{if(n.textContent!==t)n.textContent=t;};
+  const api=new Function('E','tr','ui','stableText',helper)(E,x=>x,ui,stableText);
+  const tpl=api.globalProfileTemplates(),id=n=>n.toString(16).padStart(32,'0'),epoch='a'.repeat(32);
+  let revision=0,writes=0,rows=tpl.map((t,i)=>({id:id(i+1),name:t.label,policy:t.policy,attached_count:i===0?1:0}));
+  const rev=()=>epoch+':'+revision;
+  const client={list:async()=>({revision:rev(),profiles:rows.map(({id,name,attached_count})=>({id,name,attached_count}))}),get:async i=>({revision:rev(),profile:rows.find(r=>r.id===i)}),mutate:async(action,args,expected)=>{if(expected!==rev())return {status:'CONFLICT'};writes++;revision++;if(action==='create')rows.push({id:id(10),name:args.name,policy:args.policy,attached_count:0});return {status:action==='create'?'created':'updated',revision:rev()};}};
+  const app=api.createGlobalProfiles(client,{confirm:()=>true});document.querySelector('main').append(app.root);await app.refresh();
+  const q=s=>document.querySelector(s),buttons=(root)=>[...root.querySelectorAll('button')],btn=(root,t)=>buttons(root).find(x=>x.textContent.trim()===t),tick=()=>new Promise(r=>setTimeout(r,35)),check=(x,m)=>{if(!x)throw Error(m);};
+  check(app.root.previousElementSibling.id==='tvs','profiles list below TVs');check(app.root.querySelectorAll('.sbtv-profile-list-row').length===3,'three reused starter profiles');check(app.root.querySelector('button[aria-label="Delete profile: Balanced"]').disabled,'in-use delete blocked');
+  btn(app.root,'Add profile').click();await tick();let modal=q('.modal');check(modal&&modal.textContent.includes('Start with a template'),'explicit add editor');btn(modal,'Aggressive').click();await tick();
+  const choice=modal.querySelector('fieldset[aria-label="Auto mute"]');check(choice.querySelector('input:checked').value==='aggressive','template chooses exact behavior');
+  check(modal.querySelectorAll('input[role=switch]').length===4,'four shared binary switches');check(modal.querySelector('.sbtv-profile-categories')&&!modal.querySelector('.sbtv-profile-categories').open,'category disclosure initially compact');
+  const name=modal.querySelector('input[aria-label="Profile name"]');name.value='Study room';name.dispatchEvent(new Event('input',{bubbles:true}));
+  modal.querySelector('input[aria-label="Skip native ads"]').click();await tick();check(writes===0,'no partial autosave');
+  check(modal.scrollWidth<=modal.clientWidth+1,'modal no overflow');check([...modal.querySelectorAll('.sbtv-mode-button')].filter(e=>e.getBoundingClientRect().height>0).every(e=>e.getBoundingClientRect().height>=44&&e.scrollWidth<=e.clientWidth+1),'44px segmented targets/no overflow');
+  btn(modal,'Save profile').click();await tick();await tick();check(writes===1&&!q('.modal'),'one confirmed create');check(app.root.textContent.includes('Study room'),'created profile listed');
+  check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'page no overflow');
+  let assigns=0,dev={id:id(20),profile_id:null,profile_revision:rev(),policy_overrides:{...tpl[0].policy,statistics:'1'}};
+  client.assign=async(tv,profile,expected)=>{check(tv===dev.id&&expected===rev(),'exact revision');assigns++;revision++;dev={...dev,profile_id:profile,profile_revision:rev(),policy_overrides:{...(profile?rows.find(r=>r.id===profile).policy:tpl[0].policy),statistics:'1'}};return {status:'assigned',profile_id:profile,revision:rev(),policies:dev.policy_overrides};};
+  const owned=E('input',{type:'checkbox','aria-label':'Profile behavior fixture'}),local=E('input',{type:'checkbox','aria-label':'Statistics fixture'});
+  const selection=api.createTVProfileSelector(client,{id:dev.id,supported:true,read:()=>dev,refresh:async()=>dev,setOwnedLocked:v=>owned.disabled=v,applySnapshot:async d=>{check(d.policy_overrides.statistics==='1','local statistics preserved');}});
+  ui.showModal('TV settings',[E('div',{class:'sbtv-policy-modal'},[selection.root,owned,local])]);
+  modal=q('.modal');const selector=modal.querySelector('select[aria-label="Profile"]');check(selector.disabled&&owned.disabled,'loading fail closed');
+  await selection.refresh();check(selector.value==='custom'&&!owned.disabled&&!local.disabled,'custom editable');
+  selector.value=rows[1].id;selector.dispatchEvent(new Event('change'));await tick();await tick();
+  check(assigns===1&&selector.value===rows[1].id&&owned.disabled&&!local.disabled,'named profile locks only owned policy');
+  check(selection.root.textContent.includes('Managed by profile')&&!buttons(selection.root).some(b=>b.textContent.includes('Edit')),'managed label, no duplicate edit');
+  selector.value='custom';selector.dispatchEvent(new Event('change'));await tick();await tick();
+  check(assigns===2&&selector.value==='custom'&&!owned.disabled&&!local.disabled,'custom restored');
+  check(modal.scrollWidth<=modal.clientWidth+1,'selector no overflow');selection.dispose();ui.hideModal();
+  return {writes,list:rows.length,assigns};
+ },{helper});
+ assert.deepEqual(out,{writes:1,list:4,assigns:2});console.log('PASS actual global Profiles render/create and per-TV selector helper, Cốc Cốc',width);
+ await page.close();
+}}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

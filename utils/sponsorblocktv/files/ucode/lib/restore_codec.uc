@@ -19,5 +19,10 @@ function parse_raw(raw){if(type(raw)!='string'||!length(raw)||length(raw)>104857
  for(let d in sections){if(d.type!='device')continue;if(d.lists.screen_id!=null)die('Invalid device ID');let id=d.options.screen_id;if(id==null||id=='')continue;if(!match(id,/^[A-Za-z0-9_-]{8,128}$/)||ids['id:'+id])die('Invalid device identity');ids['id:'+id]=true;count++;}if(count>64)die('Too many TVs');
  let cfg=build_config(sections);validate_runtime_config(cfg,true);if(length(cfg.devices)!=count)die('Device set mismatch');return {sections,cfg};}
 function make_codec(read){if(type(read)!='function')die('Missing reader');return {data_dir:DATA,render_config:()=>die('UCI write prohibited'),check_config:()=>false,decode_current:function(raw){let p=parse_raw(raw),sources={};for(let s in p.sections)sources[s.name]=s.options.name_source;let now=time();if(now<1577836800||now>=4102444800)now=0;
- function pf(id){let b=read('policy:'+md5_hex(id));return b==null?{}:json(b);}function sf(id){let b=read('stats:'+md5_hex(id));return b==null?null:validate_stats(json(b));}return collect_snapshot(p.cfg,sources,pf,sf,now);}};}
+ let shared=read('profile-registry')!=null;
+ function pf(id){let b=read('policy:'+md5_hex(id)),raw=b==null?{}:json(b);if(!shared)return raw;
+    if(type(raw)!='object')die('Invalid local TV schedule');
+    // Canonical registry owns behavior and consent; the legacy sidecar
+    // contributes only the independent per-TV schedule in schema 3.
+    return raw.automation_schedule==null?{}:{automation_schedule:raw.automation_schedule};}function sf(id){let b=read('stats:'+md5_hex(id));return b==null?null:validate_stats(json(b));}return collect_snapshot(p.cfg,sources,pf,sf,now);}};}
 export {parse_raw,make_codec};

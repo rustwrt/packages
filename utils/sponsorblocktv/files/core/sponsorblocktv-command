@@ -1,5 +1,5 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Only the typed manager route; no general command passthrough.
-case "${1:-}" in send|status|snooze|channel-context|observe|settings-get|settings-undo|settings-reset|settings-profile-save|settings-profile-apply|settings-profile-delete|settings-schedule) ;; *) exit 2;; esac
+case "${1:-}" in send|status|snooze|channel-context|observe|dry-run|settings-get|settings-undo|settings-reset|settings-profile-save|settings-profile-apply|settings-profile-delete|settings-preset-apply|settings-schedule|profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign) ;; *) exit 2;; esac
 exec /usr/sbin/sponsorblocktv-core live-command "$@"

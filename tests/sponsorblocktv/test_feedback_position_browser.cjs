@@ -18,8 +18,8 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
   const q=s=>document.querySelector(s),check=(ok,msg)=>{if(!ok)throw Error(msg);}, tick=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   const wait=async(p,msg,timeout=4000)=>{const end=Date.now()+timeout;while(Date.now()<end){if(p())return;await new Promise(r=>setTimeout(r,10));}throw Error('wait '+msg);};
-  const id='a'.repeat(32),ticket='b'.repeat(32)+':1',policy={controller_mode:'cooperative',auto_mute_mode:'normal',skip_ads:'1',auto_play:'1',skip_sponsorblock:'1',statistics:'1',skip_categories:'sponsor',minimum_skip_length:'0'};
-  const tv={id,config_section:'tv0',name:'Fixture TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Fixture video',author:'Fixture author',position:65,duration:180,position_known:true,volume:32,muted:false,mute_known:true,has_previous:true,has_next:true,controller_count:2,controllers:[{name:'First'},{name:'Second'}],controller_age:3,policy_ready:true,policy_overrides:policy,segments:[{start:60,end:77}],debug_capture_offline_supported:true};
+  const id='a'.repeat(32),ticket='b'.repeat(32)+':1',policy={controller_mode:'cooperative',auto_mute_mode:'normal',skip_ads:'1',auto_play:'1',skip_sponsorblock:'1',statistics:'1',skip_categories:'sponsor',segment_category_modes:['sponsor','selfpromo','intro','outro','music_offtopic','interaction','exclusive_access','preview','filler','hook'].map(k=>k+':'+(k==='sponsor'?'auto':'ignore')).join(','),minimum_skip_length:'0'};
+  const tv={id,config_section:'tv0',name:'Fixture TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Fixture video',author:'Fixture author',position:65,duration:180,position_known:true,volume:32,muted:false,mute_known:true,has_previous:true,has_next:true,controller_count:2,controllers:[{name:'First'},{name:'Second'}],controller_age:3,policy_ready:true,category_edit_epoch:'c'.repeat(32),policy_overrides:policy,segments:[{start:60,end:77}],debug_capture_offline_supported:true};
   let state={devices:[tv]}, resolveSend,resolveStatus,policyReject,policyApply,commandCalls=0,policyCalls=0;
   const response=result=>({code:0,stdout:JSON.stringify({v:1,ok:true,result})});
   const fs={exec:(cmd,args)=>{
@@ -27,7 +27,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
    if(cmd.endsWith('sponsorblocktv-debug-events'))return Promise.resolve({code:0,stdout:JSON.stringify({ok:true,result:args[0]==='read'?{active:false,records:[{ordinal:1,event:'adPlaying',fields:[]}]}:{}})});
    throw Error('unexpected fixture call');
   }};
-  const rpc={declare:({method})=>(...args)=>method==='status'?Promise.resolve(state):method==='policy'?(policyCalls++,new Promise((r,j)=>{policyReject=()=>j(Error('Unable to save TV settings'));policyApply=()=>{policy[args[1]]=args[2];r({saved:true,policies:{...policy}});};})):Promise.reject(Error('unexpected RPC'))};
+  const rpc={declare:({method})=>(...args)=>method==='status'?Promise.resolve(state):method==='policy'?(policyCalls++,new Promise((r,j)=>{if(args[1]==='segment_category_delta'){const tuple=args[2].split(':');check(tuple.length===4&&tuple[0]===tv.category_edit_epoch&&tuple[1]==='sponsor'&&tuple[2]==='auto'&&tuple[3]==='mark','exact category delta only');}policyReject=()=>j(Error('Unable to save TV settings'));policyApply=()=>{policy[args[1]]=args[2];r({saved:true,policies:{...policy}});};})):Promise.reject(Error('unexpected RPC'))};
   const uci={sections:(_p,kind)=>kind==='device'?[{'.name':'tv0',screen_id:'fixture_screen',name:'Fixture TV'}]:[{'.name':'main',developer_mode:'1'}],get:()=> '1'};
   const ui={showModal:(title,children)=>{q('#modal_overlay').replaceChildren(E('div',{class:'modal',style:'max-height:85vh;overflow:auto'},[E('h4',{},[title]),children]));},hideModal:()=>q('#modal_overlay').replaceChildren(),addNotification(){}};
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}});
@@ -95,15 +95,15 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   check(commandCalls===(width===320?14:13),'exact rejected command count');
   api.serviceFeedback();check(after(q('#sbtv-control-actions'),q('#sbtv-action-feedback'))&&after(q('#sbtv-control-status'),q('#sbtv-control-actions')),'service placement');
   btn('TV settings').click();await tick();
-  const rowFeedback=q('.sbtv-policy-feedback'),mode=q('select[aria-label="Controller mode"]');
-  mode.value='standard';mode.dispatchEvent(new Event('change'));await wait(()=>policyReject,'policy');
-  check(rowFeedback.parentNode===mode.closest('.sbtv-policy-row')&&after(mode,rowFeedback),'policy feedback under edited row');
+  const rowFeedback=q('.sbtv-policy-feedback'),mode=q('fieldset[aria-label="Controller mode"]');
+  mode.querySelector('input[value="standard"]').click();await wait(()=>policyReject,'policy');
+  check(rowFeedback.parentNode===mode.closest('.sbtv-policy-row')&&after(mode.querySelector('.sbtv-mode-segments'),rowFeedback),'policy feedback under edited row');
   policyReject();await wait(()=>rowFeedback.textContent.includes('Unable to save'),'policy error');
   rowFeedback.querySelector('button[aria-label="Close"]').click();check(!rowFeedback.textContent,'policy error dismiss');
   const cats=q('.sbtv-policy-category details');cats.open=true;await tick();policyReject=null;
-  const cat=cats.querySelector('input[type=checkbox]');cat.checked=!cat.checked;cat.dispatchEvent(new Event('change'));await wait(()=>policyReject,'category save');
-  check(rowFeedback.parentNode.classList.contains('sbtv-category-feedback-slot')&&after(cat.closest('label'),rowFeedback),'category feedback below edited checkbox');
-  cats.open=false;await tick();policyReject();await wait(()=>rowFeedback.textContent.includes('Unable to save'),'category error');
+  const cat=cats.querySelector('select');check(cat&&!cat.disabled,'category CAS supported');cat.value=cat.value==='auto'?'mark':'auto';cat.dispatchEvent(new Event('change'));await wait(()=>policyReject,'category save');
+  check(rowFeedback.parentNode.classList.contains('sbtv-category-feedback-slot')&&after(cat.closest('label'),rowFeedback),'category feedback below edited choice');
+  cats.open=false;await tick();policyReject();await wait(()=>rowFeedback.textContent.includes('Category change not confirmed'),'category error');check(cat.disabled,'uncertain category write must await reopening');
   check(rowFeedback.parentNode===cats.parentNode&&rect(rowFeedback).height>0,'collapsed category error stays visible');
   const min=q('input[aria-label="Minimum segment length"]');min.value='604801';min.dispatchEvent(new Event('change'));await tick();
   check(rowFeedback.parentNode===min.closest('.sbtv-policy-row')&&after(min,rowFeedback)&&rowFeedback.textContent.includes('Enter a whole number'),'minimum validation feedback');
@@ -111,11 +111,11 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   // Real selects and buttons; backend RPC mocked only. Mode switching saves once,
   // controls stay locked during transition, and passive commands never leave UI.
   async function switchMode(target){
-   policyApply=null;mode.value=target;mode.dispatchEvent(new Event('change'));
+   policyApply=null;mode.querySelector('input[value="'+target+'"]').click();
    await wait(()=>policyApply,'controller mode save '+target);
    check(next.disabled&&q('.sbtv-seek-input').disabled,'locked during mode switch');
    policyApply();await wait(()=>!mode.disabled,'mode saved');await live.refresh();await tick();
-   check(policy.controller_mode===target&&mode.value===target,'confirmed mode saved');
+   check(policy.controller_mode===target&&mode.querySelector('input:checked')?.value===target,'confirmed mode saved');
   }
   await switchMode('passive');
   check(next.disabled&&btn('Pause').disabled&&btn('Mute').disabled&&q('.sbtv-seek-input').disabled,'passive manual commands disabled');

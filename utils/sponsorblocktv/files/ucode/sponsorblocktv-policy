@@ -4,25 +4,46 @@
 import * as config from '/usr/lib/sponsorblocktv/config.uc';
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
 import * as fs from 'fs';
-import {writer_enter} from '/usr/lib/sponsorblocktv/restore_gate.uc';
+import {writer_enter,stopped_policy_enter} from '/usr/lib/sponsorblocktv/restore_gate.uc';
 let ubus=require('ubus');
-function main(args){
+function shared_registry_present(cfg,dir){
+    if(cfg.shared_profiles_schema==1)return true;
+    fs.error();
+    let s=fs.lstat(dir+'/profiles-v1.json');
+    if(s!=null)return true;
+    if(fs.error()!='No such file or directory')die('Shared profiles storage unavailable');
+    return false;
+}
+function main(args,offline_locked,expected_id){
     let op=args[0],section=args[1],key=args[2],value=args[3];
-    if(!match(section||'',/^[A-Za-z0-9_]+$/) || !((op=='get' && length(args)==2)||(op=='set' && length(args)==4)))die('Invalid TV policy arguments');
+    let delta=op=='set-category';
+    if(!match(section||'',/^[A-Za-z0-9_]+$/) || !((op=='get' && length(args)==2)||(op=='set' && length(args)==4)||(delta && length(args)==6)))die('Invalid TV policy arguments');
+    if(delta && (!match(args[2]||'',/^[0-9a-f]{32}$/)||index(config.VALID_CATEGORIES,args[3])<0||
+        index(['auto','mark','ignore'],args[4])<0||index(['auto','mark','ignore'],args[5])<0))die('Invalid TV policy');
     if(op=='set' && !config.valid_policy_value(key,value,false))die('Invalid TV policy');
-    let sections=config.parse_uci_show(config.read_uci()),cfg=config.build_config(sections);
+    let source=config.read_uci(),sections=config.parse_uci_show(source),cfg=config.build_config(sections);
     config.validate_runtime_config(cfg,true);
     let device=filter(cfg.devices,(d)=>d.config_section==section)[0];
     if(!device)die('Unknown configured TV');
     let main=filter(sections,(d)=>d.type=='sponsorblocktv')[0];
     let dir=main?.options?.data_dir||'/etc/sponsorblocktv/data',id=util.md5_hex(device.screen_id);
     config.validate_data_dir(dir);
+    if((delta && id!=args[2])||(expected_id!=null&&id!=expected_id))die('TV service changed; reopen settings');
     // A running listener owns its policy writes; route to it if it appeared
     // while the UI was displaying an inactive card.
-    let conn=ubus.connect();
-    if(!conn)die('Cannot check runtime status');
-    let status=conn.call('sponsorblocktv.live','status',{});
-    let live=filter(status?.devices||[],(d)=>d.id==id)[0];
+    // The stopped category operation already owns lifecycle + activation +
+    // config. Calling live-rpc here would recurse into the lifecycle lock.
+    let conn=null,status=null,live=null;
+    if(!delta&&!offline_locked){
+        conn=ubus.connect();
+        if(!conn)die('Cannot check runtime status');
+        status=conn.call('sponsorblocktv.live','status',{});
+        live=filter(status?.devices||[],(d)=>d.id==id)[0];
+    }
+    // Once a shared registry exists, legacy per-TV sidecars must never become an alternate policy authority.
+    let shared_mode=shared_registry_present(cfg,dir);
+    if(shared_mode && (!live || !match(live.profile_revision||'',/^[0-9a-f]{32}:(0|[1-9][0-9]{0,19})$/)))
+        die('Shared profiles require the running compatible Core');
     if(live){
         if(!live.policy_ready)die('TV policy storage unavailable');
         if(op=='get')return {policies:live.policy_overrides};
@@ -30,17 +51,34 @@ function main(args){
         if(!result?.saved)die(result?.error||'Unable to save running TV policy');
         return result;
     }
+    // No live mutation has been attempted. Release the ordinary writer
+    // guard and acquire the stopped lifecycle/activation/config guard before
+    // any legacy sidecar write, including the very first Core migration.
+    if(op=='set'&&!offline_locked)return {retry_stopped:true,id:id};
     let saved=config.read_policy(dir,id),next=config.initial_policy(cfg,device);
     for(let k in config.POLICY_KEYS)if(k!='mute_ads' && k!='auto_mute_mode' && k!='skip_categories' && k!='segment_category_modes' && saved[k]!=null && saved[k]!='inherit')next[k]=saved[k];
     config.sync_audio_policy(next,saved);
     config.sync_category_policy(next,saved,false);
-    if(op=='get')return {policies:next};
+    if(op=='get')return {policies:next,category_identity:id};
+    if(delta){
+        let plan=config.parse_category_modes(next.segment_category_modes);
+        if(!plan || next.skip_sponsorblock!='1')return {saved:false,error_code:'CONFLICT',policies:next};
+        let actual=plan[args[3]];
+        if(actual==args[5])return {saved:true,changed:false,policies:next,deferred:true};
+        if(actual!=args[4])return {saved:false,error_code:'CONFLICT',policies:next};
+        plan[args[3]]=args[5];
+        let encoded=join(',',map(config.VALID_CATEGORIES,(cat)=>cat+':'+plan[cat]));
+        config.sync_category_policy(next,{segment_category_modes:encoded},false);
+        // Identity/config changes are never replayed onto a new TV.
+        if(config.read_uci()!=source)die('TV service changed; reopen settings');
+    }
     let parent=fs.dirname(dir);
     if(!fs.lstat(parent) && !fs.mkdir(parent,0755))die('Cannot create TV data directory');
     if(!fs.lstat(dir) && !fs.mkdir(dir,0700))die('Cannot create TV data directory');
     config.validate_data_dir(dir);
     if(!fs.chmod(dir,0700))die('Cannot protect TV data directory');
-    if(key=='auto_mute_mode' || key=='mute_ads') {
+    if(delta){ /* already merged against latest policy while activation is fenced */ }
+    else if(key=='auto_mute_mode' || key=='mute_ads') {
         let changed={}; changed[key]=value; config.sync_audio_policy(next,changed);
     }else if(key=='skip_categories' || key=='segment_category_modes'){
         let changed={};changed[key]=value;
@@ -50,18 +88,23 @@ function main(args){
     // Core load sees the same profile/schedule snapshot. No silent dropping.
     let full={...next};
     for(let k in ['automation_schedule','tv_profiles'])if(saved[k]!=null)full[k]=saved[k];
+    if(delta && length(util.json_dumps(full)+'\n')>4096)return {saved:false,error_code:'POLICY_SIZE_LIMIT',policies:null};
+    if(shared_registry_present(cfg,dir))
+        die('Shared profiles require the running compatible Core');
+    if(config.read_uci()!=source)die('TV service changed; reopen settings');
     config.save_policy(dir,id,full);
-    // Handle a listener starting during this operation.
-    status=conn.call('sponsorblocktv.live','status',{});
-    live=filter(status?.devices||[],(d)=>d.id==id)[0];
-    if(live && live.policy_ready){
-        let result=conn.call('sponsorblocktv.live','policy',{id:id,key:key,value:value});
-        if(result?.saved)return result;
-    }
+    if(delta)return {saved:true,changed:true,policies:next,deferred:true};
+    // The stopped activation guard precludes a listener starting here.
     return {saved:true,policies:next,deferred:true};
 }
 let guard=null,result=null,error=null;
-try{if(ARGV[0]=='set')guard=writer_enter();result=main(ARGV);}catch(e){error=e;}
+try{
+    if(ARGV[0]=='set'){
+        guard=writer_enter();result=main(ARGV,false);
+        if(result?.retry_stopped===true){let expected_id=result.id;guard.close();guard=null;guard=stopped_policy_enter();result=main(ARGV,true,expected_id);}
+    }else if(ARGV[0]=='set-category'){guard=stopped_policy_enter();result=main(ARGV,true);}
+    else result=main(ARGV,false);
+}catch(e){error=e;}
 if(guard)guard.close();
 if(error){printf('%.J\n',{error:''+error});exit(1);}
 printf('%.J\n',result);
