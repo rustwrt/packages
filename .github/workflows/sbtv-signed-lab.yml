@@ -1,0 +1,72 @@
+name: SponsorBlockTV signed isolated lab
+on:
+  workflow_call:
+    inputs:
+      authorized:
+        type: boolean
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require explicitly scoped lab-only inputs
+        if: inputs.authorized != true
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install SDK host prerequisite
+        run: python -m pip install --disable-pip-version-check setuptools
+      - name: Restore exact authenticated SDK archive cache
+        id: sdk-input
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/rustwrt-cache/sdk
+            ${{ runner.temp }}/rustwrt-cache/feeds
+            ${{ runner.temp }}/rustwrt-cache/sources
+          key: rustwrt-input-v3-Linux-80672030b3ff8ac7f089f9b7309f663ab9387f2cda63896ade5353c36e8d2fa2-18ef9bc282d23735023fd0b97e9381bfe64562b1796f55902a6d30b75876e81d-53160920959
+          fail-on-cache-miss: true
+      - name: Download exact verified ordinary APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/rustwrt/packages/actions/runs/53160920959 > "$RUNNER_TEMP/sbtv-r63-responsive-ui-run.json"
+          gh api repos/rustwrt/packages/actions/artifacts/18410741075 > "$RUNNER_TEMP/sbtv-r63-responsive-ui-plan-artifact.json"
+          gh api repos/rustwrt/packages/actions/artifacts/18410961680 > "$RUNNER_TEMP/sbtv-r63-responsive-ui-apk-artifact.json"
+          gh api repos/rustwrt/packages/actions/artifacts/18410741075/zip > "$RUNNER_TEMP/sbtv-r63-responsive-ui-plan.zip"
+          echo "38a16016e65e5242ad05b0fd2ca7fa90e99654451d9bc16a1d6a56b6e9025a2b  $RUNNER_TEMP/sbtv-r63-responsive-ui-plan.zip" | sha256sum -c -
+          gh api repos/rustwrt/packages/actions/artifacts/18410961680/zip > "$RUNNER_TEMP/sbtv-r63-responsive-ui-ordinary.zip"
+          echo "0771ec4393019ca61dad6a6c0eefd037a1418edfe0075fe84c49b14365c01f28  $RUNNER_TEMP/sbtv-r63-responsive-ui-ordinary.zip" | sha256sum -c -
+      - name: Build and verify fresh lab-only signed APKs
+        env:
+          SBTV_LAB_PLAN_ZIP: ${{ runner.temp }}/sbtv-r63-responsive-ui-plan.zip
+          SBTV_LAB_RUN_RECORD: ${{ runner.temp }}/sbtv-r63-responsive-ui-run.json
+          SBTV_LAB_PLAN_RECORD: ${{ runner.temp }}/sbtv-r63-responsive-ui-plan-artifact.json
+          SBTV_LAB_APK_RECORD: ${{ runner.temp }}/sbtv-r63-responsive-ui-apk-artifact.json
+          SBTV_LAB_ORDINARY_ZIP: ${{ runner.temp }}/sbtv-r63-responsive-ui-ordinary.zip
+          SBTV_LAB_SDK_CACHE_DIR: ${{ runner.temp }}/rustwrt-cache/sdk
+          SBTV_LAB_SDK_CACHE_KEY: ${{ steps.sdk-input.outputs.cache-matched-key }}
+        run: python ci/sbtv_lab_signing.py --output "$RUNNER_TEMP/sbtv-signed-lab"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbtv-r63-responsive-ui-draft-signed-lab-only
+          path: |
+            ${{ runner.temp }}/sbtv-signed-lab/packages/*.apk
+            ${{ runner.temp }}/sbtv-signed-lab/packages/packages.adb
+            ${{ runner.temp }}/sbtv-signed-lab/packages/sbtv-lab.pem.pub
+            ${{ runner.temp }}/sbtv-signed-lab/packages/provenance.json
+            ${{ runner.temp }}/sbtv-signed-lab/packages/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
