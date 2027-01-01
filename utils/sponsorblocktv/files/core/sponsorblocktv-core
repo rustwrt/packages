@@ -105,7 +105,8 @@ live_matches() {
     local manifest="$1" pid sum
     pid=$(field "$TMP/health" '@.result.pid')
     is_uint "$pid" && [ "$pid" -gt 1 ] || return 1
-    [ "$(field "$TMP/health" '@.result.core.protocol_api')" = 1 ] &&
+    release_api_ok "$(field "$manifest" '@.protocol_api')" &&
+    [ "$(field "$TMP/health" '@.result.core.protocol_api')" = "$(field "$manifest" '@.protocol_api')" ] &&
     [ "$(field "$TMP/health" '@.result.core.build_arch')" = "$ARCH" ] &&
     [ "$(field "$TMP/health" '@.result.core.core_version')" = "$(field "$manifest" '@.core_version')" ] &&
     [ "$(field "$TMP/health" '@.result.core.build_revision')" = "$(field "$manifest" '@.build_revision')" ] &&
@@ -120,6 +121,10 @@ live_matches() {
 hot_activate() {
     local candidate="$1" old pid epoch live_pid live_epoch marker mid mp me n
     old=$(current_id) || return 76
+    # A legacy *running* engine may not hand off to a managed-only image
+    # until the stopped migration has produced an acknowledged authority.
+    if [ "$(field "$ROOT/releases/$candidate/manifest.json" '@.protocol_api')" = 2 ] &&
+       { ! managed_required || [ "$(field "$ROOT/releases/$old/manifest.json" '@.protocol_api')" != 2 ]; }; then return 76; fi
     marker="$RUNTIME/handoff-inflight"
     hot_health "$old" || return 76
     [ "$(field "$TMP/health" '@.result.core.handoff_api')" = 1 ] || return 76
@@ -216,10 +221,14 @@ first_install_needed() {
     fi
     return 0
 }
+release_api_ok() {
+    # Signed release compatibility generation; IPC framing remains v1.
+    case "$1" in 2) return 0;; 1) ! managed_required;; *) return 1;; esac
+}
 manifest_compatible() {
     local manifest="$1"
     [ -f "$manifest" ] && [ ! -L "$manifest" ] || return 1
-    [ "$(field "$manifest" '@.protocol_api')" = 1 ] &&
+    release_api_ok "$(field "$manifest" '@.protocol_api')" &&
         [ -n "$(field "$manifest" "@.targets[\"$ARCH\"].archive.name" || :)" ]
 }
 ready_id() {
@@ -227,7 +236,31 @@ ready_id() {
     # still checks all three roles, owner/mode, exact arch/API and no symlinks.
     ucode "$READY" "$ARCH" 2>/dev/null
 }
-installed_compatible() { ready_id >/dev/null; }
+managed_required() {
+    local d=/etc/sponsorblocktv/data f
+    for f in management-v2.json management-v2.transaction; do [ ! -e "$d/$f" ] && [ ! -L "$d/$f" ] || return 0; done
+    [ -f "$d/profiles-v1.seeded" ] && [ ! -L "$d/profiles-v1.seeded" ] && [ "$(cat "$d/profiles-v1.seeded")" = backend-runtime-v1 ]
+}
+managed_ready_files() {
+    local d=/etc/sponsorblocktv/data f
+    [ ! -e "$d/management-v2.transaction" ] && [ ! -L "$d/management-v2.transaction" ] || return 1
+    for f in profiles-v1.seeded management-v2.json effective-runtime-v2.json management-v2.view.json; do
+        [ -f "$d/$f" ] && [ ! -L "$d/$f" ] && [ "$(stat -c '%u:%a' "$d/$f")" = 0:600 ] || return 1
+    done
+    [ "$(cat "$d/profiles-v1.seeded")" = backend-runtime-v1 ]
+}
+managed_capable() {
+    local info
+    info=$(OPENSSL_CONF=/dev/null timeout 5 "$1" core-info) || return 1
+    [ "$(jsonfilter -s "$info" -e '@.binary')" = sponsorblocktv-engine ] &&
+    [ "$(jsonfilter -s "$info" -e '@.protocol_api')" = 2 ] &&
+    [ "$(jsonfilter -s "$info" -e '@.runtime_owner_schema')" = 1 ] &&
+    [ "$(jsonfilter -s "$info" -e '@.runtime_snapshot_schema')" = 2 ]
+}
+installed_compatible() { local i api; i=$(ready_id) && is_digest "$i" || return 1;
+    api=$(field "$ROOT/releases/$i/manifest.json" '@.protocol_api');release_api_ok "$api" || return 1
+    [ "$api" = 1 ] || managed_capable "$ROOT/releases/$i/sponsorblocktv-engine"
+}
 live_unavailable() {
     case "${2:-}" in status) printf '%s\n' '{"devices":[]}';; *) printf '%s\n' '{"error":"SponsorBlockTV Core unavailable"}';; esac
 }
@@ -241,6 +274,17 @@ live_rpc() {
     # Hold the lifecycle lock for the entire invocation. A handoff may move
     # current meanwhile, but this immutable, checked release cannot change.
     # Do not exec: the EXIT trap releases the lock and retries deferred cleanup.
+    if managed_required; then
+        if [ "$2" = policy ]; then printf '%s\n' '{"saved":false,"error_code":"BACKEND_REVISION_REQUIRED"}'; return 0; fi
+        if [ "$2" = status ]; then
+            if [ ! -S /var/run/sponsorblocktv-rust/engine.sock ]; then
+                printf '%s\n' '{"devices":[]}' | /usr/sbin/sponsorblocktv-authority annotate
+                return $?
+            fi
+            OPENSSL_CONF=/dev/null "$ROOT/releases/$id/sponsorblocktv-engine" rpcd "$@" | /usr/sbin/sponsorblocktv-authority annotate
+            return $?
+        fi
+    fi
     OPENSSL_CONF=/dev/null "$ROOT/releases/$id/sponsorblocktv-engine" rpcd "$@"
 }
 # Fixed, typed v1 command route. No arbitrary CLI arguments, socket path, or
@@ -273,6 +317,7 @@ live_settings_revision() {
 # older or malformed capability response never authorizes any mutation.
 live_profiles() {
     local op method id ctl info caps
+    if managed_required; then live_command_unavailable; return 0; fi
     op=${1:-}; shift
     case "$op" in
         profiles-list) [ "$#" = 0 ] || { live_command_unavailable; return 0; }; method=list; set -- --json profiles list;;
@@ -372,7 +417,7 @@ live_command() {
            [ "$(jsonfilter -s "$info" -e '@.v' 2>/dev/null)" != 1 ] ||
            [ "$(jsonfilter -s "$info" -e '@.ok' 2>/dev/null)" != true ] ||
            [ "$(jsonfilter -s "$info" -e '@.result.binary' 2>/dev/null)" != sponsorblocktvctl ] ||
-           [ "$(jsonfilter -s "$info" -e '@.result.protocol_api' 2>/dev/null)" != 1 ] ||
+           [ "$(jsonfilter -s "$info" -e '@.result.protocol_api' 2>/dev/null)" != "$(field "$ROOT/releases/$id/manifest.json" '@.protocol_api')" ] ||
            ! caps=$(jsonfilter -s "$info" -e '@.result.capabilities[*]' 2>/dev/null) ||
            [ -z "$caps" ]; then
             live_command_unavailable; return 0
@@ -532,7 +577,13 @@ status() {
         is_uint "$api" || api=0
         local ready_state=ready
         [ "$(ready_id || :)" = "$id" ] || ready_state=incompatible_core
-        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","auto_update":%s,"auto_update_waiting":%s,"first_install":false,"last_checked_at":%s,"update_history":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$auto" "$waiting" "$last_check" "$(history_json)" "$progress"
+        local managed=false managed_ready=false owner=0 snapshot=0
+        ! managed_required || managed=true
+        if [ "$ready_state" = ready ] && [ "$api" = 2 ] && managed_capable "$ROOT/releases/$id/sponsorblocktv-engine"; then
+            owner=1; snapshot=2
+            if [ "$managed" = true ] && managed_ready_files; then managed_ready=true; fi
+        elif [ "$managed" = true ] || [ "$api" = 2 ]; then ready_state=incompatible_core; fi
+        printf '{"schema":1,"state":"%s","version":"%s","revision":%s,"arch":"%s","protocol_api":%s,"available_version":"%s","available_revision":%s,"operation_state":"%s","operation_kind":"%s","last_result":"%s","management_active":%s,"management_ready":%s,"runtime_owner_schema":%s,"runtime_snapshot_schema":%s,"auto_update":%s,"auto_update_waiting":%s,"first_install":false,"last_checked_at":%s,"update_history":%s%s}\n' "$ready_state" "$version" "$revision" "$ARCH" "$api" "$available_version" "$available_revision" "$operation" "$kind" "$result" "$managed" "$managed_ready" "$owner" "$snapshot" "$auto" "$waiting" "$last_check" "$(history_json)" "$progress"
     elif [ "$first" = false ] && [ -z "$operation" ]; then
         # Local remnants or an invalid current are not a fresh installation.
         printf '{"schema":1,"state":"update_required","arch":"%s","auto_update":%s,"auto_update_waiting":%s,"first_install":false}\n' "$ARCH" "$auto" "$waiting"
@@ -651,7 +702,9 @@ install_core() {
     m="$TMP/manifest.json"
     [ "$(field "$m" '@.schema')" = 2 ] && [ "$(field "$m" '@.repository')" = rustwrt/sponsorblocktv-core ] &&
         [ "$(field "$m" '@.channel')" = stable ] || { state update_required; return 1; }
-    [ "$(field "$m" '@.protocol_api')" = 1 ] || { state incompatible_core; return 1; }
+    local signed_api
+    signed_api=$(field "$m" '@.protocol_api')
+    release_api_ok "$signed_api" || { state incompatible_core; return 1; }
     tag=$(field "$m" '@.release_tag')
     version=$(field "$m" '@.core_version')
     revision=$(field "$m" '@.build_revision')
@@ -808,7 +861,7 @@ install_core() {
         [ "$(field "$TMP/info" "$prefix.core_version")" = "$version" ] &&
         [ "$(field "$TMP/info" "$prefix.build_revision")" = "$revision" ] &&
         [ "$(field "$TMP/info" "$prefix.source_sha")" = "$source" ] &&
-        [ "$(field "$TMP/info" "$prefix.protocol_api")" = 1 ] || { state failed; return 1; }
+        [ "$(field "$TMP/info" "$prefix.protocol_api")" = "$signed_api" ] || { state incompatible_core; return 1; }
         actual_id=$(field "$TMP/info" "$prefix.build_id")
         is_digest "$actual_id" || { state failed; return 1; }
         [ -z "$build_id" ] || [ "$build_id" = "$actual_id" ] || { state failed; return 1; }
@@ -827,6 +880,15 @@ install_core() {
         if ! flock -n 6 || ! service_absent; then state failed; return 76; fi
         if ! first_install_needed; then state update_required; return 1; fi
     fi
+    if [ "$signed_api" = 2 ] && [ "$1" != auto ] && [ "$1" != first-install ]; then
+        # Manual update/ensure uses the same process-lifetime activation
+        # barrier as first-install. A direct daemon still owns this lock
+        # even if a stale/incomplete procd query suggests otherwise.
+        auto_lock activation.lock || { state failed; return 1; }
+        exec 6>>"$RUNTIME/activation.lock"
+        if ! flock -n 6 || ! service_absent; then state awaiting_safe; return 76; fi
+    fi
+    if [ "$signed_api" = 2 ] && ! managed_capable "$TMP/payload/sponsorblocktv-engine"; then state incompatible_core; return 1; fi
     state installing
     if [ -e "$ROOT/releases/$id" ]; then
         private_dir "$ROOT/releases/$id" || { state failed; return 1; }
@@ -968,6 +1030,30 @@ if [ "${1:-}" = live-command ] && [ "${2:-}" = dry-run ]; then
     flock -s -n 7 && [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || { live_command_unavailable; exit 0; }
     shift; live_command "$@"; exit $?
 fi
+# Typed managed control; callers already hold a lifecycle/config/activation
+# guard. Never resolve an arbitrary executable or accept arbitrary CLI verbs.
+case "${1:-}" in runtime-release-generation|runtime-config-capable|runtime-config-status|runtime-config-apply)
+    [ "$(id -u)" = 0 ] && [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || exit 75
+    id=$(ready_id) && is_digest "$id" || exit 1
+    engine="$ROOT/releases/$id/sponsorblocktv-engine"; ctl="$ROOT/releases/$id/sponsorblocktvctl"
+    case "$1" in
+      runtime-release-generation) [ "$#" = 1 ] || exit 2
+        api=$(field "$ROOT/releases/$id/manifest.json" '@.protocol_api'); release_api_ok "$api" || exit 1
+        [ "$api" = 1 ] || managed_capable "$engine" || exit 1
+        printf '%s\n' "$api"; exit 0;;
+      runtime-config-capable) [ "$#" = 1 ] || exit 2
+        [ "$(field "$ROOT/releases/$id/manifest.json" '@.protocol_api')" = 2 ] &&
+        managed_capable "$engine" || exit 1
+        printf '%s\n' 1; exit 0;;
+      runtime-config-status) [ "$#" = 1 ] || exit 2; set -- status;;
+      runtime-config-apply) [ "$#" = 5 ] && is_digest "$3" && is_digest "$5" || exit 2
+        case "$2:$4" in *[!0-9:]*) exit 2;; esac
+        [ "${#2}" -le 20 ] && [ "${#4}" -le 20 ] || exit 2; shift; set -- apply "$@";;
+    esac
+    managed_required && [ "$(field "$ROOT/releases/$id/manifest.json" '@.protocol_api')" = 2 ] || exit 1
+    OPENSSL_CONF=/dev/null SBTV_SOCKET=/var/run/sponsorblocktv-rust/engine.sock timeout 5 "$ctl" --json runtime config "$@"
+    exit $?;;
+esac
 # Root-only pure planner. The stopped restore caller already owns the
 # exclusive lifecycle/activation/config locks, so do not recursively acquire
 # them here. This command reads only bounded stdin and writes a plan to stdout;

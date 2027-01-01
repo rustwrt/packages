@@ -91,7 +91,7 @@
 .sbtv-pending-icon { display:inline-flex; align-items:center; gap:4px; }
 .sbtv-live-card .sbtv-action-spinner { margin:0 !important; }
 .sbtv-disclosure { margin:12px 0 0; border:1px solid rgba(128,128,128,.22); padding:0; min-width:0; }
-.sbtv-disclosure > summary { cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; font-weight:600; list-style:none; min-height:24px; }
+.sbtv-disclosure > summary { cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; font-weight:600; list-style:none; min-height:44px; }
 .sbtv-disclosure > summary::-webkit-details-marker { display:none; }
 .sbtv-disclosure > summary .sbtv-live-icon { width:18px !important; height:18px !important; transition:transform .2s ease; }
 .sbtv-disclosure[open] > summary .sbtv-live-icon { transform:rotate(180deg); }
@@ -190,7 +190,7 @@
     .sbtv-live-card .sbtv-transport { gap:5px !important; margin:6px 0 !important; }
     .sbtv-live-card .sbtv-volume { gap:6px !important; }
     .sbtv-live-card .sbtv-disclosure { margin-top:8px; }
-    .sbtv-live-card .sbtv-disclosure > summary { padding:8px 10px; min-height:28px; font-size:.94em; }
+    .sbtv-live-card .sbtv-disclosure > summary { padding:8px 10px; min-height:44px; font-size:.94em; }
     .sbtv-service-actions button { min-height:44px; }
 }
 @media(prefers-reduced-motion:reduce) {
@@ -897,7 +897,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 
 /* Display-only TV names and opt-in developer diagnostics. The native grid
  * editor keeps its original input, and the export footer uses native buttons. */
-.sbtv-tv-table-name {display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+.sbtv-tv-table-name,.sbtv-tv-table-profile {display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
 .sbtv-diagnostic-mode-note {font-size:.88em;line-height:1.45;opacity:.85;margin:0 0 8px;overflow-wrap:anywhere;}
 .sbtv-diagnostic-row[data-kind=missing] dd {font-weight:400;opacity:.75;}
 .sbtv-diagnostic-badge {display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;text-align:end;line-height:1.35;box-sizing:border-box;}
@@ -977,8 +977,9 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 
 /* Terminal feedback: native accessible button, scoped layout and no extra polling. */
 .sbtv-feedback-message {flex:1;min-width:0;overflow-wrap:anywhere;}
-.sbtv-feedback-dismiss {flex:0 0 30px;align-self:center;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-width:30px;min-height:30px;margin:0!important;padding:0!important;border:1px solid transparent!important;background:transparent!important;color:inherit!important;font-size:1.4rem!important;line-height:1;cursor:pointer;}
+.sbtv-feedback-dismiss {flex:0 0 36px;align-self:center;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;min-width:36px;min-height:36px;margin:0!important;padding:0!important;border:1px solid transparent!important;background:transparent!important;color:inherit!important;font-size:1.4rem!important;line-height:1;cursor:pointer;}
 .sbtv-feedback-dismiss:hover,.sbtv-feedback-dismiss:focus-visible {border-color:currentColor!important;outline:2px solid currentColor;outline-offset:1px;}
+@media(max-width:520px){.sbtv-feedback-dismiss {flex-basis:44px;width:44px;height:44px;min-width:44px;min-height:44px;}}
 
 .sbtv-snooze-badge[hidden] {display:none!important;}
 .sbtv-snooze-badge {border:1px solid var(--sbtv-attention);color:var(--text-color,inherit);background:rgba(194,141,0,.08);font-size:.82em;}
@@ -996,10 +997,13 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-scan-network-chip {background:var(--sbtv-soft);border:1px solid var(--sbtv-border);padding:3px 8px;font-family:monospace;font-size:.93em;}
 
 /* Copy control beside the native readonly Screen ID widget. */
-.sbtv-copy-screen-row { display:flex; align-items:flex-start; gap:8px; min-width:0; }
+.sbtv-copy-screen-row { display:flex; align-items:stretch; gap:6px; min-width:0; }
 .sbtv-copy-screen-value { flex:1 1 auto; min-width:0; }
-.sbtv-copy-screen-value input { width:100%; max-width:100%; box-sizing:border-box; }
-.sbtv-copy-screen-button { flex:0 0 44px; min-width:44px; min-height:36px; display:inline-flex; align-items:center; justify-content:center; }
+.sbtv-copy-screen-value input { width:100%; max-width:100%; box-sizing:border-box; margin-block:0; }
+.sbtv-copy-screen-row > .sbtv-copy-screen-button { flex:0 0 36px; width:36px!important; min-width:36px!important; min-height:44px!important; height:auto!important; align-self:stretch; margin:0!important; padding:0!important; display:inline-flex; align-items:center; justify-content:center; }
+.sbtv-copy-screen-button > .sbtv-live-icon {width:16px!important;height:16px!important;}
+.sbtv-copy-screen-button:focus-visible {outline:2px solid currentColor!important;outline-offset:2px;}
+@media(max-width:520px){.sbtv-copy-screen-row > .sbtv-copy-screen-button {flex-basis:44px;width:44px!important;min-width:44px!important;}}
 .sbtv-copy-screen-feedback { display:block; font-size:.85em; }
 .sbtv-copy-screen-feedback:empty { display:none; }
 
@@ -1008,15 +1012,39 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-live-card .sbtv-time-row .sbtv-undo-actions button { width:auto!important; min-width:44px!important; min-height:44px; padding-inline:9px!important; }
 .sbtv-context-action { display:inline-flex; align-items:center; justify-content:center; gap:5px; white-space:normal; overflow-wrap:anywhere; }
 .sbtv-live-card .sbtv-whitelist-current[hidden] { display:none!important; }
-.sbtv-live-card .sbtv-whitelist-current { margin-block-start:6px; min-height:44px; max-width:100%; white-space:normal!important; overflow-wrap:anywhere; }
+/* Compact native control, immediately after the range. Hidden capability
+ * must not leave an empty column; keep the original four-track layout then. */
+.sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) {
+    grid-template-columns:44px minmax(0,1fr) 44px auto 44px!important;
+}
+.sbtv-live-card .sbtv-volume > .sbtv-whitelist-current {
+    width:44px!important;min-width:44px!important;min-height:44px!important;
+    margin:0!important;padding:0!important;
+}
+.sbtv-live-card .sbtv-volume > .sbtv-whitelist-current:focus-visible {
+    outline:2px solid currentColor!important;outline-offset:2px;
+}
+/* Preserve usable slider width and all 44px controls at very narrow sizes.
+ * The percentage is still visible beneath the slider, not removed. */
+@media(max-width:360px) {
+    .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) {
+        grid-template-columns:44px minmax(0,1fr) 44px 44px!important;
+        grid-template-areas:"mute slider whitelist remote" ". value . ."!important;
+        row-gap:2px!important;
+    }
+    .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) > button:first-child {grid-area:mute;}
+    .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) > input[type=range] {grid-area:slider;}
+    .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) > .sbtv-whitelist-current {grid-area:whitelist;}
+    .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) > button:last-child {grid-area:remote;}
+    .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) > .sbtv-volume-value {
+        grid-area:value;text-align:center;line-height:1.2;min-width:0;
+    }
+}
 .sbtv-live-card .sbtv-snooze-badge { white-space:normal!important; overflow-wrap:anywhere; max-width:100%; }
 .sbtv-undo-actions:empty { display:none; }
 
-.sbtv-activity-panel { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:8px 0; }
-.sbtv-activity-health:empty { display:none; }
 /* Device-only activity: native theme surface, scoped to the modal. */
-.sbtv-activity-history:empty { display:none; }
-.sbtv-activity-history-group h4 { font-size:.95em; margin:12px 0 4px; }
+
 .sbtv-activity-events { list-style:none; margin:0; padding:0; }
 .sbtv-activity-event { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,auto); gap:8px; align-items:start; padding:10px 0; border-block-start:1px solid var(--sbtv-border,rgba(128,128,128,.23)); min-width:0; }
 .sbtv-activity-event-content { min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:5px; overflow-wrap:anywhere; }
@@ -1332,7 +1360,21 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     background:var(--sbtv-soft);padding-inline:8px;
 }
 .sbtv-global-profiles .sbtv-profile-list-row {padding-inline:8px;}
-.sbtv-global-profiles .sbtv-profile-row-actions button {min-height:44px;}
+#cbi-sponsorblocktv-device .cbi-section-actions > div,
+.sbtv-global-profiles .sbtv-profile-row-actions {display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;}
+#cbi-sponsorblocktv-device .cbi-section-actions > div > button,
+.sbtv-global-profiles .sbtv-profile-row-actions > button {margin:0!important;min-height:40px;white-space:nowrap;box-sizing:border-box;}
+#cbi-sponsorblocktv-device .cbi-section-actions > div > .drag-handle,
+.sbtv-global-profiles .sbtv-profile-drag {min-width:40px;text-align:center;cursor:move;user-select:none;-webkit-user-select:none;}
+.sbtv-global-profiles .sbtv-profile-drag:not(:disabled) {touch-action:none;}
+.sbtv-global-profiles .sbtv-profile-drag[aria-pressed=true] {outline:2px solid var(--sbtv-info,#3479bc);outline-offset:1px;background:var(--sbtv-selected);}
+@media(max-width:600px){
+  #cbi-sponsorblocktv-device .cbi-section-actions > div > button,
+  .sbtv-global-profiles .sbtv-profile-row-actions > button {min-height:44px;}
+  #cbi-sponsorblocktv-device .cbi-section-actions > div > .drag-handle,
+  .sbtv-global-profiles .sbtv-profile-drag {min-width:44px;}
+}
+#cbi-sponsorblocktv-device .cbi-section-actions .cbi-button-remove:not(:disabled),
 .sbtv-global-profiles .sbtv-profile-row-actions .cbi-button-remove:not(:disabled),
 .sbtv-policy-modal .sbtv-recovery-row .cbi-button-negative:not(:disabled) {
     border-color:var(--sbtv-danger-solid)!important;
@@ -1390,18 +1432,13 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-live-card .sbtv-whitelist-current:not(:disabled) {
     border-color:var(--sbtv-action-solid)!important;background:var(--sbtv-info-surface)!important;
 }
-.sbtv-live-card .sbtv-activity-panel:not([hidden]) {
-    border-block-start:1px solid var(--sbtv-border);
-    padding:8px 0;margin:10px 0;
-}
-.sbtv-live-card .sbtv-activity-panel button {min-height:44px;margin:0;}
-.sbtv-live-card .sbtv-activity-health:not(:empty) {
-    flex:1 1 180px;background:var(--sbtv-warn-surface);
-    border-inline-start:3px solid var(--sbtv-amber-border);
-}
 .sbtv-diagnostics .sbtv-activity-history-group {
-    margin:8px 0;border:1px solid var(--sbtv-border,rgba(128,128,128,.28));
+    min-width:0;
 }
+.sbtv-activity-history-group > summary {min-height:44px;}
+.sbtv-activity-body {padding-block-end:8px;}
+.sbtv-activity-body:empty {display:none!important;}
+.sbtv-activity-history-group .sbtv-activity-health {margin-block:4px 8px;}
 .sbtv-diagnostics .sbtv-activity-event {padding:10px;}
 .sbtv-diagnostics .sbtv-diagnostic-debug {border-inline-start:3px solid var(--sbtv-action-solid);}
 .sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=success] {border-color:var(--sbtv-green-solid);background:var(--sbtv-good-surface);}
@@ -1413,8 +1450,6 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     .sbtv-policy-modal .sbtv-schedule-window {padding:8px;}
     .sbtv-policy-modal .sbtv-schedule-days {gap:4px;}
     .sbtv-policy-modal .sbtv-schedule-days label {padding:5px 6px;}
-    .sbtv-live-card .sbtv-activity-panel {align-items:stretch;}
-    .sbtv-live-card .sbtv-activity-panel button {flex:1 1 100%;}
 }
 @media(forced-colors:active) {
     .sbtv-policy-modal .sbtv-tv-settings-tabs button[aria-pressed=true]:not(:disabled),
@@ -1439,7 +1474,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 }
 
 /* Concise, neutral history empties; reserve warning/error for real problems. */
-.sbtv-activity-history .sbtv-activity-empty[data-sbtv-notice],
+.sbtv-activity-history-group .sbtv-activity-empty[data-sbtv-notice],
 .sbtv-debug-rows .sbtv-debug-empty[data-sbtv-notice] {margin:6px 0;opacity:1;font-family:inherit;}
 .sbtv-debug-rows:has(> .sbtv-debug-empty:only-child){border:0;font-family:inherit;}
 .sbtv-schedule-retry {display:flex;justify-content:flex-start;gap:8px;}
@@ -1452,9 +1487,112 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-backup-message{min-width:0;flex:1;overflow-wrap:anywhere;}
 .sbtv-backup-message p{margin:6px 0 0!important;line-height:1.45;font-size:.9em;}
 .sbtv-backup-feedback[data-kind=busy]{align-items:center;}
-.sbtv-repair-note{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:10px;margin:8px 0 14px;border-inline-start:3px solid var(--sbtv-info,#3479bc);background:var(--sbtv-tint,rgba(52,121,188,.09));}
-.sbtv-repair-note p{margin:0!important;line-height:1.45;}
-.sbtv-repair-note p+p{margin-top:5px!important;font-size:.88em;}
-.sbtv-repair-fields{display:grid;gap:12px;min-width:0;}
-.sbtv-repair-field{display:grid;gap:5px;min-width:0;font-weight:600;}
-.sbtv-repair-field select,.sbtv-repair-field input{min-height:44px!important;width:100%!important;max-width:100%;min-width:0;box-sizing:border-box;}
+
+/* Settings and whitelist: keep native LuCI controls, tabs and validation.
+ * Only decorate this application's sections, never the host theme globally. */
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu {
+    display:flex!important;flex-wrap:wrap;align-items:stretch;gap:4px;
+    padding:4px!important;margin:0 0 14px!important;
+    background:var(--sbtv-soft);border:1px solid var(--sbtv-border);
+}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu li {
+    flex:1 1 110px;display:flex;min-width:0;margin:0!important;padding:0!important;
+    border:0!important;background:transparent!important;
+}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu a {
+    display:flex;align-items:center;justify-content:center;width:100%;
+    text-align:center;min-height:44px;padding:8px;box-sizing:border-box;
+    background:transparent!important;color:inherit!important;text-decoration:none;
+}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu .cbi-tab a {
+    background:var(--sbtv-action-solid,#1769b0)!important;color:#fff!important;font-weight:650;
+}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value:not(.td) {
+    border-block-end:1px solid var(--sbtv-border);padding:12px 8px!important;margin:0!important;
+}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value:not(.td):last-child {border-block-end:0;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value-title {font-weight:600!important;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value-description {margin-top:6px!important;line-height:1.45;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-input-text,
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-input-select {min-height:44px;max-width:100%;box-sizing:border-box;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-backup-panel {max-width:100%;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-backup-group {background:var(--sbtv-soft);}
+.sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-add {min-height:44px;flex:0 0 auto;}
+.sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-kind {
+    display:inline-block;padding:4px 8px;font-weight:600;border:1px solid var(--sbtv-border);
+    max-width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+.sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-kind[data-kind=channel] {background:var(--sbtv-soft);}
+.sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-kind[data-kind=video] {background:var(--sbtv-info-surface);border-color:var(--sbtv-action-solid);}
+.sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-kind[data-kind=invalid] {background:var(--sbtv-warn-surface);}
+.sbtv-page #cbi-sponsorblocktv-whitelist .table .tr:nth-child(even) {background:var(--sbtv-soft);}
+.sbtv-page #cbi-sponsorblocktv-whitelist .table .td {overflow-wrap:anywhere;min-width:0;padding:8px!important;}
+.sbtv-page #cbi-sponsorblocktv-whitelist .table button {min-height:44px;}
+.sbtv-page #cbi-sponsorblocktv-whitelist[data-empty=true] .table {display:none!important;}
+.sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-empty {
+    border:1px solid var(--sbtv-border);background:var(--sbtv-soft);padding:14px;line-height:1.45;
+}
+.sbtv-whitelist-empty p,.sbtv-whitelist-type-help {margin:5px 0 0!important;line-height:1.45;}
+.sbtv-whitelist-modal .sbtv-whitelist-type-help {padding:8px 10px;border-inline-start:3px solid var(--sbtv-action-solid,#1769b0);background:var(--sbtv-info-surface,rgba(69,121,184,.09));}
+.sbtv-whitelist-modal .cbi-value-field > select,.sbtv-whitelist-modal .cbi-value-field > input {width:100%!important;min-height:44px!important;}
+@media(max-width:520px){
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu li {flex-basis:85px;}
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value:not(.td) {padding:12px 2px!important;}
+    .sbtv-page #cbi-sponsorblocktv-whitelist .table .td {padding:6px!important;}
+}
+@media(forced-colors:active){
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu .cbi-tab a {background:Highlight!important;color:HighlightText!important;forced-color-adjust:none;}
+}
+/* Native Edit forms: opt-in markers are specific to SponsorBlockTV TV
+ * Screen ID / whitelist name widgets. Preserve native form semantics, theme
+ * radii and disabled/read-only behavior; no unrelated LuCI modal matches. */
+:is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) .cbi-value {
+    padding:10px 0!important;min-width:0;box-sizing:border-box;
+}
+:is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) .cbi-value-title {
+    font-weight:600!important;white-space:normal!important;overflow-wrap:anywhere;
+}
+:is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) .cbi-value-field {
+    min-width:0;max-width:100%;box-sizing:border-box;
+}
+:is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) .cbi-value-field input:not([type=checkbox]):not([type=radio]):not([type=hidden]) {
+    box-sizing:border-box;width:100%!important;max-width:100%!important;min-width:0!important;min-height:44px!important;
+}
+:is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) :is(.cbi-value-description,.cbi-section-descr) {
+    margin-block-start:6px!important;line-height:1.45;overflow-wrap:anywhere;
+}
+:is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) :is(.cbi-page-actions,.button-row) :is(button,a.btn,[role=button]) {
+    min-height:44px;max-width:100%;white-space:normal!important;
+}
+@media(max-width:520px){
+    :is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) .cbi-value {display:block!important;min-width:0;}
+    :is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) :is(.cbi-value-title,.cbi-value-field) {
+        display:block!important;float:none!important;width:100%!important;max-width:100%!important;text-align:start!important;padding:0!important;margin:0!important;
+    }
+    :is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) .cbi-value-title {margin-block-end:6px!important;}
+    :is(#modal,.modal):has(:is(.sbtv-whitelist-edit-field,.sbtv-copy-screen)) .cbi-value-field input:not([type=checkbox]):not([type=radio]):not([type=hidden]) {
+        font-size:16px!important;
+    }
+}
+/* The physical label is a larger touch target than the compact switch track. */
+.sbtv-policy-modal .sbtv-early-check {min-height:44px;}
+.sbtv-profile-editor .sbtv-policy-label > input:not([type=radio]):not([type=checkbox]),
+.sbtv-profile-editor .sbtv-profile-minimum input,
+.sbtv-policy-modal .sbtv-policy-row[data-control=number] input {min-height:44px;box-sizing:border-box;}
+@media(max-width:520px){
+    .sbtv-profile-editor .sbtv-policy-label > input:not([type=radio]):not([type=checkbox]),
+    .sbtv-profile-editor .sbtv-profile-minimum input,
+    .sbtv-policy-modal .sbtv-policy-row[data-control=number] input {font-size:16px!important;}
+}
+
+/* Quick whitelist: explicit current channel/video selection, no new card UI. */
+.sbtv-current-whitelist-modal {display:grid;gap:10px;min-width:0;}
+.sbtv-current-whitelist-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;}
+.sbtv-current-whitelist-choices > button {min-width:0!important;min-height:44px!important;margin:0!important;white-space:normal!important;overflow-wrap:anywhere;}
+.sbtv-current-whitelist-choices > button[aria-pressed=true] {background:var(--sbtv-action-solid,#1769b0)!important;border-color:var(--sbtv-action-solid,#1769b0)!important;color:white!important;font-weight:600;}
+.sbtv-current-whitelist-choices > button:focus-visible {outline:2px solid currentColor!important;outline-offset:2px;}
+.sbtv-current-whitelist-details {display:grid;gap:4px;min-width:0;padding:10px;border:1px solid var(--sbtv-border,rgba(128,128,128,.28));overflow-wrap:anywhere;}
+.sbtv-current-whitelist-details[hidden] {display:none!important;}
+.sbtv-current-whitelist-details p {margin:4px 0 0;line-height:1.4;}
+.sbtv-whitelist-current-id {font-size:.88em;overflow-wrap:anywhere;}
+@media(forced-colors:active){.sbtv-current-whitelist-choices > button[aria-pressed=true]{background:Highlight!important;color:HighlightText!important;border:2px solid Highlight!important;forced-color-adjust:none;}}

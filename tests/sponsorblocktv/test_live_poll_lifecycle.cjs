@@ -9,7 +9,7 @@ const locking=source.slice(source.indexOf('function setDashboardFooterLocked('),
 const startup=source.slice(source.indexOf('function startDashboardCheck('),source.indexOf('return view.extend('));
 function elem(tag,attrs={},children=[]){return {tag,attrs,children:children||[],isConnected:false,style:{},setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k]??null;},removeAttribute(k){delete this.attrs[k];},remove(){this.isConnected=false;},replaceChildren(...xs){this.children=xs;},appendChild(x){this.children.push(x);}};}
 async function flush(){for(let i=0;i<25;i++)await Promise.resolve();}
-function fixture(configured=true){
+function fixture(configured=true,managed=false){
     let calls=0,unrelated=0,raf,timeout,removes=0,intervals=[],deferred=false;
     const pending=[],received=[];
     const wrapper=elem('wrapper',{'data-initializing':'true'}),node=elem('map'),loadingStyle=elem('style'),feedback=elem('feedback');
@@ -19,8 +19,8 @@ function fixture(configured=true){
     const win={performance:{now:()=>1},requestAnimationFrame:f=>{raf=f;},setTimeout:f=>{timeout=f;return 1;},clearTimeout:()=>{timeout=null;}};
     const queue=[];
     const poll={add(fn,interval){intervals.push(interval);queue.push(fn);return true;},remove(fn){const i=queue.indexOf(fn);if(i>=0){queue.splice(i,1);removes++;return true;}return false;}};
-    const api=new Function('E','tr','liveIcon','uci','document','window','getLiveStatus','noticeState','checkCoreDepsFn','updateControlButtons','actionFeedback','clearFeedback','poll','stableText',live+'\n'+performance+'\n'+locking+'\n'+startup+'\nvar dashboardInitializing=true,dashboardWrapper=null,mapNode=null,sbtvCoreReady=false,pairCommitBusy=false; async function checkCoreDeps(){sbtvCoreReady=await checkCoreDepsFn();return sbtvCoreReady;} return {createLivePlayer,startDashboardCheck,bind(w,n){dashboardWrapper=w;mapNode=n;}};')(
-        elem,x=>x,()=>elem('icon'),{sections:()=>configured?[{'.name':'tv0',screen_id:'fixtureScreen'}]:[]},doc,win,()=>{calls++;return deferred?new Promise((resolve,reject)=>pending.push({resolve,reject})):Promise.resolve({devices:[]});},(n,msg)=>{n.message=msg;},async()=>true,async()=>true,()=>{},()=>{},poll,(n,t)=>{n.textContent=t;});
+    const api=new Function('managed','E','tr','liveIcon','uci','document','window','getLiveStatus','noticeState','checkCoreDepsFn','updateControlButtons','actionFeedback','clearFeedback','poll','stableText',live+'\n'+performance+'\n'+locking+'\n'+startup+'\nvar lastCoreStatus={management_active:managed},dashboardInitializing=true,dashboardWrapper=null,mapNode=null,sbtvCoreReady=false,pairCommitBusy=false; async function checkCoreDeps(){sbtvCoreReady=await checkCoreDepsFn();return sbtvCoreReady;} return {createLivePlayer,startDashboardCheck,bind(w,n){dashboardWrapper=w;mapNode=n;}};')(
+        managed,elem,x=>x,()=>elem('icon'),{sections:()=>configured?[{'.name':'tv0',screen_id:'fixtureScreen'}]:[]},doc,win,()=>{calls++;return deferred?new Promise((resolve,reject)=>pending.push({resolve,reject})):Promise.resolve({devices:[]});},(n,msg)=>{n.message=msg;},async()=>true,async()=>true,()=>{},()=>{},poll,(n,t)=>{n.textContent=t;});
     const player=api.createLivePlayer(()=>{},{resolve:()=>({name:'TV'}),update:ds=>received.push(ds.map(d=>d.name))});
     const header=player.panel.children[0],summary=header.children[1];
     assert(header.attrs.class.includes('sbtv-live-header'));
@@ -51,6 +51,8 @@ function fixture(configured=true){
     const h=fixture(false);await h.mount();assert.equal(h.calls,0,'no TV and hidden service performance: no RPC');
     await h.tick();assert.equal(h.calls,0);h.perf.hidden=false;await h.tick();assert.equal(h.calls,1,'running service performance uses one status RPC without TV');
     h.perf.hidden=true;await h.tick();assert.equal(h.calls,1,'stopped again does not poll');
+    const m=fixture(false,true);await m.mount();assert.equal(m.calls,1,'managed zero-TV dashboard polls the single metadata-aware status route without contacting a stopped Core');
+    await m.tick();assert.equal(m.calls,2);m.doc.hidden=true;await m.tick();assert.equal(m.calls,2);
     // Simulate an existing 1s poll racing the explicit post-pair refresh. Use
     // snapshots without IDs here to observe renderDevices/name updates and
     // summary/metrics without constructing unrelated, complex TV widgets.

@@ -33,6 +33,7 @@ test_global_profiles.cjs
 test_profile_host_transport.cjs
 test_profile_host_lifecycle.cjs
 test_profile_external_refresh.cjs
+test_profile_list_reorder.cjs
 test_backup_recovery_dom.cjs
 test_schedule_guard.cjs
 test_tv_profile_selector.cjs

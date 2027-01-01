@@ -72,25 +72,25 @@ const row=app=>find(app.root,e=>e.tag==='li'&&e.textContent.includes('Shared TV'
     // Failure is not retried every second for the same token. Explicit read can recover.
     rev=8;failList=true;app.observeRevision(token());await flush();assert.equal(listCalls,5);
     for(let i=0;i<100;i++)app.observeRevision(token());await flush();assert.equal(listCalls,5);
-    assert.equal(btn(app.root,'Add profile').disabled,true);await app.refresh();assert.equal(listCalls,6);
+    assert.equal(btn(app.root,'Add').disabled,true);await app.refresh();assert.equal(listCalls,6);
     // Defer list refresh while editor has unsaved draft; close flushes once.
     btn(row(app),'Edit').click();await flush();assert(currentModal);named(modal()).type('Draft name');
     rev=9;attached=2;app.observeRevision(token());await flush();assert.equal(listCalls,6);
     assert.equal(named(modal()).value,'Draft name');btn(modal(),'Cancel').click();await flush();await flush();
     assert.equal(listCalls,7);assert.match(row(app).textContent,/2 TVs/);
     // External Escape/backdrop/remount: no mutation, no hide of other modal.
-    btn(app.root,'Add profile').click();let editor=find(modal(),e=>String(e.attrs.class).includes('sbtv-profile-editor'));
+    btn(app.root,'Add').click();let editor=find(modal(),e=>String(e.attrs.class).includes('sbtv-profile-editor'));
     editor.isConnected=false;currentModal={title:'Unrelated',node:E('modal')};
     app.observeRevision(null);await flush();
-    assert.equal(currentModal.title,'Unrelated');assert.equal(btn(app.root,'Add profile').disabled,false);assert.equal(listCalls,7);
+    assert.equal(currentModal.title,'Unrelated');assert.equal(btn(app.root,'Add').disabled,false);assert.equal(listCalls,7);
     // Detached while write pending: preserve list lock, wait for result, only
     // then refresh once. Never hide unrelated modal or resend mutation.
-    btn(app.root,'Add profile').click();named(modal()).type('New Profile');btn(modal(),'Save profile').click();await flush();
+    btn(app.root,'Add').click();named(modal()).type('New Profile');btn(modal(),'Save profile').click();await flush();
     assert.equal(mutations,1);editor=find(modal(),e=>String(e.attrs.class).includes('sbtv-profile-editor'));
     editor.isConnected=false;currentModal={title:'Unrelated',node:E('modal')};app.observeRevision(token());await flush();
-    assert.equal(btn(app.root,'Add profile').disabled,true);
+    assert.equal(btn(app.root,'Add').disabled,true);
     releaseMutation();await flush();await flush();
     assert.equal(mutations,1);assert.equal(currentModal.title,'Unrelated');assert.equal(listCalls,8);
-    assert.equal(btn(app.root,'Add profile').disabled,false);
+    assert.equal(btn(app.root,'Add').disabled,false);
     console.log('PASS external revision observer: coalescing, no same-token retry, editor draft queue, detached modal and pending mutation safety.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

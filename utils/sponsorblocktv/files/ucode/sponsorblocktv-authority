@@ -1,0 +1,29 @@
+#!/usr/bin/env ucode
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+import {entry} from '/usr/lib/sponsorblocktv/managed_entry.uc';
+import * as fs from 'fs';
+import * as S from '/usr/lib/sponsorblocktv/management_storage.uc';
+if(ARGV[0]=='annotate'&&length(ARGV)==1){
+ // No Core calls, no writes, no flash rewrite, one bounded read per STATUS
+ // poll. The producer already validated this private atomic authority file.
+ let raw=fs.stdin.read(2097153),s={devices:[]};
+ try{if(type(raw)=='string'&&length(raw)<=2097152&&length(raw)>1)s=json(raw);}catch(e){}
+ if(type(s)!='object'||type(s.devices)!='array')s={devices:[]};
+ for(let d in s.devices){delete d.profile_id;delete d.profile_revision;d.backend_managed=true;}
+ try{
+   let io=S.store();if(io.read(S.MARK)!=S.STAMP||io.read(S.J)!=null)die('RECOVERY_REQUIRED');
+   let idx=json(io.read(S.VIEW)),v=idx.revision;if(!match(v,/^[0-9a-f]{32}:[1-9][0-9]{0,19}$/))die('INVALID_AUTHORITY');
+   s.profile_list_revision=v;
+   let proof=s.runtime_config;if(proof?.mode=='backend'&&proof.schema===2&&proof.revision===idx.runtime_revision&&proof.digest===idx.runtime_digest){
+     for(let d in s.devices){if(!(d.id in idx.bindings))continue;d.profile_id=idx.bindings[d.id];d.profile_revision=v;}
+   }
+ }catch(e){}
+ // Unknown/unmatched worker policy can be displayed; never enable writes
+ // based on a missing or stale binding.
+ for(let d in s.devices)if(d.profile_revision==null)d.policy_ready=false;
+ printf('%.J\n',s);exit(0);
+}
+let r=null;
+try{r={v:1,ok:true,result:entry(ARGV)};}catch(e){let s=e.message??'UNAVAILABLE';r={v:1,ok:false,error:{code:match(s,/^[A-Z0-9_]{1,32}$/)?s:'UNAVAILABLE'}};}
+printf('%.J\n',r);

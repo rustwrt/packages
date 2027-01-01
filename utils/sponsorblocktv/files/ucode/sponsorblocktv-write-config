@@ -7,15 +7,22 @@
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
 import * as config from '/usr/lib/sponsorblocktv/config.uc';
 import * as fs from 'fs';
+import {entry,opted,capable} from '/usr/lib/sponsorblocktv/managed_entry.uc';
 
 function shared_profile_marker(cfg,dir){
+    if(dir!='/etc/sponsorblocktv/data'&&opted('/etc/sponsorblocktv/data'))die('Managed data directory cannot change');
+    if(dir=='/etc/sponsorblocktv/data'&&(opted(dir)||capable())){
+        if(!opted(dir))entry(['migrate']);
+        entry(['write-managed-config']);return true;
+    }
+    if(length(cfg.video_whitelist??[]))die('Video whitelist requires active Backend management');
     let shared=config.shared_profile_state(dir);
-    let capable=false;
-    try{let p=fs.popen('/usr/sbin/sponsorblocktv-core profiles-marker-capable','r');if(p){let out=p.read(16),rc=p.close();capable=rc==0&&util.trim(out||'')=='1';}}catch(e){}
-    if(shared&&!capable)die('Shared profiles require compatible Core');
+    let legacy_capable=false;
+    try{let p=fs.popen('/usr/sbin/sponsorblocktv-core profiles-marker-capable','r');if(p){let out=p.read(16),rc=p.close();legacy_capable=rc==0&&util.trim(out||'')=='1';}}catch(e){}
+    if(shared&&!legacy_capable)die('Shared profiles require compatible Core');
     // New registry activation is limited to the existing supported private
     // Backup/Restore data directory. Existing registries remain authoritative.
-    if(capable&&(shared||dir=='/etc/sponsorblocktv/data'))cfg.shared_profiles_schema=1;
+    if(legacy_capable&&(shared||dir=='/etc/sponsorblocktv/data'))cfg.shared_profiles_schema=1;
 }
 
 function main(argv) {
@@ -36,7 +43,7 @@ function main(argv) {
 	}
 
 	let cfg,path;
-	try{cfg=config.build_config(config.parse_uci_show(text));config.validate_runtime_config(cfg,true);shared_profile_marker(cfg,data_dir);path=config.write_config(cfg,data_dir);}
+	try{cfg=config.build_config(config.parse_uci_show(text));config.validate_runtime_config(cfg,true);path=shared_profile_marker(cfg,data_dir)?data_dir+'/config.json':config.write_config(cfg,data_dir);}
 	catch(e){util.error('write-config','Configuration rejected: '+e);return 1;}
 	util.info('write-config', sprintf('Wrote %s (%d device(s))', path, length(cfg.devices)));
 	return 0;

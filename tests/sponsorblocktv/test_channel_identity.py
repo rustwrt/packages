@@ -129,10 +129,10 @@ function popen(command,mode){
     let context=scenario=='stale'&&n>1?'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:2':ctx;
     body=scenario=='offline'?'{"v":1,"ok":false,"error":{"code":"OFFLINE"}}':sprintf('%.J',{v:1,ok:true,result:{context,video_id:vid}});
   }else{
-    if(scenario=='guard'||scenario=='stale_guard'||scenario=='offline'||scenario=='invalid')die('unexpected network');
+    if(scenario=='guard'||scenario=='stale_guard'||scenario=='offline'||scenario=='invalid'||scenario=='current_vid'||scenario=='current_vid_guard'||scenario=='current_vid_stale')die('unexpected network');
     if(index(command,'https://www.youtube.com/watch?v='+vid)<0||index(command,'youtube.com/channel/')>=0||index(command,'X-Goog-Api-Key')>=0)die('wrong scope');
     let actual=scenario=='wrong_video'?'zzzzzzzzzzz':vid;
-    body='<script>var ytInitialPlayerResponse = '+sprintf('%.J',{videoDetails:{videoId:actual,channelId:id,author:'Verified fixture'}})+';</script>200';
+    body='<script>var ytInitialPlayerResponse = '+sprintf('%.J',{videoDetails:{videoId:actual,channelId:id,author:'Verified fixture',title:'Fixture video'}})+';</script>200';
   }
   let done=false;return {read:(n)=>{if(done)return '';done=true;return body;},close:()=>0};
 }
@@ -147,12 +147,24 @@ export {popen};
                 ('offline',['--current',device],1,'CURRENT_UNAVAILABLE'),
                 ('guard',['--current-guard',device,context],0,None),
                 ('stale_guard',['--current-guard',device,'a'*32+':2'],1,'STALE_VIDEO'),
-                ('invalid',['--current','bad!'],2,None)]:
+                ('invalid',['--current','bad!'],2,None),
+                ('current_vid',['--current-video',device],0,None),
+                ('current_vid_guard',['--current-video-guard',device,context],0,None),
+                ('current_vid_stale',['--current-video-guard',device,'a'*32+':2'],1,'STALE_VIDEO'),
+                ('offline',['--current-video',device],1,'CURRENT_UNAVAILABLE'),
+                ('manual_vid',['--video','video123456'],0,None),
+                ('wrong_video',['--video','video123456'],1,'UNVERIFIED'),
+                ('invalid',['--video','../bad'],2,None)]:
                 with self.subTest(scenario=scenario):
                     r=subprocess.run([UCODE,str(p/'cli.uc'),*args],cwd=p,env={**os.environ,'TEST_MODE':scenario},text=True,capture_output=True,timeout=10)
                     self.assertEqual(r.returncode,rc,r.stdout+r.stderr)
-                    self.assertNotIn('video123456',r.stdout+r.stderr)
+                    if not (rc==0 and scenario in ('manual_vid','current_vid','current_vid_guard')):
+                        self.assertNotIn('video123456',r.stdout+r.stderr)
                     self.assertNotIn(device,r.stdout+r.stderr)
                     if error:self.assertEqual(json.loads(r.stdout),{'error':error})
                     elif scenario=='ok':self.assertEqual(json.loads(r.stdout),{'channel_id':'UCabcdefghijklmnopqrstuv','name':'Verified fixture','source':'current_video','context':context})
                     elif scenario=='guard':self.assertEqual(json.loads(r.stdout),{'ok':True,'context':context})
+
+                    elif scenario=='current_vid':self.assertEqual(json.loads(r.stdout),{'video_id':'video123456','source':'current_video','context':context})
+                    elif scenario=='current_vid_guard':self.assertEqual(json.loads(r.stdout),{'ok':True,'context':context,'video_id':'video123456'})
+                    elif scenario=='manual_vid':self.assertEqual(json.loads(r.stdout),{'video_id':'video123456','name':'Fixture video','source':'public'})

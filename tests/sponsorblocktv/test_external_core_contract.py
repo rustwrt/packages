@@ -23,14 +23,14 @@ class CoreFixture(unittest.TestCase):
         self.pub.chmod(0o644)
         self.arches=self.d/"arches.json";shutil.copy(CORE/"architectures.json",self.arches)
         self.coverage=self.d/"coverage.uc";shutil.copy(CORE/"core-manifest-coverage.uc",self.coverage)
-        self.ready_script=self.d/"ready.uc"
-        self.ready_script.write_text((CORE/"core-ready.uc").read_text().replace("/usr/lib/sponsorblocktv-core",str(self.core)).replace("s.uid===0",f"s.uid==={os.getuid()}").replace("st.uid!==0",f"st.uid!=={os.getuid()}"))
+        self.ready_script=self.d/"ready.uc";self.managed=self.d/"managed-data"
+        self.ready_script.write_text((CORE/"core-ready.uc").read_text().replace("/usr/lib/sponsorblocktv-core",str(self.core)).replace("/etc/sponsorblocktv/data",str(self.managed)).replace("s.uid===0",f"s.uid==={os.getuid()}").replace("st.uid!==0",f"st.uid!=={os.getuid()}"))
         self.release=self.d/"openwrt_release";self.release.write_text("DISTRIB_ARCH='x86_64'\n")
         self.init=self.d/"init";self.init.write_text("#!/bin/sh\nexit 1\n");self.init.chmod(0o755)
         # Only the isolated test copy uses local paths; the production executable
         # has no environment-based path/URL/trust overrides.
         s=(CORE/"sponsorblocktv-core").read_text()
-        s=s.replace("ROOT=/usr/lib/sponsorblocktv-core",f"ROOT={self.core}").replace("KEY=/usr/share/sponsorblocktv/core-release.pub",f"KEY={self.pub}").replace("ARCHES=/usr/share/sponsorblocktv/core-architectures.json",f"ARCHES={self.arches}").replace("COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc",f"COVERAGE={self.coverage}").replace("READY=/usr/share/sponsorblocktv/core-ready.uc",f"READY={self.ready_script}").replace("RUNTIME=/var/run/sponsorblocktv-core",f"RUNTIME={self.run}").replace("LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock",f"LIFECYCLE={self.run.parent}/lifecycle.lock").replace("REMOVING=/var/run/sponsorblocktv-uninstall",f"REMOVING={self.run.parent}/removing").replace("= 0:600",f"= {os.getuid()}:600").replace("/etc/openwrt_release",str(self.release)).replace("/etc/init.d/sponsorblocktv",str(self.init)).replace("= 0:700",f"= {os.getuid()}:700").replace("= 0:644",f"= {os.getuid()}:644").replace("= 0:755",f"= {os.getuid()}:755")
+        s=s.replace("/etc/sponsorblocktv/data",str(self.managed)).replace("ROOT=/usr/lib/sponsorblocktv-core",f"ROOT={self.core}").replace("KEY=/usr/share/sponsorblocktv/core-release.pub",f"KEY={self.pub}").replace("ARCHES=/usr/share/sponsorblocktv/core-architectures.json",f"ARCHES={self.arches}").replace("COVERAGE=/usr/share/sponsorblocktv/core-manifest-coverage.uc",f"COVERAGE={self.coverage}").replace("READY=/usr/share/sponsorblocktv/core-ready.uc",f"READY={self.ready_script}").replace("RUNTIME=/var/run/sponsorblocktv-core",f"RUNTIME={self.run}").replace("LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock",f"LIFECYCLE={self.run.parent}/lifecycle.lock").replace("REMOVING=/var/run/sponsorblocktv-uninstall",f"REMOVING={self.run.parent}/removing").replace("= 0:600",f"= {os.getuid()}:600").replace("/etc/openwrt_release",str(self.release)).replace("/etc/init.d/sponsorblocktv",str(self.init)).replace("= 0:700",f"= {os.getuid()}:700").replace("= 0:644",f"= {os.getuid()}:644").replace("= 0:755",f"= {os.getuid()}:755")
         self.pref=self.d/"auto-pref"; self.service=self.d/"service"
         self.service.write_text("{}")
         s=s.replace("/etc/sponsorblocktv-core-auto-update",str(self.pref)).replace("/etc/.sponsorblocktv-core-auto-update.XXXXXX",str(self.d/".pref.XXXXXX"))
@@ -50,7 +50,7 @@ cp '{self.assets}/'${{1##*/}} "$out"
 ''')
         self.shell("jsonfilter",r'''#!/usr/bin/env python3
 import sys,json,re
-d=json.load(open(sys.argv[2])); expr=sys.argv[4]
+d=json.loads(sys.argv[2]) if sys.argv[1]=="-s" else json.load(open(sys.argv[2])); expr=sys.argv[4]
 try:
  for key in re.findall(r'\.(\w+)|\["([^"]+)"\]',expr): d=d[key[0] or key[1]]
  if isinstance(d,bool): print(str(d).lower())
@@ -62,7 +62,7 @@ except (KeyError,TypeError): sys.exit(1)
         self.make_release()
     def shell(self,name,txt):
         p=self.bin/name;p.write_text(txt);p.chmod(0o755)
-    def make_release(self,revision=1,seq=1):
+    def make_release(self,revision=1,seq=1,api=1):
         folder=self.d/"payload";folder.mkdir(exist_ok=True)
         src=self.d/"test.c"
         src.write_text(r'''#include <stdio.h>
@@ -71,10 +71,10 @@ int main(int n,char **a){
  const char *role=strrchr(a[0],'/');role=role?role+1:a[0];
  if(n>1 && !strcmp(a[1],"self-test")){puts("{\"ok\":true}");return 0;}
  if(!strcmp(role,"sponsorblocktvctl"))printf("{\"ok\":true,\"result\":");
- printf("{\"binary\":\"%s\",\"protocol_api\":1,\"core_version\":\"0.2.0\",\"build_revision\":REV,\"source_sha\":\"SRC\",\"build_id\":\"BUILD\"}",role);
+ printf("{\"binary\":\"%s\",\"protocol_api\":API,\"runtime_owner_schema\":1,\"runtime_snapshot_schema\":2,\"core_version\":\"0.2.0\",\"build_revision\":REV,\"source_sha\":\"SRC\",\"build_id\":\"BUILD\"}",role);
  if(!strcmp(role,"sponsorblocktvctl"))printf("}");
  puts("");return 0;
-}'''.replace("REV",str(revision)).replace("SRC",SRC).replace("BUILD","b"*64))
+}'''.replace("API",str(api)).replace("REV",str(revision)).replace("SRC",SRC).replace("BUILD","b"*64))
         for role in ROLE:
             subprocess.run(["gcc",str(src),"-o",str(folder/role)],check=True,capture_output=True)
         archive=self.assets/f"sponsorblocktv-core_0.2.0-r{revision}_x86_64.tar.gz"
@@ -82,7 +82,7 @@ int main(int n,char **a){
         with tarfile.open(archive,"w:gz") as tar:
             for role in ROLE:tar.add(folder/role,arcname="x86_64/"+role)
         now=int(time.time())
-        self.manifest={"schema":2,"repository":"rustwrt/sponsorblocktv-core","channel":"stable","sequence":seq,"issued_at":now-10,"expires_at":now+3600,"release_tag":"stable","core_version":"0.2.0","build_revision":revision,"protocol_api":1,"source_sha":SRC,"arch_count":35,"binary_count":105,"targets":{"x86_64":{"archive":{"name":archive.name,"size":archive.stat().st_size,"sha256":digest(archive)},"binaries":{r:{"size":(folder/r).stat().st_size,"sha256":digest(folder/r)} for r in ROLE}}}}
+        self.manifest={"schema":2,"repository":"rustwrt/sponsorblocktv-core","channel":"stable","sequence":seq,"issued_at":now-10,"expires_at":now+3600,"release_tag":"stable","core_version":"0.2.0","build_revision":revision,"protocol_api":api,"source_sha":SRC,"arch_count":35,"binary_count":105,"targets":{"x86_64":{"archive":{"name":archive.name,"size":archive.stat().st_size,"sha256":digest(archive)},"binaries":{r:{"size":(folder/r).stat().st_size,"sha256":digest(folder/r)} for r in ROLE}}}}
         local=self.manifest["targets"]["x86_64"]
         for arch in json.loads(self.arches.read_text())["targets"]:
             if arch=="x86_64":continue
@@ -388,6 +388,46 @@ esac
         r=self.invoke("ensure");self.assertEqual(r.returncode,0,r.stderr);self.assertEqual(self.status(),"ready")
         old=(self.core/"current").readlink()
         self.assertEqual(self.invoke("ensure").returncode,0);self.assertEqual((self.core/"current").readlink(),old)
+    def test_managed_release_api2_signed_and_authority_fenced(self):
+        # Real signed fixtures; v1 IPC envelopes unchanged, v2 release identity required.
+        self.make_release(1,1,2)
+        r=self.invoke('ensure');self.assertEqual(r.returncode,0,r.stderr)
+        report=json.loads(self.invoke('status').stdout);self.assertEqual(report['protocol_api'],2)
+        self.assertFalse(report['management_active']);self.assertFalse(report['management_ready'])
+        self.assertEqual((report['runtime_owner_schema'],report['runtime_snapshot_schema']),(1,2))
+        old=(self.core/'current').readlink()
+        self.managed.mkdir(mode=0o700)
+        for key in ('management-v2.json','effective-runtime-v2.json','management-v2.view.json','profiles-v1.seeded'):
+            p=self.managed/key;p.write_text('backend-runtime-v1\n' if key=='profiles-v1.seeded' else '{}');p.chmod(0o600)
+        report=json.loads(self.invoke('status').stdout);self.assertTrue(report['management_ready'])
+        self.make_release(2,2,1)
+        self.assertNotEqual(self.invoke('update').returncode,0)
+        self.assertEqual((self.core/'current').readlink(),old)
+        self.assertEqual(self.invoke('ready').returncode,0)
+    def test_legacy_running_upgrade_deferred_then_stopped_activation(self):
+        self.assertEqual(self.invoke('ensure').returncode,0)
+        before=(self.core/'current').readlink();self.make_release(2,2,2)
+        self.service.write_text('{"sponsorblocktv":{"instances":{"instance1":{"running":true}}}}')
+        self.assertEqual(self.invoke('auto').returncode,76)
+        self.assertEqual((self.core/'current').readlink(),before)
+        self.service.write_text('{}')
+        self.assertEqual(self.invoke('auto-request').returncode,0)
+        r=json.loads(self.invoke('status').stdout)
+        self.assertEqual((r['protocol_api'],r['management_active'],r['management_ready']),(2,False,False))
+    def test_manual_migration_refuses_busy_activation_before_commit(self):
+        import fcntl
+        self.assertEqual(self.invoke('ensure').returncode,0)
+        before=(self.core/'current').readlink();self.make_release(2,2,2)
+        lock=self.run/'activation.lock';lock.touch(mode=0o600)
+        with lock.open('r+') as f:
+            fcntl.flock(f,fcntl.LOCK_SH)
+            self.assertEqual(self.invoke('update').returncode,76)
+        self.assertEqual((self.core/'current').readlink(),before)
+        self.assertFalse(self.managed.exists())
+    def test_unsupported_release_api_rejected_when_binaries_mismatch(self):
+        self.make_release(1,1,1);self.manifest['protocol_api']=2;self.sign()
+        self.assertNotEqual(self.invoke('ensure').returncode,0)
+        self.assertFalse((self.core/'current').exists())
     def test_status_reports_installed_api_and_preserves_old_core_on_incompatible_update(self):
         first=self.invoke("ensure");self.assertEqual(first.returncode,0,first.stderr)
         old=(self.core/"current").readlink()

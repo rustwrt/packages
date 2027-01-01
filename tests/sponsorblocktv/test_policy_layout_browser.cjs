@@ -7,7 +7,7 @@ const app=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resour
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const iconRoot=path.join(app,'sponsorblocktv/icons');
 const icons=Object.fromEntries(fs.readdirSync(iconRoot).filter(n=>n.endsWith('.svg')).map(n=>['sponsorblocktv/icons/'+n,'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(fs.readFileSync(path.join(iconRoot,n),'utf8'))]));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,createGlobalProfiles,globalProfileTemplates};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,createGlobalProfiles,globalProfileTemplates,createScreenIdCopyField};';
 const pp=require('puppeteer-core'),themeDir=process.env.THEME_FIXTURES_DIR;assert(themeDir);
 const sha=require('node:crypto').createHash('sha256').update(css).digest('hex');
 const version=source.match(/L\.resource\('sponsorblocktv\/player\.css'\)\+'\?v=([^']+)'/)?.[1];
@@ -74,7 +74,19 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   const central=runtime.createGlobalProfiles(client),live=runtime.createLivePlayer(()=>{},null,null,client,()=>central.refresh(true));
   const body=E('div',{class:'sbtv-page'},[E('link',{rel:'stylesheet',href:assetURL,'data-sbtv-css':'true'}),E('div',{class:'cbi-map','data-sbtv-page':'true'},[live.panel,central.root])]);document.querySelector('#view').append(body);
   const makeUnavailable=async()=>{const unavailable=runtime.createGlobalProfiles({list:async()=>{throw Error('UNAVAILABLE');}});document.querySelector('#view').append(unavailable.root);await unavailable.refresh();return unavailable.root;};
-  window.audit={id,pid,live,central,calls,state,makeUnavailable,pausePolicy:()=>delayPolicy=true,releasePolicy:()=>{if(!releasePolicy)throw Error('policy not pending');releasePolicy();releasePolicy=null;},pauseAssign:()=>delayAssign=true,releaseAssign:()=>{if(!releaseAssign)throw Error('assignment not pending');releaseAssign();releaseAssign=null;},outsideAssign:()=>{profile=pid;registryRev++;}};
+  // Native Edit row markup fixture, using the actual app Screen ID copy
+  // decorator and loaded production CSS. No writes to UCI or real devices.
+  function nativeEditFixture(kind){
+    const screen='a'.repeat(64),name=E('input',{type:'text',class:'cbi-input-text',id:'fixture-edit-name',value:'Fixture name'});
+    const identity=E('input',{type:'text',class:'cbi-input-text',id:'fixture-edit-id',readonly:'',value:kind==='tv'?screen:'UCabcdefghijklmnopqrstuv'});
+    const row=(label,id,node)=>E('div',{class:'cbi-value'},[E('label',{class:'cbi-value-title',for:id},[label]),E('div',{class:'cbi-value-field'},[node])]);
+    const fields=[row('Name','fixture-edit-name',kind==='whitelist'?E('div',{class:'sbtv-whitelist-edit-field'},[name]):name),
+      row('ID','fixture-edit-id',kind==='tv'?runtime.createScreenIdCopyField(identity,screen):identity)];
+    if(kind==='tv')fields.push(row('Offset (ms)','fixture-edit-offset',E('input',{type:'text',class:'cbi-input-text',id:'fixture-edit-offset',value:'0'})));
+    ui.showModal('Fixture native Edit',[E('div',{class:'cbi-map'},fields),E('div',{class:'button-row cbi-page-actions'},[
+      E('button',{class:'btn cbi-button',type:'button'},['Dismiss']),E('button',{class:'btn cbi-button cbi-button-positive',type:'button'},['Save'])])]);
+  }
+  window.audit={id,pid,live,central,calls,state,makeUnavailable,nativeEditFixture,pausePolicy:()=>delayPolicy=true,releasePolicy:()=>{if(!releasePolicy)throw Error('policy not pending');releasePolicy();releasePolicy=null;},pauseAssign:()=>delayAssign=true,releaseAssign:()=>{if(!releaseAssign)throw Error('assignment not pending');releaseAssign();releaseAssign=null;},outsideAssign:()=>{profile=pid;registryRev++;}};
  },{factory,icons,assetURL});
  await page.waitForFunction(()=>{try{return Array.from(document.querySelector('link[data-sbtv-css]').sheet.cssRules).some(rule=>rule.selectorText?.includes('sbtv-mode-segments'));}catch(_){return false;}});
  assert.equal(cssRequests,1,'production CSS URL loaded exactly once');
@@ -157,6 +169,31 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   const unavailable=await a.makeUnavailable();
   assert((unavailable.textContent.match(/Profiles unavailable/g)||[]).length===1,'single unavailable notice, no duplicate');
   assert([...unavailable.querySelectorAll('button')].some(b=>b.textContent==='Refresh'&&!b.disabled),'explicit refresh after failure');
+  for(const kind of ['tv','whitelist']){
+   a.nativeEditFixture(kind);await tick();
+   const modal=q('.modal');
+   // Vantage animates a newly opened modal at scale(.99) for 140ms.
+   // Wait for its own finite transition to finish; assert rendered target
+   // size after settling, not the temporarily transformed entry frame.
+   const animations=modal.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming?.().endTime));
+   if(animations.length)await Promise.race([Promise.allSettled(animations.map(a=>a.finished)),new Promise(r=>setTimeout(r,700))]);
+   await tick();
+   const rows=[...modal.querySelectorAll('.cbi-value')];
+   assert(rows.length===(kind==='tv'?3:2),'native Edit fields');
+   const describeInput=n=>{const cs=getComputedStyle(n),ms=getComputedStyle(modal),r=rect(n);return {id:n.id,w:r.width,h:r.height,offsetHeight:n.offsetHeight,computedHeight:cs.height,minHeight:cs.minHeight,boxSizing:cs.boxSizing,display:cs.display,modalTransform:ms.transform,modalAnimation:ms.animationName,modalAnimationState:ms.animationPlayState};};
+   const badInputs=[...modal.querySelectorAll('.cbi-value-field input')].filter(n=>rect(n).height<44||rect(n).width<=0);
+   assert(!badInputs.length,'native input heights '+JSON.stringify({kind,width:innerWidth,bad:badInputs.map(describeInput)}));
+   assert([...modal.querySelectorAll('.cbi-page-actions button')].every(n=>rect(n).height>=44),'native modal touch actions');
+   if(innerWidth<=520)for(const row of rows){const label=rect(row.querySelector('.cbi-value-title')),field=rect(row.querySelector('.cbi-value-field'));assert(field.top>=label.bottom+4,'native mobile titles above fields with spacing');}
+   if(kind==='tv'){
+    const copy=q('.sbtv-copy-screen-button'),icon=copy.querySelector('.sbtv-live-icon'),field=q('#fixture-edit-id');
+    const expected=innerWidth<=520?44:36;
+    assert(near(rect(copy).width,expected,.1)&&rect(copy).height>=44&&near(rect(copy).height,rect(field).height,2),'compact copy matches native input '+JSON.stringify({kind,width:innerWidth,expected,copy:describeInput(copy),field:describeInput(field)}));
+    assert(near(rect(icon).width,16,.1)&&near(rect(icon).height,16,.1),'copy glyph compact');
+    assert(field.readOnly,'readonly screen identity preserved');
+   }
+   assert(modal.scrollWidth<=modal.clientWidth+1,'native Edit fits');
+  }
   return {policy:count('policy'),assign:count('assign')};
  });
  assert.deepEqual(result,{policy:1,assign:2});console.log('PASS strict linked stylesheet + mounted policy geometry',file,dark?'dark':'light',width);await page.close();

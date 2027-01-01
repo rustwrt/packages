@@ -12,7 +12,7 @@ const U64_MAX='18446744073709551615';
 const BEHAVIOR=['controller_mode','minimum_skip_length','segment_category_modes',
     'auto_play','skip_ads','skip_sponsorblock','auto_mute_mode','early_audio_restore'];
 const NAME_SOURCES=['youtube','generic','default','custom','discovered','unknown'];
-const LEGACY_MARKER='profiles-v1\n',CUTOVER_MARKER='sbtv-backend-authority-v1\n';
+const LEGACY_MARKER='profiles-v1\n',CUTOVER_MARKER='backend-runtime-v1\n';
 const STATUS=['INVALID_CAPTURE','INVALID_AUTHORITY','AUTHORITY_EXISTS','AUTHORITY_MISSING',
     'INVALID_CUTOVER_MARKER','INVALID_PROFILE_MARKER','PROFILE_REGISTRY_MISSING','LEGACY_PLAN_REQUIRED',
     'INVALID_REGISTRY','REGISTRY_RECONCILE_REQUIRED','IDENTITY_CONFLICT','INVALID_UCI',
@@ -34,6 +34,17 @@ function id_ok(v){return type(v)=='string'&&match(v,/^[0-9a-f]{32}$/)!=null;}
 function screen_ok(v){return type(v)=='string'&&match(v,/^[A-Za-z0-9_-]{8,128}$/)!=null;}
 function hash_ok(v){return type(v)=='string'&&match(v,/^[0-9a-f]{64}$/)!=null;}
 function channel_ok(v){return type(v)=='string'&&match(v,/^UC[A-Za-z0-9_-]{22}$/)!=null;}
+function video_ok(v){return type(v)=='string'&&match(v,/^[A-Za-z0-9_-]{11}$/)!=null;}
+function wl_rows(rows,video){
+    if(type(rows)!='array'||length(rows)>MAX_CHANNELS)die('INVALID_WHITELIST');
+    let last=null, result=[];
+    for(let c in rows){
+        exact(c,['id','name'],'INVALID_WHITELIST');
+        if(!(video?video_ok(c.id):channel_ok(c.id))||type(c.name)!='string'||(video&&!length(c.name))||length(c.name)>200||match(c.name,/[[:cntrl:]]/)||
+            (last!=null&&cmp(last,c.id)>=0))die('INVALID_WHITELIST');
+        last=c.id;push(result,{id:c.id,name:c.name});
+    }return result;
+}
 function revision_ok(v,zero){
     if(type(v)!='string'||!match(v,zero?/^(0|[1-9][0-9]{0,19})$/:/^[1-9][0-9]{0,19}$/))return false;
     return length(v)<20||(length(v)==20&&cmp(v,U64_MAX)<=0);
@@ -77,9 +88,9 @@ function schedule(raw,canonical_only){
     return out;
 }
 function runtime_shape(s,has_digest){
-    let fields=['schema','revision','previous_digest','devices','channel_whitelist'];
+    let fields=['schema','revision','previous_digest','devices','channel_whitelist','video_whitelist'];
     if(has_digest)push(fields,'digest');
-    exact(s,fields,'INVALID_RUNTIME');if(s.schema!==1)die('INVALID_RUNTIME');
+    exact(s,fields,'INVALID_RUNTIME');if(s.schema!==2)die('INVALID_RUNTIME');
     revision_guard(s.revision,s.previous_digest);
     if(has_digest&&!hash_ok(s.digest))die('INVALID_RUNTIME');
     if(type(s.devices)!='array'||length(s.devices)>MAX_TVS||type(s.channel_whitelist)!='array'||length(s.channel_whitelist)>MAX_CHANNELS)die('CAPACITY_LIMIT');
@@ -98,12 +109,19 @@ function runtime_shape(s,has_digest){
         if(!channel_ok(id)||(last!=null&&cmp(last,id)>=0))die('INVALID_WHITELIST');
         last=id;push(channel_whitelist,id);
     }
-    return {schema:1,revision:s.revision,previous_digest:s.previous_digest,devices,channel_whitelist};
+    let video_whitelist=[];
+    if(length(s.channel_whitelist)+length(s.video_whitelist)>MAX_CHANNELS)die('CAPACITY_LIMIT');
+    if(type(s.video_whitelist)!='array'||length(s.video_whitelist)>MAX_CHANNELS)die('INVALID_WHITELIST');
+    last=null;for(let id in s.video_whitelist){
+        if(!video_ok(id)||(last!=null&&cmp(last,id)>=0))die('INVALID_WHITELIST');
+        last=id;push(video_whitelist,id);
+    }
+    return {schema:2,revision:s.revision,previous_digest:s.previous_digest,devices,channel_whitelist,video_whitelist};
 }
 function digest_bytes(s){
     // Identical to the phase1 Core wire encoder, ASCII only, final LF.
     let p=runtime_shape(s,'digest' in s);
-    let bytes='sbtv-effective-runtime-v1\nrevision='+p.revision+'\nprevious='+(p.previous_digest??'-')+'\ndevices='+length(p.devices)+'\n';
+    let bytes='sbtv-effective-runtime-v2\nrevision='+p.revision+'\nprevious='+(p.previous_digest??'-')+'\ndevices='+length(p.devices)+'\n';
     for(let d in p.devices){
         let row=[d.id,d.screen_id,''+d.offset_ms];
         for(let k in BEHAVIOR)push(row,d.policy[k]);
@@ -113,6 +131,8 @@ function digest_bytes(s){
     }
     bytes+='whitelist='+length(p.channel_whitelist)+'\n';
     for(let id in p.channel_whitelist)bytes+='channel='+id+'\n';
+    bytes+='videos='+length(p.video_whitelist)+'\n';
+    for(let id in p.video_whitelist)bytes+='video='+id+'\n';
     return bytes;
 }
 function validate_runtime_snapshot(raw){
@@ -161,10 +181,10 @@ function make_model(c){
         return {raw:inspected.registry,revision:inspected.revision,profiles,tvs};
     }
     function private_shape(raw,has_digest){
-        let fields=['schema','revision','previous_digest','registry','devices','schedules','channel_whitelist'];
+        let fields=['schema','revision','previous_digest','registry','devices','schedules','channel_whitelist','video_whitelist'];
         if(has_digest)push(fields,'runtime_digest');
         exact(raw,fields,'INVALID_AUTHORITY');
-        if(raw.schema!==1)die('INVALID_AUTHORITY');revision_guard(raw.revision,raw.previous_digest);
+        if(raw.schema!==2)die('INVALID_AUTHORITY');revision_guard(raw.revision,raw.previous_digest);
         if(has_digest&&!hash_ok(raw.runtime_digest))die('INVALID_AUTHORITY');
         if(length(json_dumps(raw))>MAX_AUTHORITY)die('CAPACITY_LIMIT');
         let reg=registry(raw.registry,true);
@@ -194,13 +214,14 @@ function make_model(c){
                (last!=null&&cmp(last,c.id)>=0))die('INVALID_WHITELIST');
             last=c.id;push(channel_whitelist,{id:c.id,name:c.name});
         }
-        let authority={schema:1,revision:raw.revision,previous_digest:raw.previous_digest,registry:reg.raw,devices,schedules,channel_whitelist};
-        let snapshot={schema:1,revision:raw.revision,previous_digest:raw.previous_digest,devices:map(devices,(d)=>{
+        let video_whitelist=wl_rows(raw.video_whitelist,true);
+        let authority={schema:2,revision:raw.revision,previous_digest:raw.previous_digest,registry:reg.raw,devices,schedules,channel_whitelist,video_whitelist};
+        let snapshot={schema:2,revision:raw.revision,previous_digest:raw.previous_digest,devices:map(devices,(d)=>{
             let row=reg.tvs[d.id];
             return {id:d.id,screen_id:d.screen_id,offset_ms:d.offset_ms,
                 policy:row.selected==null?row.custom:reg.profiles[row.selected],
                 statistics:row.statistics,schedule:by_schedule[d.id]};
-        }),channel_whitelist:map(channel_whitelist,(c)=>c.id)};
+        }),channel_whitelist:map(channel_whitelist,(c)=>c.id),video_whitelist:map(video_whitelist,(c)=>c.id)};
         snapshot.digest=sha256_hex(digest_bytes(snapshot));
         snapshot=validate_runtime_snapshot(snapshot);
         if(has_digest&&raw.runtime_digest!==snapshot.digest)die('DIGEST_MISMATCH');
@@ -235,18 +256,17 @@ function make_model(c){
             sort(devices,(a,b)=>cmp(a.id,b.id));
             // Preserve exact UCI whitelist entries: build_config silently
             // filters malformed/duplicate legacy IDs; migration must not.
-            let channel_whitelist=[],seen_channels={};
+            let channel_whitelist=[],video_whitelist=[],seen_ids={};
             for(let s in parsed.sections){
                 if(s.type!='whitelist')continue;
-                if(s.lists.id!=null||s.lists.name!=null||!channel_ok(s.options.id)||seen_channels[s.options.id])
-                    die('INVALID_WHITELIST');
-                let name=s.options.name??'';
-                if(type(name)!='string'||length(name)>200||match(name,/[[:cntrl:]]/))die('INVALID_WHITELIST');
-                seen_channels[s.options.id]=true;
-                push(channel_whitelist,{id:s.options.id,name});
+                let kind=s.options.kind??'channel',id=s.options.id;
+                if(index(['channel','video'],kind)<0||s.lists.kind!=null||s.lists.id!=null||s.lists.name!=null||
+                   !(kind=='video'?video_ok(id):channel_ok(id))||seen_ids[kind+':'+id])die('INVALID_WHITELIST');
+                seen_ids[kind+':'+id]=true;
+                push(kind=='video'?video_whitelist:channel_whitelist,{id,name:s.options.name??''});
             }
-            if(length(channel_whitelist)!=length(parsed.cfg.channel_whitelist)||length(channel_whitelist)>MAX_CHANNELS)die('INVALID_WHITELIST');
-            sort(channel_whitelist,(a,b)=>cmp(a.id,b.id));
+            sort(channel_whitelist,(a,b)=>cmp(a.id,b.id));sort(video_whitelist,(a,b)=>cmp(a.id,b.id));
+            wl_rows(video_whitelist,true);wl_rows(channel_whitelist,false);
             // Capture every active AND retained registry row exactly once,
             // including explicit absence of legacy schedule sidecar. Existing
             // registry owns current Custom/profile behavior and statistics
@@ -270,12 +290,12 @@ function make_model(c){
                 push(guards,{key:'policy:'+row.id,digest:guard(row.raw)});
             }
             sort(schedules,(a,b)=>cmp(a.id,b.id));sort(guards,(a,b)=>cmp(a.key,b.key));
-            let plan=private_shape({schema:1,revision:'1',previous_digest:null,registry:reg.raw,
-                devices,schedules,channel_whitelist},false);
+            let plan=private_shape({schema:2,revision:'1',previous_digest:null,registry:reg.raw,
+                devices,schedules,channel_whitelist,video_whitelist},false);
             // INTERNAL plan only. Never send authority/snapshot/guards to public UI.
             return {status:'ready',authority:plan.authority,snapshot:plan.snapshot,guards};
         }catch(e){return fail(e);}
     }
-    return {validate_authority,project,prepare_migration};
+    return {validate_authority,project,prepare_migration,seal:(raw)=>private_shape(raw,false)};
 }
-export {make_model,digest_bytes,validate_runtime_snapshot};
+export {make_model,digest_bytes,validate_runtime_snapshot,behavior,schedule,same,BEHAVIOR};

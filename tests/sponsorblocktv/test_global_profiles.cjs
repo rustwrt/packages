@@ -81,7 +81,7 @@ const client={
     let daily=find(app.root,e=>e.tag==='li'&&e.textContent.includes('Daily'));
     assert.match(daily.textContent,/2 TVs/);assert.equal(btn(daily,'Delete').disabled,true);
     btn(daily,'Delete').click();assert.equal(calls.length,0);
-    btn(app.root,'Add profile').click();
+    btn(app.root,'Add').click();
     assert.equal(currentModal.title,'Add profile');
     assert(btn(modal(),'Balanced'));assert(btn(modal(),'Aggressive'));assert(btn(modal(),'Monitor only'));
     btn(modal(),'Aggressive').click();

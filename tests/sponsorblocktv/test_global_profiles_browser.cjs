@@ -25,7 +25,7 @@ try{for(const width of [320,390,1024]){
   const app=api.createGlobalProfiles(client,{confirm:()=>true});document.querySelector('main').append(app.root);await app.refresh();
   const q=s=>document.querySelector(s),buttons=(root)=>[...root.querySelectorAll('button')],btn=(root,t)=>buttons(root).find(x=>x.textContent.trim()===t),tick=()=>new Promise(r=>setTimeout(r,35)),check=(x,m)=>{if(!x)throw Error(m);};
   check(app.root.previousElementSibling.id==='tvs','profiles list below TVs');check(app.root.querySelectorAll('.sbtv-profile-list-row').length===3,'three reused starter profiles');check(app.root.querySelector('button[aria-label="Delete profile: Balanced"]').disabled,'in-use delete blocked');
-  btn(app.root,'Add profile').click();await tick();let modal=q('.modal');check(modal&&modal.textContent.includes('Start with a template'),'explicit add editor');btn(modal,'Aggressive').click();await tick();
+  btn(app.root,'Add').click();await tick();let modal=q('.modal');check(modal&&modal.textContent.includes('Start with a template'),'explicit add editor');btn(modal,'Aggressive').click();await tick();
   const choice=modal.querySelector('fieldset[aria-label="Auto mute"]');check(choice.querySelector('input:checked').value==='aggressive','template chooses exact behavior');
   check(modal.querySelectorAll('input[role=switch]').length===4,'four shared binary switches');check(modal.querySelector('.sbtv-profile-categories')&&!modal.querySelector('.sbtv-profile-categories').open,'category disclosure initially compact');
   const name=modal.querySelector('input[aria-label="Profile name"]');name.value='Study room';name.dispatchEvent(new Event('input',{bubbles:true}));

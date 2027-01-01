@@ -401,70 +401,24 @@ export {refresh_auth,pair_with_code};
                 self.assertEqual(bad.returncode,2,bad.stdout+bad.stderr);self.assertNotIn('PRIVATE_FIXTURE_TOKEN',bad.stdout+bad.stderr)
 
 
-    def test_transfer_cli_binds_fresh_provider_response_before_gate(self):
-        # Exercise actual CLI, no network, real TV, UCI or real filesystem writes.
-        # Planners are checked separately against actual staged modules.
+    def test_removed_repair_cli_rejected_before_provider_or_write(self):
         acl=json.loads((ROOT/'luci/luci-app-sponsorblocktv/root/usr/share/rpcd/acl.d/luci-app-sponsorblocktv.json').read_text())['luci-app-sponsorblocktv']
         self.assertIn('/usr/sbin/sponsorblocktv-pair --code *',acl['write']['file'])
         self.assertNotIn('/usr/sbin/sponsorblocktv-pair --code *',acl['read']['file'])
         with tempfile.TemporaryDirectory() as folder:
             tmp=Path(folder);self.setup_fixture(tmp)
             (tmp/'pair.uc').write_text((LIB.parent/'sponsorblocktv-pair').read_text().replace('/usr/lib/sponsorblocktv/','./'))
-            (tmp/'uloop.uc').write_text('return {init:()=>{},run:()=>{},end:()=>{}};')
-            (tmp/'pair_store.uc').write_text("function store_device(){die('transfer must not call UCI store');} export {store_device};")
-            (tmp/'sponsorblock.uc').write_text(r'''
-let calls=0;
-function refresh_auth(){die('no second lookup');}
-function pair_with_code(code,ok,fail){
- if(++calls!=1||code!='123456789012')die('unexpected lookup');
- if(getenv('TEST_PAIR')=='expired')return fail('private fixture error');
- ok({screen_id:getenv('TEST_PAIR')=='wrong'?'screen_other_01':'screen_target_01',
-     lounge_token:getenv('TEST_PAIR')=='no-token'?null:'PRIVATE_FIXTURE_TOKEN'});
-}
-export {refresh_auth,pair_with_code};
-''')
-            (tmp/'restore_gate.uc').write_text(r'''
-function production_gate(){
- if(getenv('TEST_PAIR')!='valid')die('unverified gate access');
- return {release:()=>{}};
-}
-function journal_pending(){return getenv('TEST_PLAN')=='pending';}
-export {production_gate,journal_pending};
-''')
-            (tmp/'restore_fs.uc').write_text("function production_storage(){return {};} export {production_storage};")
-            (tmp/'restore_codec.uc').write_text("function make_codec(){return {};} export {make_codec};")
-            (tmp/'staged_restore.uc').write_text(r'''
-function verify(target){
- if(target!='screen_target_01')die('unbound identity');
- if(getenv('TEST_PLAN')=='pending')die('pending journal must not plan');
- if(getenv('TEST_PLAN')=='missing')die('Pair target first');
- if(getenv('TEST_PLAN')=='occupied')die('Target already has data');
- return {ok:true};
-}
-function prepare_portable_staged(p,id,io){return verify(id);}
-function prepare_repair_staged(old,id,io){if(old!='screen_source_01')die('invalid source');return verify(id);}
-function execute_staged(p,io){if(!p.ok)die('missing plan');return {status:'restored'};}
-export {prepare_portable_staged,prepare_repair_staged,execute_staged};
-''')
+            (tmp/'uloop.uc').write_text("return {init:()=>die('unexpected loop'),run:()=>{},end:()=>{}};")
+            (tmp/'pair_store.uc').write_text("function store_device(){die('unexpected write');} export {store_device};")
+            (tmp/'sponsorblock.uc').write_text("function refresh_auth(){die('unexpected lookup');} function pair_with_code(){die('unexpected lookup');} export {refresh_auth,pair_with_code};")
             args=[UCODE,'-L',str(tmp),'--',str(tmp/'pair.uc'),'--code','123456789012']
-            target=['--target-screen','screen_target_01']
-            for transfer in [['--repair-from','screen_source_01']]:
-                for provider,plan,status,rc in [
-                    ('wrong','','target-mismatch',1),('no-token','','pairing-failed',1),
-                    ('expired','','pairing-failed',1),('valid','pending','recovery-required',1),
-                    ('valid','missing','pairing-required',1),('valid','occupied','target-has-data',1),
-                    ('valid','','restored',0)]:
-                    run=subprocess.run(args+target+transfer,cwd=tmp,capture_output=True,text=True,timeout=10,
-                        env={**os.environ,'TEST_PAIR':provider,'TEST_PLAN':plan})
-                    self.assertEqual(run.returncode,rc,run.stdout+run.stderr)
-                    self.assertEqual(json.loads(run.stdout),{'status':status})
-                    self.assertNotIn('PRIVATE_FIXTURE_TOKEN',run.stdout+run.stderr)
-                    self.assertNotIn('screen_target_01',run.stdout+run.stderr)
-                    self.assertNotIn('123456789012',run.stdout+run.stderr)
-                legacy=subprocess.run(args+transfer,cwd=tmp,capture_output=True,text=True,timeout=10)
-                self.assertEqual(legacy.returncode,2,legacy.stdout+legacy.stderr)
-            removed=subprocess.run(args+target+['--import-profile','{}'],cwd=tmp,capture_output=True,text=True,timeout=10)
-            self.assertEqual(removed.returncode,2,removed.stdout+removed.stderr)
+            for removed in [['--section','legacy_device'],['--repair-from','screen_source_01'],['--target-screen','screen_target_01'],
+                            ['--target-screen','screen_target_01','--repair-from','screen_source_01'],
+                            ['--target-screen','screen_target_01','--import-profile','{}']]:
+                run=subprocess.run(args+removed,cwd=tmp,capture_output=True,text=True,timeout=10)
+                self.assertEqual(run.returncode,2,run.stdout+run.stderr)
+                self.assertNotIn('unexpected',run.stdout+run.stderr)
+                self.assertNotIn('screen_target_01',run.stdout+run.stderr)
 
     def test_confirm_screen_rechecks_identity_before_scoped_store(self):
         with tempfile.TemporaryDirectory() as folder:

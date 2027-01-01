@@ -87,30 +87,6 @@ function prepare_portable_staged(saved,target_id,io){
     return plan(p.bytes,[entry('policy:'+h,null,policy(row)),entry('stats-local:'+h,null,null),
         entry('stats:'+h,null,stats(row))],{status:'preview',matched:1});
 }
-function prepare_repair_staged(old_id,target_id,io){
-    let p=snapshot(io,old_id==target_id?null:md5_hex(target_id)),old=filter(p.current.devices,(d)=>d.screen_id==old_id)[0],
-        target=filter(p.current.devices,(d)=>d.screen_id==target_id)[0];
-    if(!old||!target)die('Pair source and target first');
-    distinct_hashes(p.current.devices);
-    if(old_id==target_id)return plan(p.bytes,[],{status:'preview',matched:1});
-    let a=md5_hex(old_id),b=md5_hex(target_id);
-    if(a==b)die('Identity collision');
-    require_empty_target(b,io);
-    let oldstats=io.read('stats:'+a);
-    if(p.current.schema==3){
-        let before=p.current.registry,current=shared_plan(io,{op:'inspect',current:before});
-        if(index(['0','1'],target.policy.statistics)<0)die('Invalid TV statistics consent');
-        let next=shared_plan(io,{op:'repair',current:before,source:a,target:b,genesis_effective:target.policy,genesis_statistics:target.policy.statistics=='1',expected_revision:current.revision});
-        if(type(next.changed)!='bool')die('Invalid profile repair plan');
-        return plan(p.bytes,[entry('profile-registry',before,next.changed?next.registry:before),
-            entry('policy:'+b,null,schedule_image(null,old)),entry('stats-local:'+b,null,null),
-            entry('stats-local:'+a,io.read('stats-local:'+a),null),entry('stats:'+b,null,oldstats),
-            entry('stats:'+a,oldstats,null)],{status:'preview',matched:1});
-    }
-    return plan(p.bytes,[entry('policy:'+b,null,policy(old)),entry('stats-local:'+b,null,null),
-        entry('stats-local:'+a,io.read('stats-local:'+a),null),entry('stats:'+b,null,oldstats),
-        entry('stats:'+a,oldstats,null)],{status:'preview',matched:1});
-}
 function sidecars(j){let g=j.entries[length(j.entries)-1];if(g.key!='uci-config'||g.before_digest!=g.after_digest)die('Unsafe UCI mutation');return filter(j.entries,(e)=>e.key!='uci-config');}
 function config_same(j,io){return digest(io.read('uci-config'))==j.entries[length(j.entries)-1].before_digest;}
 function side_match(rows,io,after){for(let e in rows)if(digest(io.read(e.key))!=(after?e.after_digest:e.before_digest))return false;return true;}
@@ -150,4 +126,4 @@ function recover_staged(io){
     }catch(e){return {status:'recovery-required'};}
 }
 function execute_staged(p,io){let started=false;try{if(!io.locked())return {status:'unavailable'};if(io.journal()!=null)return {status:'recovery-required'};if(p.preview.status!='preview')return {status:'pairing-required'};let j=validate_journal(p.journal),rows=sidecars(j);if(!config_same(j,io)||!side_match(rows,io,false))return {status:'preview-changed'};if(!length(filter(rows,(e)=>e.before_digest!=e.after_digest)))return {status:'unchanged'};started=true;if(!io.begin(j))return {status:'recovery-required'};for(let e in rows){if(!config_same(j,io))return recover_staged(io);if(e.before_digest!=e.after_digest&&!io.cas(e.key,e.before_digest,e.after))return recover_staged(io);}if(!config_same(j,io)||!side_match(rows,io,true))return recover_staged(io);if(!io.commit())return {status:'recovery-required'};if(!side_match(rows,io,true))return {status:'recovery-required'};if(!config_same(j,io))return {status:'config-changed-after-commit'};return {status:io.clear()?'restored':'recovery-required'};}catch(e){let code=type(e)=='object'&&type(e.message)=='string'?e.message:type(e)=='string'?e:null;if(index(['Insufficient restore space','Transaction too large'],code)>=0){try{if(io.journal()==null)return {status:code=='Transaction too large'?'capacity-limit':'insufficient-space'};}catch(_){} }return {status:started?'recovery-required':'rejected'};}}
-export {prepare_staged,prepare_portable_staged,prepare_repair_staged,execute_staged,recover_staged};
+export {prepare_staged,prepare_portable_staged,execute_staged,recover_staged};

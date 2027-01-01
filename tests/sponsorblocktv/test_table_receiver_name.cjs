@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createTVNameState,tvNamePresentation};';
 const cells=[];
-const document={documentElement:{lang:'en'},querySelectorAll:s=>{assert.equal(s,'.sbtv-tv-table-name');return cells;}};
+const document={documentElement:{lang:'en'},querySelectorAll:s=>{assert(['.sbtv-tv-table-name','.sbtv-tv-table-profile'].includes(s));return cells;}};
 function E(tag){const n={tag,textContent:''};cells.push(n);return n;}
 const app=new Function('rpc','L','document','window','E',factory)({declare:()=>()=>{}},{resource:s=>s},document,{},E);
 let rows=[Object.freeze({'.name':'tv0',screen_id:'screen_fixture_123',name:'YouTube on TV',name_source:'generic'}),Object.freeze({'.name':'tv1',screen_id:'screen_fixture_456',name:'Custom TV',name_source:'custom'})];

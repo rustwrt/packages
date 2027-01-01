@@ -226,18 +226,23 @@ function build_config(sections) {
         push(devices,device);
 	}
 
-	let whitelist = [], seen_channels={};
+	let whitelist = [], videos=[], seen_channels={}, seen_videos={};
 	let whitelist_sections = sections_by_type(sections, 'whitelist');
-	for (let i = 0; i < length(whitelist_sections); i++) {
-		let section = whitelist_sections[i];
-		let channel_id = util.trim('' + (section.options.id || ''));
-		if (!match(channel_id,/^UC[A-Za-z0-9_-]{22}$/) || seen_channels[channel_id])
-			continue;
-		seen_channels[channel_id]=true;
-		whitelist[length(whitelist)] = {
-			id: channel_id,
-			name: util.trim('' + (section.options.name || '')),
-		};
+	if(length(whitelist_sections)>1024)die('Invalid whitelist capacity');
+	for (let section in whitelist_sections) {
+        let kind=section.options.kind ?? 'channel';
+        let id=util.trim(''+(section.options.id||''));
+        let name=util.trim(''+(section.options.name||''));
+        if(section.lists.kind!=null||section.lists.id!=null||section.lists.name!=null)die('Invalid whitelist list option');
+        if(kind=='channel'){
+            // Preserve existing legacy channel sanitization.
+            if(!match(id,/^UC[A-Za-z0-9_-]{22}$/)||seen_channels[id])continue;
+            seen_channels[id]=true;push(whitelist,{id,name});
+        }else if(kind=='video'){
+            if(!match(id,/^[A-Za-z0-9_-]{11}$/)||seen_videos[id]||!length(name)||length(name)>200||match(name,/[[:cntrl:]]/))
+                die('Invalid whitelist video');
+            seen_videos[id]=true;push(videos,{id,name});
+        }else die('Invalid whitelist type');
 	}
 
 	let skip_categories = [];
@@ -275,6 +280,7 @@ function build_config(sections) {
 		join_name: util.trim('' + (opts.join_name || '')) || DEFAULT_JOIN_NAME,
 		apikey: util.trim('' + (opts.apikey || '')),
 		channel_whitelist: whitelist,
+		video_whitelist: videos,
 		use_proxy: util.to_bool(opts.use_proxy, false),
 		sponsorblock_api_url: util.normalize_api_url(opts.sponsorblock_api_url || DEFAULT_SPONSORBLOCK_API),
 	};
@@ -320,6 +326,16 @@ function validate_runtime_config(cfg,allow_empty){
         if(type(cfg.channel_whitelist)!='array' || length(cfg.channel_whitelist)>1024)die('Invalid channel whitelist');
         let seen={};for(let ch in cfg.channel_whitelist){if(type(ch)!='object'||type(ch.id)!='string'||!match(ch.id,/^UC[A-Za-z0-9_-]{22}$/)||seen[ch.id])die('Invalid whitelist channel');seen[ch.id]=true;}
     }
+    if(cfg.video_whitelist!=null){
+        if(type(cfg.video_whitelist)!='array'||length(cfg.video_whitelist)>1024)die('Invalid video whitelist');
+        let seen={};
+        for(let v in cfg.video_whitelist){
+            if(type(v)!='object'||type(v.id)!='string'||!match(v.id,/^[A-Za-z0-9_-]{11}$/)||seen[v.id]||
+                type(v.name)!='string'||!length(v.name)||length(v.name)>200||match(v.name,/[[:cntrl:]]/))die('Invalid whitelist video');
+            seen[v.id]=true;
+        }
+    }
+    if(length(cfg.channel_whitelist||[])+length(cfg.video_whitelist||[])>1024)die('Invalid whitelist capacity');
     if(cfg.minimum_skip_length!=null && (type(cfg.minimum_skip_length)!='int' || cfg.minimum_skip_length<0 || cfg.minimum_skip_length>604800))die('Invalid minimum segment length');
     for(let k in ['mute_ads','skip_ads','auto_play','skip_count_tracking','use_proxy'])if(cfg[k]!=null && type(cfg[k])!='bool')die('Invalid boolean setting: '+k);
     if(cfg.early_audio_restore!=null && type(cfg.early_audio_restore)!='bool')die('Invalid early audio restore');

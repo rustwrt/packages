@@ -1,5 +1,16 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
+m=/etc/sponsorblocktv/data/management-v2.json; j=/etc/sponsorblocktv/data/management-v2.transaction; marker=/etc/sponsorblocktv/data/profiles-v1.seeded
+if [ -e "$m" ] || [ -L "$m" ] || [ -e "$j" ] || [ -L "$j" ] || { [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; }; then
+  case "${1:-}" in profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign|profiles-reorder|settings-get|settings-reset|settings-undo|settings-schedule|settings-profile-*|settings-preset-*) exec /usr/sbin/sponsorblocktv-authority "$@";; esac
+fi
+# In an empty or stopped installation no start hook may ever run. The
+# new manager's local binary capability probe does not start a service.
+# Authority initialization serializes and rechecks stopped + ownership.
+if [ "${1:-}" = profiles-list ] && [ "$#" = 1 ] &&
+   [ "$(/usr/sbin/sponsorblocktv-core runtime-config-capable 2>/dev/null)" = 1 ]; then
+    exec /usr/sbin/sponsorblocktv-authority profiles-list
+fi
 # Only the typed manager route; no general command passthrough.
 case "${1:-}" in send|status|snooze|channel-context|observe|dry-run|settings-get|settings-undo|settings-reset|settings-profile-save|settings-profile-apply|settings-profile-delete|settings-preset-apply|settings-schedule|profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign) ;; *) exit 2;; esac
 exec /usr/sbin/sponsorblocktv-core live-command "$@"

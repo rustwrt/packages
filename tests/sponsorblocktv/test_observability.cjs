@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const f=src.slice(src.indexOf('var P4_HEALTH='),src.indexOf('function showAutomationActivity('));
+const f=src.slice(src.indexOf('var P4_HEALTH='),src.indexOf('function createTVHistorySections('));
 const {p4Summary,p4History,p4Conflict,p5Caps,p5Preview}=new Function(f+';return {p4Summary,p4History,p4Conflict,p5Caps,p5Preview};')();
 const event={seq:1,at:null,action:'mute',phase:'transport_accepted',private:'SECRET'};
 const summary=p4Summary({schema:1,health:'attention',connection_failures:3,control_failures:0,latest:event});assert(summary);assert(!JSON.stringify(summary).includes('SECRET'));

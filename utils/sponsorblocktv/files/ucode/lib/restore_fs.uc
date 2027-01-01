@@ -320,4 +320,4 @@ function production_storage(gate,codec){
 function fixture_storage(paths,gate,codec,sync){
     return new_storage(paths,gate,codec,sync,true);
 }
-export {production_storage};
+export {production_storage,safe_read,require_dir,validate_chain};

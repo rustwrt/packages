@@ -26,9 +26,9 @@ const epath=process.env.CHROMIUM_PATH;
     window.setTimeout=(cb,delay,...args)=>{if(delay===12000){timeoutHandler=cb;return 100000;}if(delay===5000)return 100001;return origSet(cb,delay,...args);};
     window.clearTimeout=id=>{if(id!==100000&&id!==100001)origClear(id);};
     const fs={exec:(cmd,args)=>{
-     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r43\nsponsorblocktv=0.2.0-r24'});
+     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r58\nsponsorblocktv=0.2.0-r36'});
      if(cmd.endsWith('sponsorblocktv-deps')&&!args.length){depCalls++;if(depCalls===1)return new Promise((r,j)=>{resolveDep=r;rejectDep=j;});return variant==='error'?Promise.reject(Error('fixture timeout')):Promise.resolve({code:0,stdout:''});}
-     if(cmd.endsWith('sponsorblocktv-core')&&args[0]==='status')return Promise.resolve({code:0,stdout:JSON.stringify({schema:1,state:'ready',version:'0.2.0',revision:13,arch:'x86_64',protocol_api:1,auto_update:true,last_result:'ready',last_checked_at:1798500000,update_history:[{at:1798499900,action:'install',from:'none',to:'0.2.0-r13'}]})});
+     if(cmd.endsWith('sponsorblocktv-core')&&args[0]==='status')return Promise.resolve({code:0,stdout:JSON.stringify({schema:1,state:'ready',version:'0.2.0',revision:19,arch:'x86_64',protocol_api:2,runtime_owner_schema:1,runtime_snapshot_schema:2,management_active:true,management_ready:true,auto_update:true,last_result:'ready',last_checked_at:1798500000,update_history:[{at:1798499900,action:'install',from:'none',to:'0.2.0-r19'}]})});
      if(cmd==='/etc/init.d/sponsorblocktv'&&args[0]==='running')return Promise.resolve({code:0});
      mutations++;return Promise.reject(Error('forbidden fixture mutation'));
     }};
@@ -74,6 +74,7 @@ const epath=process.env.CHROMIUM_PATH;
     const final={mapLocked:map.inert,footerLocked:q('.cbi-page-actions').inert,footerHeight:q('.cbi-page-actions').getBoundingClientRect().height,initialized:!wrapper.hasAttribute('data-initializing'),coreBusy:q('#sbtv-core-summary').getAttribute('aria-busy'),retry:!!q('.sbtv-dashboard-retry'),status:q('#sbtv-control-status').textContent,checkDisabled:q('#sbtv-core-check')?.disabled,autoKnown:!setting._sbtvAutoToggle.indeterminate&&!setting._sbtvAutoToggle.disabled&&setting._sbtvAutoToggle.checked,placeholderGone:!q('.sbtv-live-placeholder'),mutations,readCalls,depCalls};
     if(variant!=='error'){
       const history=q('.sbtv-core-history'),feedbackEl=q('#sbtv-core-feedback'),check=q('#sbtv-core-check');
+      if(!history||!feedbackEl||!check)throw Error('Ready dashboard missing Core history/check: '+JSON.stringify({history:!!history,feedback:!!feedbackEl,check:!!check,summary:q('#sbtv-core-summary')?.textContent,badge:q('#sbtv-core-badge')?.textContent,status:q('#sbtv-control-status')?.textContent,notice:feedbackEl?.textContent,final}));
       api.showCoreFeedback();await tick();
       const ordered=()=>check.getBoundingClientRect().bottom<=feedbackEl.getBoundingClientRect().top+1&&feedbackEl.getBoundingClientRect().bottom<=history.getBoundingClientRect().top+1;
       final.currentStatusAboveHistory=ordered()&&feedbackEl.textContent.includes('Checking for Core updates')&&history.parentElement.id==='sbtv-core-history-container';

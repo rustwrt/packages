@@ -20,6 +20,30 @@ journal=/etc/sponsorblocktv/restore/journal.json
 if [ "$#" = 1 ]; then
     case "$1" in
         /etc/sponsorblocktv/*|/mnt/*|/overlay/*|/root/*|/tmp/sponsorblocktv/*)
+            # Never launch an API2 managed core against the default legacy
+            # directory, even if the first migration failed before its first
+            # journal write. A standalone upstream binary remains portable.
+            gen=$(/usr/sbin/sponsorblocktv-core runtime-release-generation) || exit 75
+            canonical=/etc/sponsorblocktv/data
+            if [ "$gen" = 2 ] && [ "$1" = "$canonical" ] &&
+               { [ ! -f "$canonical/management-v2.json" ] || [ ! -f "$canonical/management-v2.view.json" ] ||
+                 [ ! -f "$canonical/effective-runtime-v2.json" ] || [ ! -f "$canonical/config.json" ]; }; then
+                echo 'Backend migration required before startup' >&2; exit 75
+            fi
+            if [ "$1" != "$canonical" ] && { [ -e "$canonical/management-v2.json" ] || [ -L "$canonical/management-v2.json" ] ||
+               [ -e "$canonical/management-v2.transaction" ] || [ -L "$canonical/management-v2.transaction" ]; }; then
+                echo 'Managed data directory cannot change' >&2; exit 75
+            fi
+            txn="$1/management-v2.transaction"
+            [ ! -e "$txn" ] && [ ! -L "$txn" ] || { echo 'Backend recovery required' >&2; exit 75; }
+            managed="$1/management-v2.json"; marker="$1/profiles-v1.seeded"
+            if [ -e "$managed" ] || [ -L "$managed" ] || { [ -f "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; }; then
+                [ "$1" = /etc/sponsorblocktv/data ] && [ -f "$managed" ] && [ ! -L "$managed" ] &&
+                    [ "$(stat -c '%u:%a:%h' "$managed")" = 0:600:1 ] &&
+                    [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(stat -c '%u:%a:%h:%s' "$marker")" = 0:600:1:19 ] &&
+                    [ "$(cat "$marker")" = backend-runtime-v1 ] &&
+                    [ "$(/usr/sbin/sponsorblocktv-core runtime-config-capable)" = 1 ] || { echo 'Managed runtime requires matching Core and Backend' >&2; exit 1; }
+            else
             registry="$1/profiles-v1.json"; marker="$1/profiles-v1.seeded"
             if [ -e "$marker" ] || [ -L "$marker" ]; then
                 [ -e "$registry" ] || [ -L "$registry" ] || { echo 'Shared profile registry missing' >&2; exit 1; }
@@ -29,6 +53,7 @@ if [ "$#" = 1 ]; then
             fi
             if [ -e "$registry" ] || [ -L "$registry" ]; then
                 [ "$(/usr/sbin/sponsorblocktv-core profiles-marker-capable)" = 1 ] || { echo 'Shared profiles require compatible Core' >&2; exit 1; }
+            fi
             fi;;
     esac
 fi

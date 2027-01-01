@@ -25,8 +25,8 @@ class BackupRestore(unittest.TestCase):
         # installed module deliberately exposes no fixture entry point.
         fs_adapter=self.d/'restore_fs.uc'
         source=fs_adapter.read_text()
-        self.assertEqual(source.count('export {production_storage};'),1)
-        fs_adapter.write_text(source.replace('export {production_storage};','export {production_storage,fixture_storage};'))
+        self.assertEqual(source.count('export {production_storage,safe_read,require_dir,validate_chain};'),1)
+        fs_adapter.write_text(source.replace('export {production_storage,safe_read,require_dir,validate_chain};','export {production_storage,safe_read,require_dir,validate_chain,fixture_storage};'))
         cfg=self.d/'config.uc'
         cfg_source=cfg.read_text()
         self.assertEqual(cfg_source.count('PACKAGE, VALID_CATEGORIES, validate_data_dir, shared_profile_state,'),1)
@@ -39,7 +39,7 @@ class BackupRestore(unittest.TestCase):
         self.assertEqual(r.returncode,0,r.stderr+r.stdout)
         return r.stdout
     def test_staged_restore_and_privacy(self):
-        self.assertIn('21 tests PASS',self.run_native('test_staged.uc'))
+        self.assertIn('18 tests PASS',self.run_native('test_staged.uc'))
     def test_local_history_files_and_recovery(self):
         out=self.run_native('test_local_history_fs.uc',str(self.work))
         self.assertEqual(out.count('PASS '),4,out)
@@ -55,17 +55,27 @@ class BackupRestore(unittest.TestCase):
         start=source.index('function shared_profile_marker(')
         end=source.index('function main(',start)
         (self.d/'profile_marker_gate.uc').write_text(
-            "let shared=false,capable=false; let config={shared_profile_state:()=>shared};"
+            "let shared=false,legacy_capable=false,managed_capable=false,managed=false,migration_error=false,commands=[];"
+            "let config={shared_profile_state:()=>shared};"
+            "let opted=()=>managed,capable=()=>managed_capable,entry=(args)=>{push(commands,args[0]);"
+            "if(args[0]=='migrate'){if(migration_error)die('MIGRATION_FAILED');managed=true;}else if(args[0]!='sync')die('Unexpected command');};"
             "let util={trim:s=>trim(s)}; let fs={popen:(cmd,mode)=>{"
             "if(cmd!='/usr/sbin/sponsorblocktv-core profiles-marker-capable')die('bad capability');"
-            "return {read:()=>capable?'1\n':'',close:()=>capable?0:1};}};"
+            "return {read:()=>legacy_capable?'1\\n':'',close:()=>legacy_capable?0:1};}};"
             +source[start:end]+
             "let cfg={}; shared_profile_marker(cfg,'/etc/sponsorblocktv/data');"
             "if(cfg.shared_profiles_schema!=null)die('old Core must stay legacy');"
-            "capable=true; cfg={}; shared_profile_marker(cfg,'/etc/sponsorblocktv/data');"
+            "legacy_capable=true; cfg={}; shared_profile_marker(cfg,'/etc/sponsorblocktv/data');"
             "if(cfg.shared_profiles_schema!=1)die('marker-capable Core not activated');"
-            "shared=true; capable=false; let rejected=false; try{shared_profile_marker({},'/etc/sponsorblocktv/data');}catch(e){rejected=true;}"
+            "shared=true; legacy_capable=false; let rejected=false; try{shared_profile_marker({},'/etc/sponsorblocktv/data');}catch(e){rejected=true;}"
             "if(!rejected)die('existing registry accepted markerless Core');"
+            "shared=false;managed_capable=true;cfg={};shared_profile_marker(cfg,'/etc/sponsorblocktv/data');"
+            "if(cfg.runtime_owner_schema!==1||cfg.shared_profiles_schema!==2||join(',',commands)!='migrate,sync')die('managed Core must migrate once and sync');"
+            "commands=[];cfg={};shared_profile_marker(cfg,'/etc/sponsorblocktv/data');"
+            "if(cfg.runtime_owner_schema!==1||cfg.shared_profiles_schema!==2||join(',',commands)!='sync')die('managed Core re-seeded authority');"
+            "managed=false;migration_error=true;commands=[];cfg={};rejected=false;"
+            "try{shared_profile_marker(cfg,'/etc/sponsorblocktv/data');}catch(e){rejected=e.message=='MIGRATION_FAILED';}"
+            "if(!rejected||cfg.runtime_owner_schema!=null||join(',',commands)!='migrate')die('migration failure allowed activation');"
             "print('MARKER_CAPABILITY_PASS');")
         self.assertIn('MARKER_CAPABILITY_PASS',self.run_native('profile_marker_gate.uc'))
     def test_native_gate_fixed_commands_and_empty_delta(self):
@@ -75,8 +85,8 @@ class BackupRestore(unittest.TestCase):
         self.assertIn("out!=null&&length(out)==0",source)
         self.assertNotIn("fs.popen(args",source)
         source=source.replace("/sbin/uci -q changes sponsorblocktv", "/bin/true")
-        self.assertEqual(source.count("export {production_gate,writer_enter,journal_pending,stopped_policy_enter};"),1)
-        source=source.replace("export {production_gate,writer_enter,journal_pending,stopped_policy_enter};", "export {production_gate,writer_enter,journal_pending,stopped_policy_enter,fixed_output,uci_clean};")
+        self.assertEqual(source.count("export {production_gate,writer_enter,journal_pending,stopped_policy_enter,managed_live_enter};"),1)
+        source=source.replace("export {production_gate,writer_enter,journal_pending,stopped_policy_enter,managed_live_enter};", "export {production_gate,writer_enter,journal_pending,stopped_policy_enter,managed_live_enter,fixed_output,uci_clean};")
         module=self.d/'gate_fixture.uc';module.write_text(source)
         (self.d/'gate_test.uc').write_text("import {fixed_output,uci_clean} from './gate_fixture.uc'; if(!uci_clean()||fixed_output('unknown')!=null)die('clean gate failed');print('GATE_EMPTY_PASS');")
         self.assertIn('GATE_EMPTY_PASS',self.run_native('gate_test.uc'))
@@ -85,6 +95,6 @@ class BackupRestore(unittest.TestCase):
         self.assertIn('GATE_DIRTY_REJECT_PASS',self.run_native('gate_test.uc'))
     def test_actual_pair_arguments(self):
         source=(ROOT/'utils/sponsorblocktv/files/ucode/sponsorblocktv-pair').read_text()
-        start=source.index('function parse_args('); end=source.index('// Explicit target chosen',start)
+        start=source.index('function parse_args('); end=source.index('// --- main',start)
         (self.d/'pair_args.uc').write_text(source[start:end]+(FIXTURES/'pair_assertions.uc').read_text())
         self.assertIn('18 pair argument cases PASS',self.run_native('pair_args.uc'))

@@ -129,7 +129,7 @@ function current_video_identity(body,status,video){
     try{
         let d=root_member(raw,'videoDetails');
         if(type(d)!='object'||d.videoId!==video||!valid_id(d.channelId))return null;
-        return {status:'verified',channel_id:d.channelId,name:clean_name(d.author),source:'current_video'};
+        return {status:'verified',channel_id:d.channelId,name:clean_name(d.author),video_id:video,video_name:clean_name(d.title),source:'current_video'};
     }catch(e){return null;}
 }
 export {valid_id,api_identity,public_identity,MAX_PUBLIC_BODY,valid_video,valid_context,current_video_identity};

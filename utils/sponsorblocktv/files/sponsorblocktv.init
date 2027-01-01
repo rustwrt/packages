@@ -71,6 +71,7 @@ start_service() {
         return 0
     fi
     [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] || return 1
+    [ ! -e /etc/sponsorblocktv/data/management-v2.transaction ] && [ ! -L /etc/sponsorblocktv/data/management-v2.transaction ] || return 1
     config_load sponsorblocktv
 
 	local has_device=0
@@ -108,6 +109,7 @@ start_service() {
 
 reload_service() {
     [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] || return 1
+    [ ! -e /etc/sponsorblocktv/data/management-v2.transaction ] && [ ! -L /etc/sponsorblocktv/data/management-v2.transaction ] || return 1
     local mode="${1:-}"
     # Pairing uses rc.common's ordinary reload command and its procd lock,
     # but must never start a stopped service, even if autostart is enabled.
@@ -119,6 +121,26 @@ reload_service() {
     if running || { [ "$mode" != "running-only" ] && is_enabled; }; then
         local has_device=0 data_dir
         config_foreach has_valid_device device
+        if running && [ -f /etc/sponsorblocktv/data/management-v2.json ]; then
+            # Exact, backend-validated transport comparison. A whitelist-only
+            # change never interrupts live TV, even when the worker is busy.
+            # A rejected hot apply is not permission to restart playback.
+            local reply kind
+            reply=$(/usr/sbin/sponsorblocktv-authority reload-plan) || return 1
+            [ "$(jsonfilter -s "$reply" -e '@.ok')" = true ] || return 1
+            kind=$(jsonfilter -s "$reply" -e '@.result.status') || return 1
+            case "$kind" in
+              hot-applied) return 0;;
+              restart-required)
+                # Topology/transport is validated. Stop only because rc.common
+                # explicitly requested a reload; start regenerates both files
+                # under the stopped guard before worker activation.
+                stop || return 1
+                if [ "$has_device" = 1 ]; then start; else /usr/sbin/sponsorblocktv-authority sync-stopped | jsonfilter -e '@.ok' | grep -qx true; fi
+                return $?;;
+              *) return 1;;
+            esac
+        fi
         if [ "$has_device" = 1 ]; then
             config_get data_dir main data_dir /etc/sponsorblocktv/data
             write_runtime_config "$data_dir" || {

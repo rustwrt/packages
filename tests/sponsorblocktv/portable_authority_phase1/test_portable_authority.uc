@@ -4,7 +4,7 @@ import {make_model,digest_bytes,validate_runtime_snapshot} from '../../../utils/
 import {md5_hex,json_dumps} from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
 const SCREEN='FixtureScreen_123',ID=md5_hex(SCREEN),RETAINED=md5_hex('Retained_Screen'),PID='11111111111111111111111111111111';
 const CHANNEL='UCAAAAAAAAAAAAAAAAAAAAAA';
-const EXPECTED='60a0f0d045881f729fe32e37e004583f32afbcc53a5a66737a67997df4668c9b';
+const EXPECTED='b98e200d47d3f5d676c3795aaeef3fc9fb36a3d8d6068a8b0c6da92ba5845011';
 const PLAN='sponsor:auto,selfpromo:ignore,intro:ignore,outro:ignore,music_offtopic:ignore,interaction:ignore,exclusive_access:ignore,preview:ignore,filler:ignore,hook:ignore';
 const NORMAL={controller_mode:'cooperative',minimum_skip_length:'1',segment_category_modes:PLAN,
     auto_play:'1',skip_ads:'1',skip_sponsorblock:'1',auto_mute_mode:'normal',early_audio_restore:'0'};
@@ -45,7 +45,7 @@ test('missing/invalid prior authority or legacy registry never silently reseeds'
     let cap=fixture();cap.registry_raw=null;eq(model.prepare_migration(cap).status,'PROFILE_REGISTRY_MISSING');
     cap.legacy_marker=null;eq(model.prepare_migration(cap).status,'LEGACY_PLAN_REQUIRED');
     cap=fixture();cap.legacy_marker='wrong';eq(model.prepare_migration(cap).status,'INVALID_PROFILE_MARKER');
-    cap=fixture();cap.cutover_marker='sbtv-backend-authority-v1\n';eq(model.prepare_migration(cap).status,'AUTHORITY_MISSING');
+    cap=fixture();cap.cutover_marker='backend-runtime-v1\n';eq(model.prepare_migration(cap).status,'AUTHORITY_MISSING');
     cap.authority_raw='existing';eq(model.prepare_migration(cap).status,'AUTHORITY_EXISTS');
 });
 test('raw identity collision, missing binding and policy capture refusal',()=>{

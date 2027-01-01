@@ -57,7 +57,7 @@ function transport() {
 function editor(server,{offline=false,epoch=EPOCH,identity=ID}={}) {
     const factory = new Function('server','cats','decode','identity','epoch','offline', `
         let saved=server.policies(),categoryKey='segment_category_modes',categorySupported=true;
-        let policyBusy=false,categoryUnconfirmed=false,controllerModeBusy=false;
+        let managedRevision=null,policyBusy=false,categoryUnconfirmed=false,controllerModeBusy=false;
         const shared=false,activeProfileSelector=null,sharedProfilesChanged=()=>{},profileBusy=()=>false,ownedLocked=()=>false,syncPolicyLocks=()=>{};
         let categoryEpoch=offline?null:epoch,categoryIdentity=offline?identity:null;
         let categoryEditable=!!(categoryEpoch||categoryIdentity), current={policy_ready:!offline,segments:[1]},id='tv',status={},controls=[],snoozeChoose=null,done={},policyCache;

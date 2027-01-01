@@ -15,7 +15,7 @@ function absent(path){
 }
 function root_private(s){return s!=null&&s.type=='file'&&s.uid==0&&s.mode==384&&s.nlink==1;}
 function same(a,b){return root_private(a)&&root_private(b)&&a.inode==b.inode&&a.dev.major==b.dev.major&&a.dev.minor==b.dev.minor;}
-function acquire(path){
+function acquire(path,mode){
     let s=absent(path);
     if(s==null){
         let created=fs.open(path,'wxe',384);
@@ -25,7 +25,7 @@ function acquire(path){
     if(!root_private(s))die('Restore gate unavailable');
     let f=fs.open(path,'r+e');
     if(!f)die('Restore gate unavailable');
-    if(!same(s,fs.stat('/proc/self/fd/'+f.fileno()))||!f.lock('xn')||!same(s,absent(path))){
+    if(!same(s,fs.stat('/proc/self/fd/'+f.fileno()))||!f.lock(mode??'xn')||!same(s,absent(path))){
         f.close();die('Restore gate busy');
     }
     return f;
@@ -92,4 +92,10 @@ function stopped_policy_enter(){
         return {close:release};
     }catch(e){release();die('TV service changed; reopen settings');}
 }
-export {production_gate,writer_enter,journal_pending,stopped_policy_enter};
+function managed_live_enter(){
+ let l=acquire(LIFECYCLE,'sn'),c=null;
+ try{if(absent('/var/run/sponsorblocktv-uninstall')!=null||!uci_clean())die('BUSY');
+  c=writer_enter();return {close:()=>{c.close();l.close();}};}
+ catch(e){l.close();die('BUSY');}
+}
+export {production_gate,writer_enter,journal_pending,stopped_policy_enter,managed_live_enter};

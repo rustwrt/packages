@@ -5,6 +5,10 @@ import * as config from '/usr/lib/sponsorblocktv/config.uc';
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
 import * as fs from 'fs';
 import {writer_enter,stopped_policy_enter} from '/usr/lib/sponsorblocktv/restore_gate.uc';
+import {entry,opted} from '/usr/lib/sponsorblocktv/managed_entry.uc';
+if(opted('/etc/sponsorblocktv/data')){
+ try{printf('%.J\n',entry(['policy-section',...ARGV]));exit(0);}catch(e){printf('%.J\n',{saved:false,error_code:e.message??'UNAVAILABLE'});exit(1);}
+}
 let ubus=require('ubus');
 function shared_registry_present(cfg,dir){
     return config.shared_profile_state(dir)||cfg.shared_profiles_schema==1;

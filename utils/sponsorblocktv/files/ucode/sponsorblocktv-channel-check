@@ -87,9 +87,26 @@ function current_check(id,context){
     }
     printf('%.J\n',{channel_id:result.channel_id,name:result.name,source:'current_video',context:first.context});return 0;
 }
+function current_video_check(id,context){
+    let current=local_context(id);
+    if(!current){printf('%.J\n',{error:'CURRENT_UNAVAILABLE'});return 1;}
+    if(context!==null&&current.context!==context){printf('%.J\n',{error:'STALE_VIDEO'});return 1;}
+    if(context!==null)printf('%.J\n',{ok:true,context,video_id:current.video_id});
+    else printf('%.J\n',{video_id:current.video_id,context:current.context,source:'current_video'});
+    return 0;
+}
 function main(){
+    if(length(ARGV)==2&&ARGV[0]=='--current-video'&&valid_device(ARGV[1]))return current_video_check(ARGV[1],null);
+    if(length(ARGV)==3&&ARGV[0]=='--current-video-guard'&&valid_device(ARGV[1])&&identity.valid_context(ARGV[2]))return current_video_check(ARGV[1],ARGV[2]);
     if(length(ARGV)==2&&ARGV[0]=='--current'&&valid_device(ARGV[1]))return current_check(ARGV[1],null);
     if(length(ARGV)==3&&ARGV[0]=='--current-guard'&&valid_device(ARGV[1])&&identity.valid_context(ARGV[2]))return current_check(ARGV[1],ARGV[2]);
+    if(length(ARGV)==2&&ARGV[0]=='--video'&&identity.valid_video(ARGV[1])){
+        let result=public_check(ARGV[1],true);
+        if(result?.status=='verified'&&result.video_id===ARGV[1]){
+            printf('%.J\n',{video_id:result.video_id,name:result.video_name,source:'public'});return 0;
+        }
+        printf('%.J\n',{error:'UNVERIFIED'});return 1;
+    }
     if(length(ARGV)!=1||!identity.valid_id(ARGV[0]))return 2;
     let id=ARGV[0],key=local_key(),result=key?api_check(id,key):null;
     if(!result)result=public_check(id);

@@ -12,9 +12,11 @@ class El{
  click(){if(!this.disabled&&!this.hidden)return this.attrs.click?.();}
 }
 const E=(...args)=>new El(...args),tr=x=>x;
-const document={getElementById:()=>({getAttribute:()=> 'stopped'})};let state='recovery-required',calls=[];
-const fsMock={exec:async(_,args)=>{calls.push(args[0]);return {code:0,stdout:JSON.stringify({status:args[0]==='recover'?'no-journal':state})};}};
-const ui={showModal(){throw Error('unexpected modal');},hideModal(){}};
+const document={getElementById:()=>({getAttribute:()=> 'stopped'})};let state='recovery-required',calls=[],writes=[],preview=null,modal=null;
+const fsMock={exec:async(_,args)=>{calls.push(args[0]);if(args[0]==='restore')writes.push(args);
+ const result=args[0]==='preview'&&preview?preview:{status:args[0]==='recover'?'no-journal':args[0]==='restore'?'restored':state};
+ return {code:0,stdout:JSON.stringify(result)};}};
+const ui={showModal(title,children){assert(!modal);modal=E('modal',{},[title,children]);},hideModal(){modal=null;}};
 const render=new Function('E','tr','document','fs','ui','return '+factory)(E,tr,document,fsMock,ui);
 const panel=render.call({readonly:false,map:{}});
 const buttons=node=>node.children.flatMap(x=>x instanceof El?[...(x.tag==='button'?[x]:[]),...buttons(x)]:[]);
@@ -25,5 +27,30 @@ const find=name=>buttons(panel).find(b=>b.textContent===name);
  assert.equal(find('Recover interrupted restore').attrs['data-recovery'],'true');
  await find('Recover interrupted restore').click();assert.deepEqual(buttons(panel).map(b=>b.textContent),['Backup','Restore']);
  assert.deepEqual(calls,['status','recover']);
- console.log('PASS exact Backup widget: recovery action physically absent until confirmed recovery, removed after no journal; independent of CSS.');
+ const token='c'.repeat(64),valid={status:'preview',token,matched:2,missing:0,labels:0,managed:true,retained:3};
+ const modalBtn=name=>{assert(modal);return buttons(modal).find(b=>b.textContent===name);};
+ preview=valid;await find('Restore').click();
+ assert(modal.textContent.includes('Restore private backup'));
+ assert(modal.textContent.includes('Paired TVs to restore: 2'));
+ assert(modal.textContent.includes('Retained inactive TVs to restore: 3'));
+ assert(modal.textContent.includes('shared profiles and their order, and statistics'));
+ assert(modal.textContent.includes('Router configuration, TV names, pairing and offsets remain unchanged.'));
+ assert(!modal.textContent.includes('Other TVs'));assert.equal(writes.length,0);
+ await modalBtn('Cancel').click();assert.equal(modal,null);assert.equal(writes.length,0);
+ // Even no active paired TV can restore global definitions and retained rows.
+ preview={...valid,matched:0,retained:1};await find('Restore').click();
+ assert(modal.textContent.includes('Paired TVs to restore: 0'));
+ assert(modal.textContent.includes('shared profiles and their order'));
+ await modalBtn('Restore').click();assert.equal(modal,null);assert.deepEqual(writes,[['restore',token]]);
+ // Zero retained rows do not add an unnecessary line.
+ preview={...valid,retained:0};await find('Restore').click();assert(!modal.textContent.includes('Retained inactive TVs to restore'));await modalBtn('Cancel').click();
+ // Malformed/missing managed count or inconsistent schema cannot open a confirm modal.
+ for(const bad of [{retained:undefined},{retained:'3'},{retained:1.5},{retained:-1},{retained:65},{matched:62,retained:3},{managed:'true'},{managed:false,retained:0},{labels:1}]){
+  preview={...valid,...bad};await find('Restore').click();assert.equal(modal,null);assert.equal(writes.length,1);assert(panel.textContent.includes('Backup data or storage validation failed.'));
+ }
+ preview={status:'preview',token,matched:1,missing:0,labels:1};await find('Restore').click();
+ assert(modal.textContent.includes('Restore paired TVs'));assert(modal.textContent.includes('Other TVs and router settings remain unchanged.'));
+ assert(modal.textContent.includes('TVs with different names or offsets: 1'));assert(!modal.textContent.includes('Retained inactive TVs'));
+ await modalBtn('Cancel').click();assert.equal(writes.length,1);
+ console.log('PASS exact Backup widget: recovery only when needed, managed full scope + inactive count + shared profile order, token confirmation, invalid preview rejection and legacy copy.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

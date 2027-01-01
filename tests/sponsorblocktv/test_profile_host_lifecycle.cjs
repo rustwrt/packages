@@ -29,10 +29,11 @@ const E=(...a)=>new El(...a),tr=x=>x;
 const globalSource=cut('// BEGIN global Profiles helper','// END global Profiles helper');
 const selection=cut('// BEGIN TV profile selector helper','// END TV profile selector helper');
 const actualChange=cut('async function change(key,input,preferred,categoryEdit)','controls=fields.map');
-const make=new Function('E','tr','TV','PROFILE','revision',globalSource+'\n'+selection+'\n'+`
+const make=new Function('E','tr','TV','PROFILE','revision','managed',globalSource+'\n'+selection+'\n'+`
 let saved={...globalProfileTemplates()[0].policy,statistics:'1'}, policyBusy=false, controllerModeBusy=false;
 let current={id:TV,profile_id:null,profile_revision:revision(1),policy_ready:true,policy_overrides:saved};
 let controls=[],snoozeChoose=null,done={},status={},policyCache=null,id=TV,shared=true,categoryEpoch=null,categoryIdentity=null;
+let managedRevision=managed?revision(1):null;
 let requests=[],fin,assigned=0,profileRefreshes=0,ownedLockedFlag=true;
 const activeProfileSelector=createTVProfileSelector({
  list:async()=>({revision:current.profile_revision,profiles:[{id:PROFILE,name:'Room',attached_count:0}]}),
@@ -46,16 +47,20 @@ function ownedLocked(k){return ownedLockedFlag&&tvProfileOwnsField(k);}
 function syncPolicyLocks(){activeProfileSelector.syncHostGate();}
 const saveLivePolicy=()=>new Promise(resolve=>{requests.push('policy');fin=(ok=true)=>{
  if(ok){saved={...saved,statistics:'0'};current={...current,profile_revision:revision(2),policy_overrides:saved};}
- resolve(ok?{saved:true,policies:saved}:{saved:false});
+ resolve(ok?{saved:true,revision:revision(2),policies:saved}:{saved:false});
 };});
+const storedPolicy=(op,key,val,token)=>{
+ if(!managed||token!==revision(1)||op!=='set'||key!=='statistics'||val!=='0')throw Error('Invalid managed request');
+ return saveLivePolicy();
+};
 const autoMuteMode=()=> 'normal',policyFeedbackFor=()=>{},updateControls=()=>{},syncSegmentOptions=()=>{},updateSegmentMarkers=()=>{},updateStats=()=>{},sharedProfilesChanged=()=>{},actionFeedback=()=>{},clearFeedback=()=>{},safeUIMessage=(a,b,c)=>c;
 `+actualChange+`
 return {selector:activeProfileSelector,change,finish:ok=>fin(ok),assigned:()=>assigned,requests,refreshes:()=>profileRefreshes,policyBusy:()=>policyBusy};
 `);
 function find(node,tag){if(!(node instanceof El))return null;if(node.tag===tag)return node;for(const c of node.children){const n=find(c,tag);if(n)return n;}return null;}
 (async()=>{
- for(const outcome of [true,false]){
-  const host=make(E,tr,TV,PROFILE,revision),select=find(host.selector.root,'select');
+ for(const managed of [true,false])for(const outcome of [true,false]){
+  const host=make(E,tr,TV,PROFILE,revision,managed),select=find(host.selector.root,'select');
   await host.selector.refresh();assert(!select.disabled);
   const pending=host.change('statistics',{value:'0'});assert(host.policyBusy()&&select.disabled);
   assert.equal(await select.change(PROFILE),false);assert.equal(host.assigned(),0);assert.deepEqual(host.requests,['policy']);

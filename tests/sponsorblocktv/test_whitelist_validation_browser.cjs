@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const dir=path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
 const src=fs.readFileSync(path.join(dir,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(dir,'sponsorblocktv/player.css'),'utf8');
-const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {openWhitelistDraft,whitelistNameValidation,whitelistIdValidation};';
+const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {openWhitelistDraft,whitelistNameValidation,whitelistIdValidation,setCoreStatus:s=>{lastCoreStatus=s;}};';
 (async()=>{
  let browser,page,pp=false;
  try{
@@ -22,12 +22,12 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {ope
  let response={code:0,stdout:JSON.stringify({channel_id:id(1),name:'Actual channel',source:'public'})};
  const realNow=Date.now;let clockOffset=0;Date.now=()=>realNow()+clockOffset;
  const uci={sections:()=>rows,add:()=>{adds++;const k='new'+adds;rows.push({'.name':k});return k;},set:(_p,k,v,x)=>{rows.find(r=>r['.name']===k)[v]=x;},save:async()=>{writes++;if(failSave)throw Error('fixture write uncertain');}};
- const fs={exec:(cmd,args)=>{check(cmd==='/usr/sbin/sponsorblocktv-channel-check'&&args.length===1,'only exact lookup');requests.push(args[0]);const r=response;return hold?new Promise(resolve=>pending.push(()=>resolve(r))):Promise.resolve(r);}};
+ const fs={exec:(cmd,args)=>{check(cmd==='/usr/sbin/sponsorblocktv-channel-check'&&(args.length===1||args.length===2&&args[0]==='--video'),'only exact lookup');requests.push(args.at(-1));const r=response;return hold?new Promise(resolve=>pending.push(()=>resolve(r))):Promise.resolve(r);}};
  const ui={showModal:(_title,children)=>q('#modal').replaceChildren(...children),hideModal:()=>q('#modal').replaceChildren(),addNotification(){}};
  const api=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,fs,{declare:()=>()=>Promise.resolve({})},uci,{},{resource:s=>s},ui);
  const section={sectiontype:'whitelist'},parent={config:'sponsorblocktv',data:uci},nameOption={validate:api.whitelistNameValidation},idOption={validate:api.whitelistIdValidation};
  function open(){api.openWhitelistDraft(section,parent,nameOption,idOption);}
- const f=()=>q('#sbtv-whitelist-id'),name=()=>q('#sbtv-whitelist-name'),status=()=>q('#sbtv-whitelist-verify-status');
+ const type=()=>q('#sbtv-whitelist-kind'),f=()=>q('#sbtv-whitelist-id'),name=()=>q('#sbtv-whitelist-name'),status=()=>q('#sbtv-whitelist-verify-status');
  const button=n=>[...q('#modal').querySelectorAll('button')].find(b=>b.textContent.trim()===n);
  function input(value){f().value=value;f().dispatchEvent(new Event('input',{bubbles:true}));}
  function retry(){f().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));}
@@ -35,6 +35,11 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {ope
  function ok(n,t,source='public'){response={code:0,stdout:JSON.stringify({channel_id:id(n),name:t,source})};}
  function err(error){response={code:1,stdout:JSON.stringify({error}),stderr:'PRIVATE_FIXTURE'};}
  open();check(button('Save').disabled,'blank blocked');
+ check(type().querySelector('option[value=video]').disabled,'unknown Core rejects Video option');
+ type().value='video';type().dispatchEvent(new Event('change',{bubbles:true}));input('abcdefghijk');retry();await sleep(80);
+ check(button('Save').disabled&&requests.length===0,'programmatic incompatible Video cannot verify');
+ type().value='channel';type().dispatchEvent(new Event('change',{bubbles:true}));
+ api.setCoreStatus({state:'ready',protocol_api:2,management_active:true,management_ready:true,runtime_owner_schema:1,runtime_snapshot_schema:2});
  const originalRows=rows;rows=Array.from({length:1024},(_,i)=>({'.name':'limit'+i,id:id(i+100),name:'Fixture'}));
  input(id(1));retry();await sleep(80);check(requests.length===0&&button('Save').disabled&&q('#sbtv-whitelist-id-error').textContent.includes('1024'),'full whitelist rejected before lookup');rows=originalRows;
  for(const v of ['x',id(9),id(1)+'!']){input(v);retry();await sleep(80);check(requests.length===0&&button('Save').disabled&&writes===0,'local invalid blocked');}
@@ -53,10 +58,23 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {ope
  ok(4,'Concurrent');input(id(4));await wait(()=>pending.length===1,'duplicate check');rows.push({'.name':'remote',id:id(4),name:'Remote'});pending.shift()();await wait(()=>f().getAttribute('aria-invalid')==='true','late duplicate blocked');check(button('Save').disabled&&writes===1,'no duplicate save');rows.pop();
  ok(5,'Hidden');input(id(5));await wait(()=>pending.length===1,'hide check');q('#modal').style.display='none';pending.shift()();await sleep(100);q('#modal').style.display='';check(button('Save').disabled&&!name().value,'hidden stays unverified');
  ok(6,'Abandoned');input(id(6));await wait(()=>pending.length===1,'abandoned request');button('Dismiss').click();open();ok(7,'Current');input(id(7));await sleep(600);check(pending.length===1&&button('Save').disabled,'reopen still one lookup');pending.shift()();await wait(()=>pending.length===1,'reopened latest');pending.shift()();await wait(()=>!button('Save').disabled,'reopened verified');check(name().value==='Current'&&writes===1,'no abandoned data');
- failSave=true;button('Save').click();await wait(()=>q('#sbtv-whitelist-save-status').textContent.includes('Reload the page'),'uncertain save footer');button('Save').dispatchEvent(new MouseEvent('click'));check(writes===2&&adds===2&&button('Save').disabled,'uncertain write no retry');
+ // A current channel proof is never reusable after the selected type changes.
+ type().value='video';type().dispatchEvent(new Event('change',{bubbles:true}));
+ check(button('Save').disabled&&f().value===''&&name().value==='','changing type clears prior proof');
+ const video='abcdefghijk';
+ response={code:0,stdout:JSON.stringify({video_id:video,name:'Video title',source:'public'})};
+ hold=false;input(video);await wait(()=>!button('Save').disabled,'video verified with typed identity');
+ check(name().value==='Video title','video metadata prefills name');
+ button('Save').click();await wait(()=>!f(),'video saved once');
+ check(writes===2&&adds===2&&rows.at(-1).kind==='video'&&rows.at(-1).id===video,'typed video saved');
+ open();type().value='video';type().dispatchEvent(new Event('change',{bubbles:true}));input(video);retry();
+ await sleep(80);check(button('Save').disabled,'duplicate video rejected');
+ type().value='channel';type().dispatchEvent(new Event('change',{bubbles:true}));
+ ok(8,'New channel');input(id(8));await wait(()=>!button('Save').disabled,'channel verified after switching back');
+ failSave=true;button('Save').click();await wait(()=>q('#sbtv-whitelist-save-status').textContent.includes('Reload the page'),'uncertain save footer');button('Save').dispatchEvent(new MouseEvent('click'));check(writes===3&&adds===3&&button('Save').disabled,'uncertain write no retry');
  check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'no overflow');check(q('#sbtv-whitelist-save-status').getBoundingClientRect().top>=button('Save').getBoundingClientRect().bottom-1,'save error after footer');button('Dismiss').click();Date.now=realNow;return {writes,adds,requests:requests.length};
  },{factory});
- assert.equal(result.writes,2);console.log('PASS whitelist',width,result);
+ assert.equal(result.writes,3);console.log('PASS whitelist',width,result);
  }
  }finally{if(browser)await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

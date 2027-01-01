@@ -3,7 +3,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-sponsorblocktv
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=57
+PKG_RELEASE:=58
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=KhÃƒÂ¡Ã‚ÂºÃ‚Â£i Phan
 
@@ -16,7 +16,7 @@ define Package/luci-app-sponsorblocktv
   SUBMENU:=3. Applications
   TITLE:=LuCI support for SponsorBlockTV
   DEPENDS:=+luci-base +sponsorblocktv +flock
-  EXTRA_DEPENDS:=sponsorblocktv (>=0.2.0-r33)
+  EXTRA_DEPENDS:=sponsorblocktv (>=0.2.0-r36)
   CONFLICTS:=luci-app-sponsorblock luci-app-isponsorblocktv
   PKGARCH:=all
 endef

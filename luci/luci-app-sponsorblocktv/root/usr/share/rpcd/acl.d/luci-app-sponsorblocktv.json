@@ -18,6 +18,15 @@
         "/usr/sbin/sponsorblocktv-channel-check --current-guard *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-channel-check --video *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-channel-check --current-video *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-channel-check --current-video-guard *": [
+          "exec"
+        ],
         "/etc/init.d/sponsorblocktv running": [
           "exec"
         ],
@@ -102,6 +111,9 @@
         "/usr/sbin/sponsorblocktv-install-deps first": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-policy set-category *": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-policy set *": [
           "exec"
         ],
@@ -139,6 +151,9 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command profiles-delete *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command profiles-reorder *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command profiles-assign *": [

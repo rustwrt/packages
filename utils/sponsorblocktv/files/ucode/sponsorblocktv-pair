@@ -3,19 +3,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Usage:
-//   sponsorblocktv-pair --code TV_CODE [--section @device[0]] [--name "Living room"]
+//   sponsorblocktv-pair --code TV_CODE [--name "Living room"]
 //   sponsorblocktv-pair --list --code TV_CODE
 //   sponsorblocktv-pair --list --screen SCREEN_ID
-//   sponsorblocktv-pair --code TV_CODE --target-screen SCREEN_ID --repair-from OLD_SCREEN_ID
 
 'use strict';
 
 import * as util from '/usr/lib/sponsorblocktv/util.uc';
 import * as sb from '/usr/lib/sponsorblocktv/sponsorblock.uc';
-import {production_gate,journal_pending} from '/usr/lib/sponsorblocktv/restore_gate.uc';
-import {production_storage} from '/usr/lib/sponsorblocktv/restore_fs.uc';
-import {make_codec} from '/usr/lib/sponsorblocktv/restore_codec.uc';
-import {prepare_repair_staged,execute_staged} from '/usr/lib/sponsorblocktv/staged_restore.uc';
 import * as pair_store from '/usr/lib/sponsorblocktv/pair_store.uc';
 
 let uloop = require('uloop');
@@ -23,65 +18,23 @@ let uloop = require('uloop');
 const PACKAGE = 'sponsorblocktv';
 
 function parse_args(argv) {
-    let args={code:null,screen:null,section:'',name:'',list:false,repair:null,target:null};
+    let args={code:null,screen:null,name:'',list:false};
     let seen={};
     for(let i=0;i<length(argv);i++){
         let key=argv[i];
-        if(seen[key] || index(['--list','--code','--screen','--section','--name','--repair-from','--target-screen'],key)<0)return null;
+        if(seen[key] || index(['--list','--code','--screen','--name'],key)<0)return null;
         seen[key]=true;
         if(key=='--list'){args.list=true;continue;}
         let val=argv[++i];if(val==null)return null;
         if(key=='--code')args.code=val;
         else if(key=='--screen')args.screen=val;
-        else if(key=='--section')args.section=val;
-        else if(key=='--repair-from')args.repair=val;
-        else if(key=='--target-screen')args.target=val;
         else args.name=val;
     }
-    if(args.repair!=null){
-        if(args.list||args.screen||seen['--section']||seen['--name'])return null;
-        if(type(args.target)!='string'||!match(args.target,/^[A-Za-z0-9_-]{8,128}$/))return null;
-        if(args.repair!=null&&!match(args.repair,/^[A-Za-z0-9_-]{8,128}$/))return null;
-    }else if(seen['--target-screen'])return null;
-    if(args.list && (seen['--section']||seen['--name']))return null;
-    if(seen['--section'] && !match(args.section,/^([A-Za-z0-9_]+|@device\[[0-9]+\])$/))return null;
+    if(args.list && seen['--name'])return null;
     if(length(args.name)>200 || match(args.name,/[[:cntrl:]]/))return null;
     if(seen['--screen']){if(!args.list||seen['--code']||!match(args.screen||'',/^[A-Za-z0-9_-]{8,128}$/))return null;}
     else if(!args.code || !match(replace(args.code,/[- ]/g,''),/^[0-9]{12}$/))return null;
     return args;
-}
-// Explicit target chosen in the current registered-TV UI. A fresh provider
-// response, including real pairing token, must match before opening a writer
-// gate. Never use the requested ID alone, or perform a second code lookup.
-function transfer_result(args,result,error){
-    if(error||type(result)!='object'||type(result.screen_id)!='string'||
-       !match(result.screen_id,/^[A-Za-z0-9_-]{8,128}$/)||
-       type(result.lounge_token)!='string'||!length(result.lounge_token)||length(result.lounge_token)>4096)
-        return {status:'pairing-failed'};
-    if(result.screen_id!==args.target)return {status:'target-mismatch'};
-    let gate=null,io=null,out={status:'rejected'};
-    try{
-        gate=production_gate(true);
-        if(journal_pending())out={status:'recovery-required'};
-        else{
-            let codec=make_codec((k)=>io.read(k));io=production_storage(gate,codec);
-            // A clean, current registered target is required; planning and
-            // execution retain exact UCI/sidecar guards and make no UCI writes.
-            let plan=prepare_repair_staged(args.repair,result.screen_id,io);
-            out=execute_staged(plan,io);
-        }
-    }catch(e){
-        // Return fixed statuses only. Never expose raw IDs, codes, tokens,
-        // provider responses, filesystem paths, or arbitrary exceptions.
-        let labels={'Restore pending':'recovery-required','Pair target first':'pairing-required',
-                    'Pair source and target first':'pairing-required','Target already has data':'target-has-data','Shared profile conflict':'target-has-data',
-                    'Identity collision':'identity-conflict','Insufficient restore space':'insufficient-space',
-                    'Shared profile registry missing':'profile-registry-missing','Invalid shared profile marker':'profile-marker-invalid'};
-        let code=type(e)=='object'&&type(e.message)=='string'?e.message:type(e)=='string'?e:null;
-        out={status:!gate?'unavailable':(code!=null?labels[code]:null)??'rejected'};
-    }
-    if(gate)gate.release();
-    return out;
 }
 // --- main -----------------------------------------------------------------
 
@@ -144,11 +97,6 @@ function main(argv) {
 
 	uloop.run();
 
-    if(args.repair!=null){
-        let out=transfer_result(args,result,error);
-        printf('%.J\n',out);
-        return index(['restored','unchanged'],out.status)>=0?0:1;
-    }
 
 	if (error) {
 		util.error('pair','pairing failed');
@@ -172,7 +120,7 @@ function main(argv) {
 	}
 
 	try {
-		let section = pair_store.store_device(args.section, screen_id, name, args.name?'custom':(result.name_source||'unknown'));
+		let section = pair_store.store_device('', screen_id, name, args.name?'custom':(result.name_source||'unknown'));
 		util.info('pair', sprintf("Paired '%s' into %s.%s", name, PACKAGE, section));
 		return 0;
 	}
