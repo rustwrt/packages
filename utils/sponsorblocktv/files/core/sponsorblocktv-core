@@ -238,7 +238,7 @@ ready_id() {
 }
 managed_required() {
     local d=/etc/sponsorblocktv/data f
-    for f in management-v2.json management-v2.transaction; do [ ! -e "$d/$f" ] && [ ! -L "$d/$f" ] || return 0; done
+    for f in management-v2.json effective-runtime-v2.json management-v2.transaction management-v2.view.json management-v2.backup; do [ ! -e "$d/$f" ] && [ ! -L "$d/$f" ] || return 0; done
     [ -f "$d/profiles-v1.seeded" ] && [ ! -L "$d/profiles-v1.seeded" ] && [ "$(cat "$d/profiles-v1.seeded")" = backend-runtime-v1 ]
 }
 managed_ready_files() {

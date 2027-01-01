@@ -30,14 +30,22 @@ if [ "$#" = 1 ]; then
                  [ ! -f "$canonical/effective-runtime-v2.json" ] || [ ! -f "$canonical/config.json" ]; }; then
                 echo 'Backend migration required before startup' >&2; exit 75
             fi
-            if [ "$1" != "$canonical" ] && { [ -e "$canonical/management-v2.json" ] || [ -L "$canonical/management-v2.json" ] ||
-               [ -e "$canonical/management-v2.transaction" ] || [ -L "$canonical/management-v2.transaction" ]; }; then
-                echo 'Managed data directory cannot change' >&2; exit 75
+            if [ "$1" != "$canonical" ]; then
+                for f in management-v2.json effective-runtime-v2.json management-v2.transaction management-v2.view.json management-v2.backup; do
+                    [ ! -e "$canonical/$f" ] && [ ! -L "$canonical/$f" ] || { echo 'Managed data directory cannot change' >&2; exit 75; }
+                done
+                marker="$canonical/profiles-v1.seeded"
+                if [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; then
+                    echo 'Managed data directory cannot change' >&2; exit 75
+                fi
             fi
             txn="$1/management-v2.transaction"
             [ ! -e "$txn" ] && [ ! -L "$txn" ] || { echo 'Backend recovery required' >&2; exit 75; }
-            managed="$1/management-v2.json"; marker="$1/profiles-v1.seeded"
-            if [ -e "$managed" ] || [ -L "$managed" ] || { [ -f "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; }; then
+            managed="$1/management-v2.json"; marker="$1/profiles-v1.seeded"; evidence=0
+            for f in management-v2.json effective-runtime-v2.json management-v2.transaction management-v2.view.json management-v2.backup; do
+                if [ -e "$1/$f" ] || [ -L "$1/$f" ]; then evidence=1; break; fi
+            done
+            if [ "$evidence" = 1 ] || { [ -f "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; }; then
                 [ "$1" = /etc/sponsorblocktv/data ] && [ -f "$managed" ] && [ ! -L "$managed" ] &&
                     [ "$(stat -c '%u:%a:%h' "$managed")" = 0:600:1 ] &&
                     [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(stat -c '%u:%a:%h:%s' "$marker")" = 0:600:1:19 ] &&

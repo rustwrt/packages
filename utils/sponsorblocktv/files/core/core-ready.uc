@@ -12,7 +12,7 @@ function owned(path,kind,mode) {
 }
 function needs_managed() {
     let data='/etc/sponsorblocktv/data/';
-    if(fs.lstat(data+'management-v2.json')!=null||fs.lstat(data+'management-v2.transaction')!=null)return true;
+    for(let key in ['management-v2.json','effective-runtime-v2.json','management-v2.transaction','management-v2.view.json','management-v2.backup'])if(fs.lstat(data+key)!=null)return true;
     let m=data+'profiles-v1.seeded',s=fs.lstat(m);
     return s?.type=='file'&&s.size==19&&fs.readfile(m,32)=='backend-runtime-v1\n';
 }

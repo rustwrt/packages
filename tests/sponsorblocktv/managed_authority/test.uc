@@ -97,6 +97,26 @@ check('private full backup + preview token + exact stats replace, stale local-si
  assert(backup(x.io,x.context,'restore',[p.token],()=>fresh).status=='restored','restore');
  assert(x.io.read(k)===stats&&x.io.read(kl)==null&&strict_json(x.io.read(S.M),4194304).epoch==fresh,'restore exact');
 });
+check('final VIEW-write races retain journal on config, authority or journal change',()=>{
+ for(let victim in ['config',S.M,S.J]){
+  let x=base(),q=act(['policy-set',id,ver(s),'auto_mute_mode','aggressive']),orig=x.io.save,dirty=false;
+  x.context.guard=(j)=>!dirty&&j.config==S.hash(raw);
+  x.io.save=(k,v)=>{orig(k,v);if(k==S.VIEW){if(victim=='config')dirty=true;else orig(victim,'foreign');}};
+  throws(()=>S.transact(x.io,'management',[S.entry(x.io,S.M,S.bytes(q.state)),S.entry(x.io,S.R,S.bytes(q.snapshot))],x.context),
+    victim=='config'?'CONFIG_CHANGED':'RECOVERY_CONFLICT');
+  assert(x.io.read(S.J)!=null,'journal must survive');
+ }
+});
+check('rejected live apply also retains journal if old authority changes on rollback',()=>{
+ let x=base(),q=act(['policy-set',id,ver(s),'auto_mute_mode','aggressive']),orig=x.io.save,prev=x.io.read(S.R);x.pause(false);
+ x.io.save=(k,v)=>{orig(k,v);if(k==S.R&&v===prev)orig(S.M,'foreign');};
+ throws(()=>S.transact(x.io,'management',[S.entry(x.io,S.M,S.bytes(q.state)),S.entry(x.io,S.R,S.bytes(q.snapshot))],x.context),'RECOVERY_CONFLICT');
+ assert(x.io.read(S.J)!=null,'journal must survive rollback conflict');
+});
+check('no fresh bootstrap over any surviving managed artifact',()=>{
+ for(let key in S.ARTIFACTS){let x=memory();x.io.save(key,'preserved');throws(()=>S.require_fresh_bootstrap(x.io),'RECOVERY_REQUIRED');assert(x.io.read(key)=='preserved','preserve orphan');}
+ S.require_fresh_bootstrap(memory().io);
+});
 if(ARGV[0])check('real filesystem 0600 exclusive staging/rename/read-back & refusal for symlinks',()=>{
  let io=S.store_at(ARGV[0],fs.stat('/proc/self').uid,()=>true,false);
  io.save(S.M,'a');assert(io.read(S.M)=='a'&&fs.stat(ARGV[0]+'/'+S.M).mode==384,'private');

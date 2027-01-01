@@ -13,7 +13,7 @@ import {md5_hex,sha256_hex,json_dumps,shell_command} from './util.uc';
 const CMD='/usr/sbin/sponsorblocktv-core';
 function present(path){fs.error();let st=fs.lstat(path);if(st!=null)return true;if(fs.error()=='No such file or directory')return false;die('UNAVAILABLE');}
 function opted(data){if(data!=S.DATA)return false;
- if(present(data+'/'+S.M)||present(data+'/'+S.J))return true;
+ for(let key in S.ARTIFACTS)if(present(data+'/'+key))return true;
  if(!present(data+'/'+S.MARK))return false;
  let io=S.store();return io.read(S.MARK)===S.STAMP;
 }
@@ -71,7 +71,7 @@ function managed_cfg(raw){
  return {parsed,sections:parsed.sections,cfg:parsed.cfg};
 }
 function bootstrap(io,ctx,raw){
- if(!ctx.stopped()||!capable())die('UNSUPPORTED');if(io.read(S.M)!=null||io.read(S.J)!=null||io.read(S.R)!=null)die('RECOVERY_REQUIRED');
+ if(!ctx.stopped()||!capable())die('UNSUPPORTED');S.require_fresh_bootstrap(io);
  let mark=io.read(S.MARK),orig=io.read(S.LEG),reg=orig,parsed=parse_raw(raw),rows=[];
  if(reg==null){if(mark!=null)die('PROFILE_REGISTRY_MISSING');
    let names=fs.lsdir(S.DATA);if(type(names)!='array')die('UNAVAILABLE');
@@ -105,13 +105,21 @@ function entry(args){
   // First use with a compatible binary, including an empty installation.
   // Never start a TV service, and never init while a legacy writer is live.
   if(lazy)bootstrap(io,ctx,raw);
-  if(op=='recover'){if(length(args)!=1)die('INVALID_ARGUMENT');S.recover(io,ctx);return {status:'recovered'};}
+  if(op=='recover'){
+   if(length(args)!=1)die('INVALID_ARGUMENT');
+   if(io.read(S.J)==null&&(io.read(S.M)==null||io.read(S.R)==null||io.read(S.VIEW)==null||io.read(S.MARK)!==S.STAMP))die('RECOVERY_REQUIRED');
+   S.recover(io,ctx);return {status:'recovered'};
+  }
+  if(op=='backup'&&args[1]=='recover'&&length(args)==2&&io.read(S.J)!=null)return backup(io,ctx,'recover',[],random_id);
+  // Missing authority or its exact projection must not be interpreted as a
+  // clean installation or as permission to use old legacy mutation routes.
+  let mgmt=io.read(S.M),runtime=io.read(S.R);
+  if(io.read(S.J)!=null||mgmt==null||runtime==null||io.read(S.VIEW)==null||io.read(S.MARK)!==S.STAMP)die('RECOVERY_REQUIRED');
   if(op=='backup'&&index(['status','preview'],args[1])>=0&&io.read(S.BAK)==null&&present('/etc/sponsorblocktv/restore/snapshot.json'))
      return {status:'legacy-backup-preserved',revision:'absent'};
   if(op=='backup'){let ba=slice(args,1);if(!valid_args(ba))die('INVALID_ARGUMENT');return backup(io,ctx,ba[0],slice(ba,1),random_id);}
-  if(io.read(S.J)!=null)die('RECOVERY_REQUIRED');if(io.read(S.MARK)!==S.STAMP)die('INVALID_CUTOVER_MARKER');
-  let state=strict_json(io.read(S.M),S.max(S.M)),snap=A.project(state);
-  if(io.read(S.R)!==S.bytes(snap))die('DIGEST_MISMATCH');
+  let state=strict_json(mgmt,S.max(S.M)),snap=A.project(state);
+  if(runtime!==S.bytes(snap))die('DIGEST_MISMATCH');
   let reconciled=A.reconcile(state,cfgx.cfg,cfgx.parsed.sections,(k)=>{if(io.read('tv-policy-'+k+'.json')!=null)die('LEGACY_PLAN_REQUIRED');});
   let transport=null;
   if(op=='reload-plan'){

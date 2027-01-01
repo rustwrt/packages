@@ -5,6 +5,7 @@ import {safe_read,require_dir,validate_chain} from './restore_fs.uc';
 import {json_dumps,sha256_hex} from './util.uc';
 import {strict_json} from './authority_json.uc';
 const DATA='/etc/sponsorblocktv/data',M='management-v2.json',R='effective-runtime-v2.json',VIEW='management-v2.view.json',MARK='profiles-v1.seeded',LEG='profiles-v1.json',J='management-v2.transaction',BAK='management-v2.backup',STAMP='backend-runtime-v1\n';
+const ARTIFACTS=[M,R,J,VIEW,BAK];
 const maxmap={'config.json':1048576,[VIEW]:16384,[M]:4194304,[R]:262144,[MARK]:32,[LEG]:1048576,[J]:16777216,[BAK]:8388608};
 function max(key){if(key in maxmap)return maxmap[key];
  if(match(key,/^tv-stats-[0-9a-f]{32}\.json$/))return 16384;if(match(key,/^tv-stats-[0-9a-f]{32}\.local\.json$/))return 131072;
@@ -31,6 +32,10 @@ function store_at(dir,uid,flush,check_chain){
  return {read,save};
 }
 function store(){return store_at(DATA,0,()=>system('/bin/sync')==0,true);}
+function require_fresh_bootstrap(io){
+ // Any surviving managed artifact is recovery evidence, not a fresh install.
+ for(let key in ARTIFACTS)if(io.read(key)!=null)die('RECOVERY_REQUIRED');
+}
 function entry(io,k,next){let b=io.read(k);return {key:k,before:hash(b),after:next};}
 // Journal is a redo intent; previous published authority remains readable on
 // a running apply failure. ACK loss NEVER rolls back a possibly accepted
@@ -42,6 +47,20 @@ function checked(j){
     !(e.after==null?droppable(k):type(e.after)=='string'&&length(e.after)>0&&length(e.after)<=max(k)))die('INVALID_JOURNAL');seen[k]=true;
  }if(!seen[M]||!seen[VIEW]||(j.kind=='migration'&&(!seen[MARK]||!seen[R])))die('INVALID_JOURNAL');
  return j;
+}
+function finalize(io,j,ctx,committed){
+ // Check every after-image, including absent statistics sidecars, the
+ // transaction itself and the original config guard immediately before
+ // retiring recovery evidence. A noncooperative UCI writer can still race
+ // after this observation; do not claim an atomic UCI commit.
+ if(!ctx.guard(j))die('CONFIG_CHANGED');
+ for(let e in j.entries){
+  let now=io.read(e.key);
+  if(committed?now!==e.after:hash(now)!==e.before)die('RECOVERY_CONFLICT');
+ }
+ if(io.read(J)!==bytes(j))die('RECOVERY_CONFLICT');
+ if(!ctx.guard(j))die('CONFIG_CHANGED');
+ io.save(J,null);
 }
 function finish(io,j,ctx){
  checked(j);if(!ctx.guard(j))die('CONFIG_CHANGED');
@@ -61,14 +80,14 @@ function finish(io,j,ctx){
      if(same_rev(obs,was)&&index(['RESTART_REQUIRED','BUSY','INVALID_ARGUMENT','CONFLICT'],code)>=0){
       let m=io.read(M);if(!m||!ctx.old_snapshot)die('UNCONFIRMED');let prev=ctx.old_snapshot(m);
       if(!same_rev({mode:'backend',...prev},was)||bytes(prev)!==j.old_runtime)die('RECOVERY_CONFLICT');
-      if(!ctx.guard(j)||io.read(R)!==runtime.after)die('RECOVERY_CONFLICT');io.save(R,bytes(prev));io.save(J,null);die(code);
+      if(!ctx.guard(j)||io.read(R)!==runtime.after)die('RECOVERY_CONFLICT');io.save(R,bytes(prev));finalize(io,j,ctx,false);die(code);
      }die('UNCONFIRMED');
     }
    }
   }
  }
  for(let e in j.entries)if(e.key!=MARK&&e.key!=R&&e.key!=M&&e.key!=VIEW)apply_entry(e);
- apply_entry(filter(j.entries,(e)=>e.key==M)[0]);apply_entry(filter(j.entries,(e)=>e.key==VIEW)[0]);io.save(J,null);
+ apply_entry(filter(j.entries,(e)=>e.key==M)[0]);apply_entry(filter(j.entries,(e)=>e.key==VIEW)[0]);finalize(io,j,ctx,true);
 }
 function transact(io,kind,entries,ctx,guards){
  if(io.read(J)!=null)die('RECOVERY_REQUIRED');let r=filter(entries,(e)=>e.key==R)[0],old=r?io.read(R):null,prev=old?strict_json(old,max(R)):null;
@@ -87,4 +106,4 @@ function transact(io,kind,entries,ctx,guards){
  io.save(J,bytes(j));finish(io,j,ctx);
 }
 function recover(io,ctx){let raw=io.read(J);if(raw!=null)finish(io,strict_json(raw,max(J)),ctx);}
-export {DATA,M,R,VIEW,MARK,LEG,J,BAK,STAMP,max,store,store_at,entry,hash,bytes,transact,recover};
+export {DATA,M,R,VIEW,MARK,LEG,J,BAK,STAMP,ARTIFACTS,require_fresh_bootstrap,max,store,store_at,entry,hash,bytes,transact,recover};

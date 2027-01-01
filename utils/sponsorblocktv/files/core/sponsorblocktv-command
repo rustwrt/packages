@@ -1,7 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-m=/etc/sponsorblocktv/data/management-v2.json; j=/etc/sponsorblocktv/data/management-v2.transaction; marker=/etc/sponsorblocktv/data/profiles-v1.seeded
-if [ -e "$m" ] || [ -L "$m" ] || [ -e "$j" ] || [ -L "$j" ] || { [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; }; then
+data=/etc/sponsorblocktv/data; marker="$data/profiles-v1.seeded"; managed=0
+for f in management-v2.json effective-runtime-v2.json management-v2.transaction management-v2.view.json management-v2.backup; do
+    if [ -e "$data/$f" ] || [ -L "$data/$f" ]; then managed=1; break; fi
+done
+if [ "$managed" = 1 ] || { [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; }; then
   case "${1:-}" in profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign|profiles-reorder|settings-get|settings-reset|settings-undo|settings-schedule|settings-profile-*|settings-preset-*) exec /usr/sbin/sponsorblocktv-authority "$@";; esac
 fi
 # In an empty or stopped installation no start hook may ever run. The
