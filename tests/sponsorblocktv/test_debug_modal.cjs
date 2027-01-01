@@ -6,13 +6,16 @@ const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblo
 const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {showDebugEvents,debugEventSnapshot,mergeDebugRecords};';
 let modal=null, calls=[], timers=new Map(), copied='', time=0, serial=0, resolveRead=null, holdRead=true;
 function E(tag,attrs={},children=[]){return {tag,attrs,children,isConnected:true,disabled:!!attrs.disabled,
- setAttribute(k,v){this.attrs[k]=v;},replaceChildren(...xs){this.children=xs;},
+ click(){if(!this.disabled)return this.attrs.click?.();},setAttribute(k,v){this.attrs[k]=v;},replaceChildren(...xs){this.children=xs;},
  get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent).join('');},
  set textContent(v){this.children=[v];}
 };}
 function findDetails(node,txt){if(!node||typeof node==='string')return null;if(node.tag==='details'&&node.children[0].textContent.includes(txt))return node;for(const x of node.children||[]){const found=findDetails(x,txt);if(found)return found;}return null;}
 function find(node,txt){if(!node||typeof node==='string')return null;if(node.tag==='button'&&node.children.includes(txt))return node;for(const x of node.children||[]){const found=find(x,txt);if(found)return found;}return null;}
-const doc={documentElement:{lang:'en'}};
+const contains=(root,node)=>root===node||!!root&&typeof root!=='string'&&(root.children||[]).some(x=>contains(x,node));
+const overlay={listeners:new Set(),contains:node=>contains(modal,node),addEventListener(k,f){this.listeners.add(f)},removeEventListener(k,f){this.listeners.delete(f)}};
+const doc={documentElement:{lang:'en'},getElementById:k=>k==='modal_overlay'?overlay:null,body:{classList:{contains:()=>!!modal}}};
+const escape=()=>{let prevented=false,stopped=false;for(const f of [...overlay.listeners])f({key:'Escape',preventDefault(){prevented=true},stopImmediatePropagation(){stopped=true}});assert(prevented&&stopped);};
 function disconnect(node){if(!node||typeof node==='string')return;node.isConnected=false;for(const child of node.children||[])disconnect(child);}
 const ui={showModal:(title,children)=>{modal=E('modal',{},children);},hideModal:()=>{disconnect(modal);modal=null;}};
 const win={performance:{now:()=>time},setTimeout:(f,ms)=>{assert(ms>0&&ms<=60000);const id=++serial;timers.set(id,{f,due:time+ms});return id;},clearTimeout:id=>timers.delete(id),navigator:{clipboard:{writeText:async text=>{copied=text;}}}};
@@ -46,6 +49,8 @@ const app=new Function('rpc','L','document','window','fs','ui','E',factory)({dec
 (async()=>{
     app.showDebugEvents('../bad','TV');assert.equal(modal,null);
     app.showDebugEvents(id,'TV');assert.deepEqual(calls,[]); // explicit start only
+    escape();await Promise.resolve();await Promise.resolve();assert.equal(modal,null);assert.deepEqual(calls,[]);
+    app.showDebugEvents(id,'TV');assert.deepEqual(calls,[]);
     const capture=find(modal,'Capture for 60 seconds').attrs.click();
     for(let i=0;i<10&&!resolveRead;i++)await Promise.resolve();
     assert(resolveRead);

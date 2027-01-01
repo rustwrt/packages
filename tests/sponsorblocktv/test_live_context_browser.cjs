@@ -30,14 +30,18 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  const visible=e=>!!e&&!e.hidden&&e.getClientRects().length>0&&getComputedStyle(e).display!=='none';
  const q=s=>document.querySelector(s),w=q('.sbtv-whitelist-current'),u=q('.sbtv-undo-actions button[aria-label="'+(lang==='vi'?vi['Undo skipped segment']:'Undo skipped segment')+'"]'),b=q('.sbtv-snooze-badge');
  const test={notReady:!visible(w),undoVisible:visible(u),undoText:u?.textContent.includes(lang==='vi'?vi.Undo:'Undo'),videoSnooze:visible(b)&&b.textContent.includes(lang==='vi'?vi['Until video ends']:'Until video ends')};
- d.current_channel_ready=true;await live.refresh();test.whitelistVisible=visible(w)&&!w.disabled;test.whitelistLabel=w.getAttribute('aria-label')===(lang==='vi'?vi['Add to whitelist']:'Add to whitelist')&&w.title===w.getAttribute('aria-label')&&w.textContent.trim()==='';test.sliderOrder=q('.sbtv-volume > input').nextElementSibling===w;test.noActivityCard=!q('.sbtv-activity-panel');
+ d.current_channel_ready=true;await live.refresh();test.whitelistVisible=visible(w)&&!w.disabled;test.whitelistLabel=w.getAttribute('aria-label')===(lang==='vi'?vi['Add to whitelist']:'Add to whitelist')&&w.title===w.getAttribute('aria-label')&&w.textContent.trim()==='';test.sliderOrder=q('.sbtv-volume > input').nextElementSibling===q('.sbtv-volume-value')&&q('.sbtv-volume-value').nextElementSibling===w;test.noActivityCard=!q('.sbtv-activity-panel');
  test.touchTargets=w.getBoundingClientRect().height>=44&&w.getBoundingClientRect().width>=44&&u.getBoundingClientRect().height>=44;const volumeRow=q('.sbtv-volume'),range=q('.sbtv-volume > input'),value=q('.sbtv-volume-value'),vr=volumeRow.getBoundingClientRect(),rr=range.getBoundingClientRect(),vv=value.getBoundingClientRect();
  test.sliderUsable=rr.width>=40;test.volumeControlsVisible=[...volumeRow.querySelectorAll(':scope > button')].every(el=>{const r=el.getBoundingClientRect();return visible(el)&&r.width>=44&&r.height>=44&&r.left>=vr.left-1&&r.right<=vr.right+1&&r.top>=vr.top-1&&r.bottom<=vr.bottom+1;});
  test.volumeFits=volumeRow.scrollWidth<=volumeRow.clientWidth+1&&rr.left>=vr.left-1&&rr.right<=vr.right+1;test.volumeValueVisible=visible(value)&&(innerWidth>360||vv.top>=rr.bottom-1);test.pageFits=document.documentElement.scrollWidth<=document.documentElement.clientWidth+1;
+ const whitelistRect=w.getBoundingClientRect(),remoteRect=volumeRow.lastElementChild.getBoundingClientRect(),muteRect=volumeRow.firstElementChild.getBoundingClientRect(),gap=parseFloat(getComputedStyle(volumeRow).columnGap)||0;
+ test.iconParity=Math.abs(whitelistRect.width-remoteRect.width)<=1&&Math.abs(whitelistRect.height-remoteRect.height)<=1&&Math.abs(whitelistRect.top-remoteRect.top)<=1&&Math.abs((remoteRect.left-whitelistRect.right)-gap)<=2;
+ test.completeVolumeBeforeWhitelist=innerWidth>360?rr.right<=vv.left+1&&vv.right<=whitelistRect.left+1&&Math.abs((whitelistRect.left-vv.right)-gap)<=2&&Math.abs((rr.top+rr.bottom)/2-(vv.top+vv.bottom)/2)<=2:
+ rr.right<=whitelistRect.left+1&&vv.top>=rr.bottom-1&&Math.abs((rr.left+rr.right)/2-(vv.left+vv.right)/2)<=2&&Math.abs(whitelistRect.top-muteRect.top)<=1;
  w.click();test.whitelistCurrent=calls.length===1&&calls[0].ready===true&&calls[0].id===id;
  const card=q('.sbtv-live-card');test.cardFits=card.scrollWidth<=card.clientWidth+1;
  d.undo_segment_available=false;d.current_channel_ready=false;d.snooze={mode:'off',active:false};await live.refresh();
- test.contextGone=!visible(w)&&!visible(u)&&!visible(b);
+ test.contextGone=!visible(w)&&!visible(u)&&!visible(b);const tracks=getComputedStyle(volumeRow).gridTemplateColumns.trim().split(/\s+/);test.noEmptyIconTrack=tracks.length===4&&range.getBoundingClientRect().width>=rr.width-1;
  d.schedule={enabled:true,valid:true,paused:true};await live.refresh();
  q('button[aria-label="'+(lang==='vi'?vi['TV settings']:'TV settings')+'"]').click();
  await new Promise(r=>setTimeout(r,30));

@@ -19,6 +19,7 @@ export CALLS="$tmp/calls" MODE=normal
 mkdir -p "$ROOT/releases/$generation"
 : > "$CALLS"
 ready_id() { [ "$MODE" != not_ready ] || return 1; printf '%s\n' "$generation"; }
+field() { [ "$2" = '@.protocol_api' ] || return 1; printf '%s\n' 1; }
 cat > "$ROOT/releases/$generation/sponsorblocktvctl" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$CALLS"
@@ -29,6 +30,7 @@ case "$*" in
   '--json playback '*)
     [ "$MODE" != send_timeout ] || { printf '%s\n' '{"v":1,"ok":false,"error":{"code":"TIMEOUT"}}'; exit 5; }
     printf '%s\n' '{"v":1,"ok":true,"result":{"accepted":true,"command_id":"cccccccccccccccccccccccccccccccc:9"}}';;
+  '--json dry-run '*) printf '%s\n' '{"v":1,"ok":true,"result":{"schema":1,"active":true,"events":[]}}';;
   '--json channel-context '*)
     printf '%s\n' '{"v":1,"ok":true,"result":{"video_id":"video123456","context":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1"}}' ;;
   '--json settings '*)
@@ -53,7 +55,7 @@ jsonfilter() {
        '@.result.capabilities[*]')
          case "$2" in
              legacy) printf '%s\n' status health;;
-             normal|send_timeout) printf '%s\n' status health playback.control command.status;;
+             normal|send_timeout) printf '%s\n' status health playback.control command.status dry_run.start dry_run.status dry_run.stop;;
              *) return 1;;
          esac;;
        *) return 1;;
@@ -80,6 +82,18 @@ bad send 'bad;echo' pause 0 ''
 bad status "$device" 'bad:1'
 bad status "$device" cccccccccccccccccccccccccccccccc:0
 bad status "$device" "$ticket" extra
+for verb in start status stop; do
+  bad "dry-run-$verb" 'bad;echo'
+  bad "dry-run-$verb" "$device" extra
+  : > "$CALLS"
+  MODE=normal
+  live_command "dry-run-$verb" "$device" >/dev/null
+  [ "$(cat "$CALLS")" = "$(printf '%s\n' '--json core-info' "--json dry-run $verb $device")" ]
+done
+MODE=legacy; : > "$CALLS"
+[ "$(live_command dry-run-start "$device")" = '{"v":1,"ok":false,"error":{"code":"UNSUPPORTED"}}' ]
+[ "$(cat "$CALLS")" = '--json core-info' ]
+MODE=normal
 bad unsupported "$device"
 bad channel-context "$device" extra
 bad channel-context 'bad;echo'

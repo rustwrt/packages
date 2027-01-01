@@ -1,57 +1,86 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Actual current whitelist modal functions, local mock RPC and UCI only.
+// Actual whitelist frontend, synthetic DOM and typed Backend transport only.
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const code=src.slice(src.indexOf('function nameByteLength('),src.indexOf('function namePrefix('))+src.slice(src.indexOf('function videoWhitelistSupported('),src.indexOf('function whitelistIdValidation('))+src.slice(src.indexOf('function currentWhitelistResult('),src.indexOf('function validateDeviceField('));
-const id='b'.repeat(32),context='a'.repeat(32)+':1',cid='UCabcdefghijklmnopqrstuv',vid='abcdefghijk';
-function fixture(options={}){
-    const rows=options.rows||[],calls=[],writes=[];let modal;
-    const data={sections:()=>rows,add(){writes.push(['add']);return 'cfg1';},set(...a){writes.push(a);},save(){writes.push(['save']);if(options.saveFail)throw Error('uncertain save');return Promise.resolve();}};
-    function E(tag,attrs,children){return {tag,attrs:attrs||{},children:children||[],disabled:false,isConnected:true,hidden:false,setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k];},replaceChildren(...x){this.children=x;},detach(){this.isConnected=false;this.children.forEach(x=>x.detach?.());}};}
-    const state={id,current_channel_ready:true,video_id:vid,title:'Verified current title'},section={};
-    const readyCore={state:'ready',protocol_api:2,management_active:true,management_ready:true,runtime_owner_schema:1,runtime_snapshot_schema:2};
-    const helpers={lastCoreStatus:options.coreStatus??readyCore,tr:x=>x,uci:data,E,ui:{showModal(title,children){modal={title,children};},hideModal(){modal?.children.forEach(x=>x.detach?.());modal=null;}},
-        TextEncoder,
-        actionFeedback(n,v){n.message=v;},clearFeedback(n){n.message='';},buttonBusy(n,b){n.disabled=b;},refreshGrid:async()=>{},
-        fs:{exec:async(p,args)=>{calls.push(Array.from(args));
-            if(args[0]==='--current')return {code:options.lookupCode||0,stdout:JSON.stringify(options.lookup||{channel_id:cid,name:'Verified name',source:'current_video',context})};
-            if(args[0]==='--current-video')return {code:options.lookupCode||0,stdout:JSON.stringify(options.lookup||{video_id:vid,source:'current_video',context})};
-            if(args[0]==='--current-video-guard')return {code:options.guardCode||0,stdout:JSON.stringify(options.guard||{ok:true,context,video_id:vid})};
-            if(args[0]==='--current-guard')return {code:options.guardCode||0,stdout:JSON.stringify(options.guard||{ok:true,context})};
-            throw Error('Unexpected route');
-        }}};
-    const realm=vm.createContext(helpers);vm.runInContext(code,realm);
-    return {realm,state,section,data,calls,writes,modal:()=>modal,start:()=>realm.openCurrentWhitelist(section,{data},()=>state,id),
-        pick:k=>modal.children[0].children[0].children[k==='channel'?0:1].attrs.click(),
-        save:()=>modal.children[1].children[1],details:()=>modal.children[0].children[1],status:()=>modal.children[0].children[2]};
+const code=src.slice(src.indexOf('function nameByteLength('),src.indexOf('function namePrefix('))+src.slice(src.indexOf('function globalProfileRevision('),src.indexOf('function globalProfileName('))+src.slice(src.indexOf('function videoWhitelistSupported('),src.indexOf('function validateDeviceField('));
+const tv='b'.repeat(32),epoch='a'.repeat(32),context=epoch+':1',cid='UCabcdefghijklmnopqrstuv',vid='abcdefghijk',vid2='zzzzzzzzzzz';
+const readyCore={state:'ready',protocol_api:2,management_active:true,management_ready:true,runtime_owner_schema:1,runtime_snapshot_schema:2};
+class Node {
+ constructor(tag,attrs={},children=[]){this.tag=tag;this.attrs={...attrs};this.children=[...(children||[])].flat(Infinity).filter(x=>x!=null);this.disabled=false;this.hidden=false;this.isConnected=true;this.id=attrs.id||'';this.events={};this.style={display:''};this.value=tag==='select'?(this.children[0]?.attrs?.value||''):(attrs.value||'')}
+ setAttribute(k,v){this.attrs[k]=v}getAttribute(k){return this.attrs[k]??null}removeAttribute(k){delete this.attrs[k]}
+ replaceChildren(...xs){this.children=xs.flat(Infinity).filter(x=>x!=null)}appendChild(x){this.children.push(x)}
+ detach(){this.isConnected=false;this.children.forEach(x=>x.detach?.())}
+ addEventListener(k,fn){this.events[k]=fn}getClientRects(){return this.isConnected?[{}]:[]}
+ focus(){} click(){if(!this.disabled)return this.attrs.click?.({target:this,preventDefault(){},stopPropagation(){}})}
+ emit(k,e={}){return (this.events[k]||this.attrs[k])?.({target:this,preventDefault(){},...e})}
+ querySelectorAll(sel){const match=n=>sel.startsWith('.')?(n.attrs.class||'').split(' ').includes(sel.slice(1)):sel.startsWith('#')?n.id===sel.slice(1):n.tag===sel;return this.children.flatMap(x=>x instanceof Node?[...(match(x)?[x]:[]),...x.querySelectorAll(sel)]:[])}
+ querySelector(sel){return this.querySelectorAll(sel)[0]||null}
+ get textContent(){return this.children.map(x=>typeof x==='string'?x:x.textContent||'').join('')}
+ set textContent(v){this.children=[String(v)]}
 }
+function fixture(options={}){
+ let rows=(options.rows||[]).map(x=>({...x})),rev=0,modal,uciWrites=0,lookups=[],calls=[];
+ const E=(...a)=>new Node(...a),state={id:tv,current_channel_ready:true,video_id:vid,title:'Verified current title'};
+ const token=()=>epoch+':'+rev,reply=result=>({code:0,stdout:JSON.stringify({v:1,ok:true,result})}),error=code=>({code:3,stdout:JSON.stringify({v:1,ok:false,error:{code}})});
+ const invoke=async(args)=>{args=Array.from(args);calls.push(args);
+   if(args[0]==='whitelist-list')return reply({revision:token(),entries:rows,active:true});
+   if(args[1]!==token())return error('CONFLICT');
+   if(options.fail)return options.fail==='MALFORMED'?{code:0,stdout:'invalid'}:error(options.fail);
+   const action=args[0].slice(10);let item,old=null;
+   if(action==='current'){item={kind:args[3],id:args[4],name:args[6]};if(args[2]!==tv||args[5]!==context)return error('STALE_VIDEO');}
+   else if(action==='replace'){old=rows.find(x=>x.kind===args[2]&&x.id===args[3]);item={kind:args[4],id:args[5],name:args[6]};if(!old)return error('NOT_FOUND');}
+   else if(action==='delete'){old=rows.find(x=>x.kind===args[2]&&x.id===args[3]);if(old)rows=rows.filter(x=>x!==old);rev++;return reply({status:'applied',revision:token(),entry:null,active:true});}
+   else item={kind:args[2],id:args[3],name:args[4]};
+   if(rows.some(x=>x!==old&&x.kind===item.kind&&x.id===item.id))return error('DUPLICATE_ENTRY');
+   if(old)rows=rows.map(x=>x===old?item:x);else rows.push(item);
+   rev++;return reply({status:options.inactive?'saved':'applied',revision:token(),entry:item,active:!options.inactive});
+ };
+ const uci=new Proxy({}, {get(){uciWrites++;throw Error('Unexpected UCI access')}});
+ const helpers={lastCoreStatus:options.coreStatus??readyCore,tr:x=>x,uci,E,TextEncoder,window:{confirm:()=>true,setTimeout,clearTimeout},
+   listAddButton:(context,fn)=>E('button',{'aria-label':context,click:fn},['Add']),liveIcon:()=>E('span',{}),
+   ui:{showModal(title,children){modal?.detach();modal=E('modal',{title},children)},hideModal(){modal?.detach();modal=null}},
+   actionFeedback(n,v){n.textContent=v},clearFeedback(n){n.textContent=''},buttonBusy(n,b,l){n.disabled=b;if(l!=null)n.textContent=l},
+   fieldErrorHint:id=>E('div',{id:id+'-error'}),fieldError:(n,m)=>{n.error=m;},
+   fs:{exec:async(_,args)=>{args=Array.from(args);lookups.push(args);
+     if(args[0]==='--current')return {code:0,stdout:JSON.stringify(options.lookup||{channel_id:cid,name:'Verified channel',source:'current_video',context})};
+     if(args[0]==='--current-video')return {code:0,stdout:JSON.stringify(options.lookup||{video_id:vid,source:'current_video',context})};
+     return {code:0,stdout:JSON.stringify(args[0]==='--video'?{video_id:args[1],name:'Video title',source:'public'}:{channel_id:args[0],name:'Channel title',source:'public'})};
+   }}};
+ const realm=vm.createContext(helpers);vm.runInContext(code,realm);
+ const client=realm.createWhitelistClient(invoke),section=realm.createWhitelistPanel(client,{readonly:false});
+ const button=(root,label)=>root.querySelectorAll('button').find(b=>b.getAttribute('aria-label')===label||b.textContent===label);
+ const find=id=>modal?.querySelector('#'+id);
+ return {realm,section,state,lookups,calls,rows:()=>rows,modal:()=>modal,uciWrites:()=>uciWrites,button,find,
+  openQuick:()=>section.openQuick(()=>state,tv),openAdd:()=>button(section.root,'Add whitelist entry').click(),
+  pick:k=>modal.querySelectorAll('button').find(b=>b.getAttribute('data-whitelist-kind')===k).click(),
+  save:()=>button(modal,modal.attrs.title==='Add to whitelist'?'Add':'Save'),edit:n=>button(section.root,'Edit: '+n).click(),
+  retryId:value=>{const field=find('sbtv-whitelist-id');field.value=value;field.emit('input');field.emit('keydown',{key:'Enter'});},
+  setName:value=>{const field=find('sbtv-whitelist-name');field.value=value;field.emit('input');},
+  setKind:value=>{const field=find('sbtv-whitelist-kind');field.value=value;field.emit('change');},
+  remoteChange(){rev++;}
+ };
+}
+const tick=()=>new Promise(setImmediate);
 (async()=>{
-    let f=fixture();f.start();assert.equal(f.calls.length,0);assert(f.save().disabled);assert(f.details().hidden);
-    f.start();assert.equal(f.calls.length,0,'double-open does not trigger lookup');
-    await f.pick('channel');let save=f.save();assert.equal(save.disabled,false);assert.deepEqual(f.calls,[['--current',id]]);
-    await save.attrs.click();assert(save.disabled);assert.equal(f.writes.filter(x=>x[0]==='add').length,1);
-    assert(f.writes.some(x=>x[2]==='id'&&x[3]===cid));assert(f.writes.some(x=>x[2]==='name'&&x[3]==='Verified name'));assert(!f.writes.some(x=>x[2]==='kind'));
-    await save.attrs.click();assert.equal(f.writes.filter(x=>x[0]==='save').length,1);
-    for(const coreStatus of [{},{state:'ready',protocol_api:2,management_active:true,management_ready:false,runtime_owner_schema:1,runtime_snapshot_schema:2},{state:'ready',protocol_api:2,management_active:true,management_ready:true,runtime_owner_schema:1,runtime_snapshot_schema:'2'}]){
-        const denied=fixture({coreStatus});denied.start();await denied.pick('video');assert(!denied.calls.length);assert(denied.save().disabled);await denied.pick('channel');assert.equal(denied.calls[0][0],'--current');
-    }
-    f=fixture();f.start();await f.pick('video');assert.deepEqual(f.calls,[['--current-video',id]]);
-    assert.equal(f.details().children[0].children[0],'Verified current title');await f.save().attrs.click();
-    assert.deepEqual(f.calls,[['--current-video',id],['--current-video-guard',id,context]]);
-    assert(f.writes.some(x=>x[2]==='id'&&x[3]===vid));assert(f.writes.some(x=>x[2]==='kind'&&x[3]==='video'));
-    f=fixture();f.start();await f.pick('video');f.realm.lastCoreStatus={state:'ready'};await f.save().attrs.click();assert.equal(f.calls.length,1);assert(!f.writes.length,'capability withdrawal blocks commit');
-    f=fixture({rows:[{kind:'video',id:vid}]});f.start();await f.pick('video');assert(f.save().disabled);assert(f.status().message.includes('already added'));assert(!f.writes.length);
-    f=fixture({rows:[{id:cid}]});f.start();await f.pick('channel');assert(f.save().disabled);assert(!f.writes.length);
-    f=fixture({rows:[{kind:'video',id:cid}]});f.start();await f.pick('channel');assert(!f.save().disabled,'typed duplicate check');
-    f=fixture({rows:[{id:vid}]});f.start();await f.pick('video');assert(!f.save().disabled,'typed duplicate check');
-    f=fixture({guardCode:1,guard:{error:'STALE_VIDEO'}});f.start();await f.pick('channel');await f.save().attrs.click();assert(!f.writes.length);
-    f=fixture({guard:{ok:true,context,video_id:'zzzzzzzzzzz'}});f.start();await f.pick('video');await f.save().attrs.click();assert(!f.writes.length,'exact video identity checked');
-    f=fixture({lookup:{video_id:'invalid',source:'current_video',context}});f.start();await f.pick('video');assert(f.save().disabled);
-    f=fixture();f.state.video_id='zzzzzzzzzzz';f.start();await f.pick('video');assert.equal(f.details().children[0].children[0],vid,'do not reuse a different video title');
-    f=fixture();f.state.current_channel_ready=false;f.start();assert.equal(f.modal(),undefined);assert(!f.calls.length);
-    f=fixture();f.start();await f.pick('video');f.state.current_channel_ready=false;await f.save().attrs.click();assert(!f.writes.length);assert.equal(f.calls.length,1);
-    f=fixture();f.start();const first=f.pick('channel');await f.pick('video');await first;assert.equal(f.calls.length,1,'one pending proof');
-    f=fixture({saveFail:true});f.start();await f.pick('video');save=f.save();await save.attrs.click();assert(save.disabled);await save.attrs.click();assert.equal(f.writes.filter(x=>x[0]==='save').length,1,'uncertain write never retried');
-    console.log('PASS current channel/video explicit lookup, exact typed proof/guard, duplicates, stale readiness, single save/no retry');
-})().catch(e=>{console.error(e);process.exit(1);});
+ let f=fixture();await f.section.refresh();await f.openQuick();assert(f.save().disabled);assert(!f.lookups.length);
+ await f.pick('channel');assert(!f.save().disabled);await f.save().click();assert(!f.modal(),'active success auto-closes');
+ assert.deepEqual(f.calls.map(a=>a[0]),['whitelist-list','whitelist-current','whitelist-list']);
+ assert.deepEqual(f.calls[1],['whitelist-current',epoch+':0',tv,'channel',cid,context,'Verified channel']);assert.equal(f.rows()[0].id,cid);
+ await f.openQuick();await f.pick('video');await f.save().click();assert(!f.modal());assert.equal(f.rows()[1].kind,'video');
+ assert.equal(f.uciWrites(),0);
+ f=fixture({inactive:true});await f.section.refresh();await f.openQuick();await f.pick('video');await f.save().click();assert(f.modal(),'active false must not close');assert(f.save().disabled);
+ f=fixture({fail:'UNCONFIRMED'});await f.section.refresh();await f.openQuick();await f.pick('video');await f.save().click();assert(f.modal());assert(f.save().disabled);const count=f.calls.length;await f.save().click();assert.equal(f.calls.length,count);
+ f=fixture({rows:[{kind:'channel',id:cid,name:'Known'}]});await f.section.refresh();
+ f.edit('Known');assert(f.modal(),'real row Edit opens form');assert.equal(f.find('sbtv-whitelist-id').value,cid);assert.equal(f.find('sbtv-whitelist-name').value,'Known');assert(f.save().disabled);
+ f.setName('Renamed');assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert.deepEqual(f.calls[1],['whitelist-replace',epoch+':0','channel',cid,'channel',cid,'Renamed']);assert(!f.lookups.length,'name-only edit no lookup');assert(f.button(f.section.root,'Edit: Renamed'));
+ f.edit('Renamed');f.setKind('video');f.retryId(vid2);await tick();assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert.deepEqual(f.calls.at(-2),['whitelist-replace',epoch+':1','channel',cid,'video',vid2,'Video title']);assert.equal(f.rows()[0].id,vid2);
+ f.openAdd();f.retryId('bad');await tick();assert(f.save().disabled);f.setKind('video');f.retryId(vid2);await tick();assert(f.save().disabled,'duplicate typed ID blocked');f.button(f.modal(),'Dismiss').click();
+ f.edit('Video title');f.setName('New label');f.remoteChange();await f.save().click();assert(f.modal()&&f.save().disabled,'stale edit conflict remains actionable');assert.equal(f.rows()[0].name,'Video title');f.button(f.modal(),'Dismiss').click();
+ await f.section.refresh();await f.button(f.section.root,'Delete: Video title').click();assert.equal(f.rows().length,0);assert.equal(f.uciWrites(),0);
+ f=fixture({rows:[{kind:'video',id:vid,name:'Already'}]});await f.section.refresh();await f.openQuick();await f.pick('video');assert(f.save().disabled);assert.equal(f.calls.length,1);
+ f=fixture();await f.section.refresh();await f.openQuick();await f.pick('video');f.state.current_channel_ready=false;await f.save().click();assert.equal(f.calls.length,1,'lost readiness no write');
+ f=fixture({coreStatus:{state:'ready'}});await f.section.refresh();assert(!f.calls.length&&!f.section.canOpen()); 
+ assert(src.includes("whitelistSection=createWhitelistPanel")&&!src.includes("data.add('sponsorblocktv','whitelist')")&&!src.includes("m.section(form.GridSection, 'whitelist'"));
+ console.log('PASS actual whitelist panel/quick Add and Edit click handlers: active close, typed CAS add/replace/delete, duplicate/stale/uncertain, no UCI writes');
+})().catch(e=>{console.error(e);process.exit(1)});

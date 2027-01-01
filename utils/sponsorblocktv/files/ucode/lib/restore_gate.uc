@@ -98,4 +98,4 @@ function managed_live_enter(){
   c=writer_enter();return {close:()=>{c.close();l.close();}};}
  catch(e){l.close();die('BUSY');}
 }
-export {production_gate,writer_enter,journal_pending,stopped_policy_enter,managed_live_enter};
+export {production_gate,writer_enter,journal_pending,stopped_policy_enter,managed_live_enter,uci_clean};

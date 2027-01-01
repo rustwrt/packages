@@ -19,7 +19,7 @@ class FinalRemoval(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory(prefix='sbtv-final-remove-')
         self.addCleanup(self.temp.cleanup)
         self.d=Path(self.temp.name)
-        self.paths={k:self.d/k.lower() for k in 'MARK LOCK MANAGER INIT CORE RUNTIME INSTALLER ENGINE WAS TEMP MOUNTS'.split()}
+        self.paths={k:self.d/k.lower() for k in 'MARK LOCK MANAGER INIT CORE RUNTIME INSTALLER ENGINE WAS AUTO_WAS TEMP MOUNTS'.split()}
         for k in ('CORE','RUNTIME','INSTALLER','ENGINE','TEMP'):
             self.paths[k].mkdir(mode=0o700)
             (self.paths[k]/'payload').write_text('owned fixture')
@@ -28,6 +28,7 @@ class FinalRemoval(unittest.TestCase):
             self.paths[k].write_text('#!/bin/sh\nexit 0\n')
             self.paths[k].chmod(0o700)
         self.paths['WAS'].write_text(''); self.paths['WAS'].chmod(0o600)
+        self.paths['AUTO_WAS'].write_text(''); self.paths['AUTO_WAS'].chmod(0o600)
         self.data=self.d/'persistent';self.data.mkdir()
         (self.data/'config.json').write_text('preserve')
         self.bin=self.d/'bin';self.bin.mkdir()
@@ -57,7 +58,7 @@ class FinalRemoval(unittest.TestCase):
         self.stage();self.stage()
         self.call('finish',75,True)
         self.absent();self.call('finish',0,True)
-        for k in ('CORE','RUNTIME','INSTALLER','ENGINE','MARK','WAS'):self.assertFalse(self.paths[k].exists(),k)
+        for k in ('CORE','RUNTIME','INSTALLER','ENGINE','MARK','WAS','AUTO_WAS'):self.assertFalse(self.paths[k].exists(),k)
         self.assertTrue(self.paths['LOCK'].exists())
         self.assert_preserved()
     def test_no_service_delete_on_nonempty_procd(self):
@@ -162,7 +163,7 @@ class HookGuards(unittest.TestCase):
             helper.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "'+str(called)+'"\n')
             helper.chmod(0o700)
             init.write_text('#!/bin/sh\nexit 0\n');init.chmod(0o700)
-            script=d/'prerm';script.write_text(original.replace('/usr/sbin/sponsorblocktv-uninstall',str(helper)).replace('/etc/init.d/sponsorblocktv',str(init)).replace('/var/run/sponsorblocktv-was-running',str(was)))
+            script=d/'prerm';script.write_text(original.replace('/usr/sbin/sponsorblocktv-uninstall',str(helper)).replace('/etc/init.d/sponsorblocktv-auto',str(init)).replace('/etc/init.d/sponsorblocktv',str(init)).replace('/var/run/sponsorblocktv-was-running',str(was)).replace('/var/run/sponsorblocktv-auto-was-running',str(d/'auto-was')).replace('= 0:600',f'= {os.getuid()}:600'))
             env=dict(os.environ,IPKG_INSTROOT='',PKG_UPGRADE='0',pkgname='')
             def run(args,**extra):
                 r=subprocess.run([SH,str(script),*args],env=dict(env,**extra),capture_output=True,text=True)

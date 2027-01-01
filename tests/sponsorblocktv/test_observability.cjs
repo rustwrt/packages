@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const f=src.slice(src.indexOf('var P4_HEALTH='),src.indexOf('function createTVHistorySections('));
-const {p4Summary,p4History,p4Conflict,p5Caps,p5Preview}=new Function(f+';return {p4Summary,p4History,p4Conflict,p5Caps,p5Preview};')();
+const {p4Summary,p4History,p4Conflict,p5Caps,p5Preview,p5DryStatus,dryRunLocal,dryRunMode,dryRunBlocked}=new Function(f+';return {p4Summary,p4History,p4Conflict,p5Caps,p5Preview,p5DryStatus,dryRunLocal,dryRunMode,dryRunBlocked};')();
 const event={seq:1,at:null,action:'mute',phase:'transport_accepted',private:'SECRET'};
 const summary=p4Summary({schema:1,health:'attention',connection_failures:3,control_failures:0,latest:event});assert(summary);assert(!JSON.stringify(summary).includes('SECRET'));
 assert.equal(p4Summary({schema:1,health:'bad',connection_failures:3,control_failures:0,latest:null}),null);
@@ -17,4 +17,6 @@ assert.deepEqual(p5Preview(result),result.actions);assert.equal(p5Preview(d),nul
 assert.equal(p5Caps({...d,connection:'disconnected'}).skip_ad,'unknown');
 assert(src.includes("r.self===true?'settings':'keyboard'")&&src.includes('sbtv-controller-self'));
 assert(src.includes("snooze.mode==='video'?' · '+tr('Until video ends'):': '+Math.ceil(snooze.remaining_ms/60000)"));
-console.log('PASS P4/P5 bounded privacy, conflict, preview and controller marker');
+const id='1'.repeat(32),dev={id,dry_run_active:false};assert.equal(dryRunMode({},id),null);assert.equal(dryRunBlocked(dev,id),false);for(const v of ['unknown',true]){dryRunLocal.set(id,v);assert.equal(dryRunBlocked(dev,id),true);}dryRunLocal.set(id,false);assert.equal(dryRunBlocked(dev,id),false);assert.equal(dryRunBlocked({...dev,dry_run_active:true},id),true);
+const row={seq:1,elapsed_ms:100,action:'mute',phase:'would_send'},dry={schema:1,active:true,events:[row]};assert.deepEqual(p5DryStatus(dry),dry);for(const rows of [[{...row,token:'private'}],[{...row,phase:'confirmed'}],[{...row,action:'private'}],[row,row],new Array(33).fill(row)])assert.equal(p5DryStatus({...dry,events:rows}),null);assert.equal(p5DryStatus({...dry,active:'true'}),null);assert(p5DryStatus({...dry,events:[{...row,action:'manual_blocked',phase:'blocked'}]}));
+console.log('PASS P4/P5 bounded privacy, conflict, preview, explicit Dry Run state and controller marker');

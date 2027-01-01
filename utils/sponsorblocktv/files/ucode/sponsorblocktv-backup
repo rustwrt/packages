@@ -8,7 +8,7 @@ import {dispatch} from '/usr/lib/sponsorblocktv/backup_command.uc';
 import {entry,opted} from '/usr/lib/sponsorblocktv/managed_entry.uc';
 if(opted('/etc/sponsorblocktv/data')){
  let r;try{r=entry(['backup',...ARGV]);}catch(e){let code=e.message??'';
- r={status:code=='STOP_REQUIRED'?'unavailable':code=='RECOVERY_REQUIRED'?'recovery-required':code=='INSUFFICIENT_SPACE'?'insufficient-space':code=='CAPACITY_LIMIT'?'capacity-limit':'rejected'};}
+ r={status:code=='STOP_REQUIRED'?'unavailable':code=='RECOVERY_REQUIRED'?'recovery-required':(code=='CONFIG_CHANGED'||code=='WHITELIST_UCI_CHANGED')?'config-changed':code=='INSUFFICIENT_SPACE'?'insufficient-space':code=='CAPACITY_LIMIT'?'capacity-limit':'rejected'};}
  printf('%.J\n',r);exit(0);
 }
 function open(){let gate=production_gate(true),io=null;try{let codec=make_codec((k)=>io.read(k));io=production_storage(gate,codec);return {io,close:gate.release};}catch(e){gate.release();die('Restore unavailable');}}

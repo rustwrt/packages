@@ -29,7 +29,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   }};
   const rpc={declare:({method})=>(...args)=>method==='status'?Promise.resolve(state):method==='policy'?(policyCalls++,new Promise((r,j)=>{if(args[1]==='segment_category_delta'){const tuple=args[2].split(':');check(tuple.length===4&&tuple[0]===tv.category_edit_epoch&&tuple[1]==='sponsor'&&tuple[2]==='auto'&&tuple[3]==='mark','exact category delta only');}policyReject=()=>j(Error('Unable to save TV settings'));policyApply=()=>{policy[args[1]]=args[2];r({saved:true,policies:{...policy}});};})):Promise.reject(Error('unexpected RPC'))};
   const uci={sections:(_p,kind)=>kind==='device'?[{'.name':'tv0',screen_id:'fixture_screen',name:'Fixture TV'}]:[{'.name':'main',developer_mode:'1'}],get:()=> '1'};
-  const ui={showModal:(title,children)=>{q('#modal_overlay').replaceChildren(E('div',{class:'modal',style:'max-height:85vh;overflow:auto'},[E('h4',{},[title]),children]));},hideModal:()=>q('#modal_overlay').replaceChildren(),addNotification(){}};
+  const ui={showModal:(title,children)=>{document.body.classList.add('modal-overlay-active');q('#modal_overlay').replaceChildren(E('div',{class:'modal',style:'max-height:85vh;overflow:auto'},[E('h4',{},[title]),children]));},hideModal:()=>{document.body.classList.remove('modal-overlay-active');q('#modal_overlay').replaceChildren();},addNotification(){}};
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{}}});
   const api=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,fs,rpc,uci,{add(){},remove(){}},{resource:s=>s},ui);
   const live=api.createLivePlayer(()=>{}),control=api.control();q('#view').append(E('div',{class:'sbtv-page'},[E('div',{'data-sbtv-page':'true'},[control,live.panel])]));
@@ -61,6 +61,18 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   }
   await command('transport','.sbtv-transport',()=>btn('Pause').click());
   const seek=q('.sbtv-seek-input');await command('timeline','.sbtv-time-row',()=>{seek.value='70';seek.dispatchEvent(new Event('change'));});
+  // Actual range events: external Next during a drag must not seek the new video.
+  const oldVideo=tv.video_id,oldPosition=tv.position,beforeDrag=commandCalls;
+  seek.value='100';seek.dispatchEvent(new Event('input'));
+  tv.video_id='newvideo123';tv.position=3;await live.refresh();await tick();
+  seek.dispatchEvent(new Event('change'));await tick();
+  check(commandCalls===beforeDrag&&Number(seek.value)===3,'stale seek drag discarded on new video');
+  tv.video_id=oldVideo;tv.position=oldPosition;await live.refresh();await tick();
+  // Missing receiver confirmation is not a usable seek/mute state.
+  const beforeMissing=commandCalls;delete tv.position_known;delete tv.mute_known;await live.refresh();await tick();
+  check(seek.disabled&&btn('Mute status unknown').disabled&&q('input[aria-label="Volume"]').disabled,'unknown evidence disables seek and audio');
+  seek.dispatchEvent(new Event('change'));await tick();check(commandCalls===beforeMissing,'unknown evidence cannot dispatch');
+  tv.position_known=true;tv.mute_known=true;await live.refresh();await tick();
   await command('volume','.sbtv-volume',()=>btn('Mute').click());
   btn('TV remote').click();await new Promise(r=>setTimeout(r,400));await tick();
   await command('remote','.sbtv-tool-panel',()=>btn('Up').click(),async()=>{state.devices=[{...tv,connection:'disconnected'}];await live.refresh();await tick();});

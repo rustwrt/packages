@@ -7,7 +7,8 @@ import {strict_json} from './authority_json.uc';
 import {dispatch as backup} from './management_backup.uc';
 import {valid_args} from './backup_command.uc';
 import {parse_raw} from './restore_codec.uc';
-import {managed_live_enter,stopped_policy_enter,production_gate} from './restore_gate.uc';
+import {managed_live_enter,stopped_policy_enter,production_gate,uci_clean} from './restore_gate.uc';
+import {valid_id,valid_video,valid_context} from './channel-identity.uc';
 import {read_uci,build_config,parse_uci_show,validate_runtime_config,write_config} from './config.uc';
 import {md5_hex,sha256_hex,json_dumps,shell_command} from './util.uc';
 const CMD='/usr/sbin/sponsorblocktv-core';
@@ -87,15 +88,75 @@ function bootstrap(io,ctx,raw){
 }
 function apply_plan(io,ctx,p){if(!p.changed)return;let entries=[S.entry(io,S.M,S.bytes(p.state))];
  if(p.snapshot)push(entries,S.entry(io,S.R,S.bytes(p.snapshot)));S.transact(io,'management',entries,ctx,[]);}
+function check_item(args){
+ // Typed fixed route, bounded response. Channel lookup gets its identity
+ // from the current video, never from a browser-supplied channel guess.
+ let f=fs.popen(shell_command(['/usr/sbin/sponsorblocktv-channel-check',...args]),'r');if(!f)die('UNVERIFIED');
+ let s=f.read(8193),rc=f.close();if(type(s)!='string'||length(s)>8192)die('UNVERIFIED');
+ let p=obj(s);if(!p)die('UNVERIFIED');
+ if(rc!=0){let code=p.error;if(index(['STALE_VIDEO','CURRENT_UNAVAILABLE','UNVERIFIED','NOT_FOUND'],code)>=0)die(code);die('UNVERIFIED');}
+ return p;
+}
+function applied(ctx,s){
+ let p=ctx.status();return p?.mode=='backend'&&p.schema===2&&p.revision===s.authority.revision&&p.digest===s.authority.runtime_digest;
+}
+function whitelist_op(io,ctx,state,cfgx,args,stop,checker,clean){
+ checker??=check_item;clean??=uci_clean;
+ let op=args[0],current=op=='whitelist-current',plan,guard=null;
+ if(current){
+   if(length(args)!=7||stop)die(stop?'CURRENT_UNAVAILABLE':'INVALID_ARGUMENT');
+   let [_,revision,device,kind,key,context,label]=args;
+   if(type(revision)!='string'||!match(revision,/^[0-9a-f]{32}:[1-9][0-9]{0,19}$/))die('CONFLICT');
+   if(revision!==state.epoch+':'+state.version){
+     let rows=kind=='video'?state.authority.video_whitelist:kind=='channel'?state.authority.channel_whitelist:[];
+     if(!filter(rows,(r)=>r.id===key)[0])die('CONFLICT');
+   }
+   let d=filter(state.authority.devices,(d)=>d.id===device)[0];
+   if(!match(device||'',/^[0-9a-f]{32}$/)||!d||!filter(cfgx.cfg.devices,(r)=>r.screen_id===d.screen_id)[0]||!valid_context(context))die('INVALID_ARGUMENT');
+   if(kind=='channel'&&valid_id(key)){
+      let proof=checker(['--current',device]);
+      if(proof.context!==context||proof.channel_id!==key||proof.source!='current_video')die('STALE_VIDEO');
+      // Label may have changed since the UI lookup. Use verified display
+      // name (or the canonical ID), never trust a caller's channel identity.
+      label=proof.name||key;guard=['--current-guard',device,context];
+   }else if(kind=='video'&&valid_video(key)){
+      guard=['--current-video-guard',device,context];
+   }else die('INVALID_ARGUMENT');
+   args=['whitelist-add',revision,kind,key,label];
+ }
+ plan=A.whitelist(state,args,cfgx.parsed.sections);
+ if(op=='whitelist-list'){plan.result.active=!stop&&applied(ctx,state);return plan.result;}
+ if(!stop&&!applied(ctx,state))die('UNCONFIRMED');
+ let replacing=op=='whitelist-replace'&&(args[2]!==args[4]||args[3]!==args[5]);
+ if(!current&&(op=='whitelist-add'||replacing)&&plan.changed){
+   let kind=args[replacing?4:2],key=args[replacing?5:3],v=checker(kind=='video'?['--video',key]:[key]);
+   if((kind=='video'?v.video_id:v.channel_id)!==key)die('UNVERIFIED');
+ }
+ if(guard){
+   let answer=checker(guard);
+   if(answer.ok!==true||answer.context!==guard[2]||(args[2]=='video'&&answer.video_id!==args[3]))die('STALE_VIDEO');
+ }
+ if(!clean())die('PENDING_CONFIG');if(ctx.config()!==ctx.capture)die('CONFIG_CHANGED');
+ // UCI is read-only here. Fence observations of any concurrently staged
+ // app configuration throughout the existing durable sidecar transaction.
+ let original=ctx.guard;ctx.guard=(j)=>clean()&&original(j);
+ try{apply_plan(io,ctx,plan);}catch(e){if(io.read(S.J)!=null)die('RECOVERY_REQUIRED');die(e.message??'UNAVAILABLE');}
+ let desired=plan.changed?plan.state:state;
+ plan.result.active=!stop&&applied(ctx,desired);
+ if(!stop&&!plan.result.active)die('UNCONFIRMED');
+ if(plan.changed&&plan.result.active)plan.result.status='applied';
+ return plan.result;
+}
 function entry(args){
- let op=args[0],stop=false,g=null;
+ let op=args[0],stop=false,g=null,wl=index(['whitelist-list','whitelist-add','whitelist-update','whitelist-delete','whitelist-replace','whitelist-current'],op)>=0;
  function go(){
+  if(wl&&!uci_clean())die('PENDING_CONFIG');
   if(op=='migrate'||op=='backup'||op=='recover'||op=='sync-stopped'){g=stopped_policy_enter();stop=true;}
   else {
    // A live caller may keep running; never infer stopped from a timeout.
-   try{g=stopped_policy_enter();stop=true;}catch(e){g=managed_live_enter();}
+   try{g=stopped_policy_enter();stop=true;}catch(e){if(wl&&!uci_clean())die('PENDING_CONFIG');g=managed_live_enter();}
   }
-  let lazy=op=='profiles-list'&&length(args)==1&&!opted(S.DATA);
+  let lazy=index(['profiles-list','whitelist-list'],op)>=0&&length(args)==1&&!opted(S.DATA);
   if(lazy&&(!stop||!capable()))die('MIGRATION_REQUIRED');
   if((op=='migrate'||lazy)&&!present(S.DATA)){
    let parent=fs.lstat('/etc/sponsorblocktv');if(parent?.type!='directory'||parent.uid!=0||(parent.mode&18)||!fs.mkdir(S.DATA,0700))die('UNSAFE_STORAGE');
@@ -117,7 +178,7 @@ function entry(args){
   if(io.read(S.J)!=null||mgmt==null||runtime==null||io.read(S.VIEW)==null||io.read(S.MARK)!==S.STAMP)die('RECOVERY_REQUIRED');
   if(op=='backup'&&index(['status','preview'],args[1])>=0&&io.read(S.BAK)==null&&present('/etc/sponsorblocktv/restore/snapshot.json'))
      return {status:'legacy-backup-preserved',revision:'absent'};
-  if(op=='backup'){let ba=slice(args,1);if(!valid_args(ba))die('INVALID_ARGUMENT');return backup(io,ctx,ba[0],slice(ba,1),random_id);}
+  if(op=='backup'&&!valid_args(slice(args,1)))die('INVALID_ARGUMENT');
   let state=strict_json(mgmt,S.max(S.M)),snap=A.project(state);
   if(runtime!==S.bytes(snap))die('DIGEST_MISMATCH');
   let reconciled=A.reconcile(state,cfgx.cfg,cfgx.parsed.sections,(k)=>{if(io.read('tv-policy-'+k+'.json')!=null)die('LEGACY_PLAN_REQUIRED');});
@@ -130,9 +191,13 @@ function entry(args){
    if(kind=='restart-required')return {status:kind};
   }
   if(reconciled.changed){
-   if(op!='sync'&&op!='sync-stopped'&&op!='write-managed-config'&&op!='reload-plan')die('CONFIG_CHANGED');
+   if(op!='sync'&&op!='sync-stopped'&&op!='write-managed-config'&&op!='reload-plan'&&op!='backup')die('CONFIG_CHANGED');
    if(ctx.config()!==raw)die('CONFIG_CHANGED');apply_plan(io,ctx,reconciled);state=reconciled.state;
   }
+  // Backup already owns the exclusive stopped/lifecycle/config gate.
+  // Reconcile committed inventory first, preserving retained registry rows
+  // and stats, so its config fingerprint and authority are one generation.
+  if(op=='backup'){let ba=slice(args,1);if(!valid_args(ba))die('INVALID_ARGUMENT');return backup(io,ctx,ba[0],slice(ba,1),random_id);}
   if(op=='reload-plan'){
    if(ctx.config()!==raw)die('CONFIG_CHANGED');let obs=ctx.status();
    if(obs?.mode!='backend'||obs.schema!==2||obs.revision!==state.authority.revision||obs.digest!==state.authority.runtime_digest)die('UNCONFIRMED');
@@ -144,6 +209,7 @@ function entry(args){
    write_config(c,S.DATA);return {status:'written',devices:length(c.devices)};
   }
   if(op=='sync'||op=='sync-stopped')return {status:'ready',revision:state.authority.revision,digest:state.authority.runtime_digest};
+  if(wl)return whitelist_op(io,ctx,state,cfgx,args,stop);
   let result;
   if(op=='policy-section'){
    let argv=slice(args,1),d=filter(cfgx.cfg.devices,(d)=>d.config_section==argv[1])[0];if(!d)die('NOT_FOUND');
@@ -160,4 +226,4 @@ function entry(args){
  }
  let result=null,err=null;try{result=go();}catch(e){err=e;}if(g)g.close();if(err)die(err.message??(''+err));return result;
 }
-export {entry,opted,capable,accept_cmd};
+export {entry,opted,capable,accept_cmd,whitelist_op};

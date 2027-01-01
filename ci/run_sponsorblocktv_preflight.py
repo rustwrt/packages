@@ -17,6 +17,7 @@ test_core_card.cjs
 test_current_whitelist.cjs
 test_dashboard_notices.cjs
 test_debug_modal.cjs
+test_dependency_modal_escape.cjs
 test_developer_mode.cjs
 test_diagnostics.cjs
 test_early_restore_policy.cjs
@@ -42,6 +43,7 @@ test_pairing_scan_locks.cjs
 test_scan_pending_confirmation.cjs
 test_p4_activity.cjs
 test_period_stats.cjs
+test_playback_input_guard.cjs
 test_receiver_name.cjs
 test_screen_id_copy.cjs
 test_segment_category_modes.cjs
@@ -63,6 +65,8 @@ test_global_profiles_browser.cjs
 test_mounted_shared_profiles_browser.cjs
 test_scan_add_guard_browser.cjs
 test_theme_geometry_browser.cjs
+test_list_action_geometry_browser.cjs
+test_smooth_reorder_browser.cjs
 test_whitelist_validation_browser.cjs
 """.split())
 PASS = re.compile(r"(?<![A-Za-z0-9])PASS(?![A-Za-z0-9])")

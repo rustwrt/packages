@@ -3,7 +3,8 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const ordering=source.slice(source.indexOf('function orderedLiveDevices('),source.indexOf('var P4_HEALTH='));
-const live=ordering+'\n'+source.slice(source.indexOf('function createLivePlayer('),source.indexOf('var categoryLabels ='));
+const listAdd=source.slice(source.indexOf('function listAddButton('),source.indexOf('var globalProfileCategories'));
+const live=ordering+'\n'+listAdd+'\n'+source.slice(source.indexOf('function createLivePlayer('),source.indexOf('var categoryLabels ='));
 const performance=source.slice(source.indexOf('function servicePerformanceVisible('),source.indexOf('function createCorePanel('));
 const locking=source.slice(source.indexOf('function setDashboardFooterLocked('),source.indexOf('function checkCoreDeps()'));
 const startup=source.slice(source.indexOf('function startDashboardCheck('),source.indexOf('return view.extend('));
@@ -28,6 +29,10 @@ function fixture(configured=true,managed=false){
     assert.equal(header.children[0].attrs.id,'sbtv-live-title');
     assert.equal(summary.attrs.class,'sbtv-live-summary');
     assert.equal(header.children[2].attrs['aria-label'],'Add TV');
+    assert(header.children[2].attrs.class.includes('sbtv-list-add'));
+    assert.equal(header.children[2].children[0].attrs.class,'sbtv-list-add-icon');
+    assert.equal(header.children[2].children[0].attrs['aria-hidden'],'true');
+    assert.deepEqual(header.children[2].children[1].children,['Add']);
     api.bind(wrapper,node);api.startDashboardCheck(wrapper,node,loadingStyle,player);
     return {doc,perf,cells,received,summary,wrapper,player,queue,intervals,pending,defer(){deferred=true;},get calls(){return calls;},get unrelated(){return unrelated;},get removes(){return removes;},async mount(){
         // Initial wrapper/panel are built off-DOM, as in the actual view render.

@@ -358,6 +358,9 @@ live_command() {
         dry-run)
             [ "$#" = 2 ] || { live_command_unavailable; return 0; }
             set -- --json policy preview "$device";;
+        dry-run-start|dry-run-status|dry-run-stop)
+            [ "$#" = 2 ] || { live_command_unavailable; return 0; }
+            set -- --json dry-run "${op#dry-run-}" "$device";;
         status)
             [ "$#" = 3 ] && live_ticket_id "$3" || { live_command_unavailable; return 0; }
             set -- --json command status "$device" "$3";;
@@ -409,6 +412,17 @@ live_command() {
     esac
     if ! id=$(ready_id) || ! is_digest "$id"; then live_command_unavailable; return 0; fi
     ctl="$ROOT/releases/$id/sponsorblocktvctl"
+    case "$op" in dry-run-start|dry-run-status|dry-run-stop)
+        if ! info=$(OPENSSL_CONF=/dev/null SBTV_SOCKET=/var/run/sponsorblocktv-rust/engine.sock timeout 5 "$ctl" --json core-info) ||
+           [ "$(jsonfilter -s "$info" -e '@.v' 2>/dev/null)" != 1 ] ||
+           [ "$(jsonfilter -s "$info" -e '@.ok' 2>/dev/null)" != true ] ||
+           [ "$(jsonfilter -s "$info" -e '@.result.binary' 2>/dev/null)" != sponsorblocktvctl ] ||
+           [ "$(jsonfilter -s "$info" -e '@.result.protocol_api' 2>/dev/null)" != "$(field "$ROOT/releases/$id/manifest.json" '@.protocol_api')" ] ||
+           ! caps=$(jsonfilter -s "$info" -e '@.result.capabilities[*]' 2>/dev/null) ||
+           ! printf '%s\n' "$caps" | grep -Fxq "dry_run.${op#dry-run-}"; then
+            printf '%s\n' '{"v":1,"ok":false,"error":{"code":"UNSUPPORTED"}}'; return 0
+        fi;;
+    esac
     if [ "$op" = send ]; then
         # Explicit, local feature detection BEFORE any mutation. A malformed
         # capability reply never grants fallback. Older compatible Core can
@@ -1022,7 +1036,7 @@ prune_unused_releases() {
 }
 # Preview opens only an existing lifecycle lock read-only and never
 # runs the exit finalizer. No flash cleanup or other state changes.
-if [ "${1:-}" = live-command ] && [ "${2:-}" = dry-run ]; then
+if [ "${1:-}" = live-command ] && { [ "${2:-}" = dry-run ] || [ "${2:-}" = dry-run-status ]; }; then
     [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] &&
         [ -f "$LIFECYCLE" ] && [ ! -L "$LIFECYCLE" ] &&
         [ "$(stat -c '%u:%a' "$LIFECYCLE")" = 0:600 ] || { live_command_unavailable; exit 0; }

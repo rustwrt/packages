@@ -12,6 +12,7 @@ RUNTIME=/var/run/sponsorblocktv-core
 INSTALLER=/var/run/sponsorblocktv-installer
 ENGINE=/var/run/sponsorblocktv-rust
 WAS=/var/run/sponsorblocktv-was-running
+AUTO_WAS=/var/run/sponsorblocktv-auto-was-running
 TEMP=/tmp
 MOUNTS=/proc/self/mountinfo
 private_dir() { [ -d "$1" ] && [ ! -L "$1" ] && [ "$(stat -c '%u:%a' "$1")" = 0:700 ]; }
@@ -87,6 +88,7 @@ case "${1:-}" in
         remove_owned_dir "$directory" || rc=1
     done
     if private_file "$WAS" 600 && safe_path "$WAS"; then rm -f "$WAS"; fi
+    if private_file "$AUTO_WAS" 600 && safe_path "$AUTO_WAS"; then rm -f "$AUTO_WAS"; fi
     # Scratch names are random. Remove only expired, private directories with
     # recognized files. Active scan/pair locks and arbitrary paths stay intact.
     now=$(date +%s)

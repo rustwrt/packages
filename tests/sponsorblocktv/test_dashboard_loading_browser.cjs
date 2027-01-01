@@ -26,7 +26,7 @@ const epath=process.env.CHROMIUM_PATH;
     window.setTimeout=(cb,delay,...args)=>{if(delay===12000){timeoutHandler=cb;return 100000;}if(delay===5000)return 100001;return origSet(cb,delay,...args);};
     window.clearTimeout=id=>{if(id!==100000&&id!==100001)origClear(id);};
     const fs={exec:(cmd,args)=>{
-     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r58\nsponsorblocktv=0.2.0-r36'});
+     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r59\nsponsorblocktv=0.2.0-r37'});
      if(cmd.endsWith('sponsorblocktv-deps')&&!args.length){depCalls++;if(depCalls===1)return new Promise((r,j)=>{resolveDep=r;rejectDep=j;});return variant==='error'?Promise.reject(Error('fixture timeout')):Promise.resolve({code:0,stdout:''});}
      if(cmd.endsWith('sponsorblocktv-core')&&args[0]==='status')return Promise.resolve({code:0,stdout:JSON.stringify({schema:1,state:'ready',version:'0.2.0',revision:19,arch:'x86_64',protocol_api:2,runtime_owner_schema:1,runtime_snapshot_schema:2,management_active:true,management_ready:true,auto_update:true,last_result:'ready',last_checked_at:1798500000,update_history:[{at:1798499900,action:'install',from:'none',to:'0.2.0-r19'}]})});
      if(cmd==='/etc/init.d/sponsorblocktv'&&args[0]==='running')return Promise.resolve({code:0});
@@ -88,7 +88,7 @@ const epath=process.env.CHROMIUM_PATH;
    const {initial:i,timed:t,final:f}=outcome;
    assert.deepEqual(i.labels,['LuCI App','Backend','Core','Architecture']);assert.equal(i.values,4);
    for(const k of ['coreCheck','controls','noConnection','addDisabled','editLocked','autoUnknown','footerLocked','footerVisible','noRpc'])assert.equal(i[k],true,k);
-   assert.deepEqual(i.headerButtons,['Add TV']);assert(i.addHeight>=44);assert(['flex','inline-flex'].includes(i.addInline));assert.equal(i.coreBusy,'true');assert.equal(i.statusBusy,'true');assert.equal(i.enable,'Disable');assert.equal(i.liveName,'Living room TV');assert.equal(i.depCalls,1);assert(i.overflow<=1);
+   assert.deepEqual(i.headerButtons,['Add']);assert(i.addHeight>=44);assert(['flex','inline-flex'].includes(i.addInline));assert.equal(i.coreBusy,'true');assert.equal(i.statusBusy,'true');assert.equal(i.enable,'Disable');assert.equal(i.liveName,'Living room TV');assert.equal(i.depCalls,1);assert(i.overflow<=1);
    assert(f.initialized&&f.footerRestored);assert.equal(f.mutations,0);assert.equal(f.footerHeight,i.footerHeight);
    if(variant==='timeout'){assert(t.retry&&t.mapLocked&&t.footerLocked&&t.notice&&t.noDuplicate);assert.equal(t.cardName,'Living room TV');}
    if(variant==='error'){assert(f.mapLocked&&f.footerLocked&&f.checkDisabled&&f.retry);assert.equal(f.coreBusy,null);}

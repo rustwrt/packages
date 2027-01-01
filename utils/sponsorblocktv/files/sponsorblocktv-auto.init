@@ -4,6 +4,13 @@ START=96
 STOP=09
 USE_PROCD=1
 start_service() {
+    # rc.common always submits an instance set after the hook. During
+    # package upgrade the explicit postinst resumes only a previously
+    # running updater; never create/empty its instance set here.
+    if [ "${PKG_UPGRADE:-0}" = 1 ] || running; then
+        procd_close_service() { return 0; }
+        return 0
+    fi
     procd_open_instance
     procd_set_param command /usr/sbin/sponsorblocktv-auto-worker
     procd_set_param respawn 3600 10 0

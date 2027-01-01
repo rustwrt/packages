@@ -63,6 +63,9 @@
         "/usr/sbin/sponsorblocktv-command status *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-command whitelist-list": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-command profiles-list": [
           "exec"
         ],
@@ -70,6 +73,9 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command settings-get *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command dry-run-status *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command observe *": [
@@ -132,6 +138,12 @@
         "/usr/sbin/sponsorblocktv-debug-events stop *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-command dry-run-start *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command dry-run-stop *": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-command send *": [
           "exec"
         ],
@@ -142,6 +154,21 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command settings-reset *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command whitelist-add *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command whitelist-update *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command whitelist-delete *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command whitelist-replace *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command whitelist-current *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command profiles-create *": [

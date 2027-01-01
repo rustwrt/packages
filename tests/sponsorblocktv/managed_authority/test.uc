@@ -6,7 +6,7 @@ import {dispatch as backup} from '../../../utils/sponsorblocktv/files/ucode/lib/
 import {strict_json} from '../../../utils/sponsorblocktv/files/ucode/lib/authority_json.uc';
 import {name_key} from '../../../utils/sponsorblocktv/files/ucode/lib/profile_name.uc';
 import {md5_hex,json_dumps} from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
-import {accept_cmd} from '../../../utils/sponsorblocktv/files/ucode/lib/managed_entry.uc';
+import {accept_cmd,whitelist_op} from '../../../utils/sponsorblocktv/files/ucode/lib/managed_entry.uc';
 import * as fs from 'fs';
 const raw="config sponsorblocktv 'main'\n option data_dir '/etc/sponsorblocktv/data'\nconfig device 'tv'\n option screen_id 'FixtureScreen_123'\n option name 'My TV'\nconfig whitelist 'chan'\n option id 'UCAAAAAAAAAAAAAAAAAAAAAA'\n option name 'test'\nconfig whitelist 'vid'\n option kind 'video'\n option id 'A_b-cdE1234'\n option name 'video one'\n";
 const cfg=parse_raw(raw).cfg,id=md5_hex('FixtureScreen_123'),epoch='fedcba9876543210fedcba9876543210',fresh='11111111111111112222222222222222';
@@ -116,6 +116,110 @@ check('rejected live apply also retains journal if old authority changes on roll
 check('no fresh bootstrap over any surviving managed artifact',()=>{
  for(let key in S.ARTIFACTS){let x=memory();x.io.save(key,'preserved');throws(()=>S.require_fresh_bootstrap(x.io),'RECOVERY_REQUIRED');assert(x.io.read(key)=='preserved','preserve orphan');}
  S.require_fresh_bootstrap(memory().io);
+});
+check('Backend whitelist single owner: import exact UCI, keep Quick/Manual changes across reconcile, reject legacy edits',()=>{
+ let sections=parse_raw(raw).sections,source=A.whitelist_source(sections),orig=S.bytes(s),key='AAAAAAAAAAA';
+ let list=A.whitelist(s,['whitelist-list'],sections);assert(length(list.result.entries)==2,'existing typed import');
+ let q=A.whitelist(s,['whitelist-add',ver(s),'video',key,'New video'],sections);
+ assert(q.changed&&q.state.whitelist_uci_digest===source.digest&&q.snapshot.video_whitelist[0]==key&&S.bytes(s)===orig,'isolated ownership');
+ assert(!A.reconcile(q.state,cfg,sections,()=>die('unexpected TV change')).changed,'not overwritten by UCI');
+ let renamed=A.whitelist(q.state,['whitelist-update',ver(q.state),'video',key,'Changed'],sections);
+ assert(renamed.changed&&renamed.snapshot==null,'name only metadata');
+ let duplicate=A.whitelist(renamed.state,['whitelist-add',ver(renamed.state),'video',key,'Do not overwrite'],sections);
+ assert(!duplicate.changed&&duplicate.result.entry.name=='Changed','idempotent add');
+ let del=A.whitelist(renamed.state,['whitelist-delete',ver(renamed.state),'video',key],sections);
+ assert(del.changed&&del.result.entry==null&&length(del.snapshot.video_whitelist)==1,'delete');
+ let removed=A.whitelist(del.state,['whitelist-delete',ver(del.state),'channel','UCAAAAAAAAAAAAAAAAAAAAAA'],sections);
+ assert(!A.reconcile(removed.state,cfg,sections,()=>die('unexpected TV change')).changed&&length(A.project(removed.state).channel_whitelist)==0,'deleted legacy rule never resurrected');
+ let edited=parse_raw(replace(raw,'video one','old form edit'));
+ throws(()=>A.reconcile(removed.state,edited.cfg,edited.sections,()=>null),'WHITELIST_UCI_CHANGED');
+ throws(()=>A.whitelist(removed.state,['whitelist-add','wrong','video',key,'New'],sections),'CONFLICT');
+ throws(()=>A.whitelist(removed.state,['whitelist-add',ver(removed.state),'channel',key,'New'],sections),'INVALID_ARGUMENT');
+});
+check('Quick add uses only verified current item and exact actual runtime applied proof',()=>{
+ let x=base(),context=fresh+':1',key='AAAAAAAAAAA',cfgx={...parse_raw(raw),parsed:parse_raw(raw)},calls=0;
+ x.pause(false);x.context.capture=raw;x.context.apply=(o,next)=>{x.observe(next);return {result:{status:'applied',mode:'backend',...next}};};
+ let checker=(args)=>{calls++;assert(args[0]=='--current-video-guard'&&args[1]==id&&args[2]==context,'guard route');return {ok:true,context,video_id:key};};
+ let q=whitelist_op(x.io,x.context,s,cfgx,['whitelist-current',ver(s),id,'video',key,context,'New Video'],false,checker,()=>true);
+ assert(q.active===true&&q.status=='applied'&&q.entry.id===key&&calls==1&&x.io.read(S.J)==null,'live activation proof');
+ let state=strict_json(x.io.read(S.M),S.max(S.M)),prior=x.io.read(S.R);
+ let dup=whitelist_op(x.io,x.context,state,cfgx,['whitelist-current',ver(state),id,'video',key,context,'New Video'],false,checker,()=>true);
+ assert(dup.status=='unchanged'&&dup.active===true&&x.io.read(S.R)===prior,'duplicate no runtime mutation');
+ let stale_dup=whitelist_op(x.io,x.context,state,cfgx,['whitelist-current',ver(s),id,'video',key,context,'New Video'],false,checker,()=>true);
+ assert(stale_dup.status=='unchanged'&&stale_dup.revision===ver(state)&&stale_dup.active===true&&x.io.read(S.R)===prior,'lost ACK stale revision retry is read-only');
+ throws(()=>whitelist_op(x.io,x.context,state,cfgx,['whitelist-current',ver(state),id,'video',key,context,'New'],false,()=>({ok:true,context,video_id:'BBBBBBBBBBB'}),()=>true),'STALE_VIDEO');
+ throws(()=>whitelist_op(x.io,x.context,state,cfgx,['whitelist-current',ver(state),id,'video',key,context,'New'],false,checker,()=>false),'PENDING_CONFIG');
+ assert(x.io.read(S.R)===prior&&x.io.read(S.J)==null,'fail closed');
+});
+check('Quick channel revalidates authoritative channel identity and same video; BUSY retains old owner',()=>{
+ let x=base(),context=fresh+':2',key='UCBBBBBBBBBBBBBBBBBBBBBB',cfgx={...parse_raw(raw),parsed:parse_raw(raw)},calls=0;
+ x.pause(false);x.context.capture=raw;
+ let checker=(args)=>{calls++;return args[0]=='--current'?{source:'current_video',context,channel_id:key,name:'Channel'}:{ok:true,context};};
+ let initial=x.io.read(S.M);
+ throws(()=>whitelist_op(x.io,x.context,s,cfgx,['whitelist-current',ver(s),id,'channel',key,context,'Name'],false,checker,()=>true),'BUSY');
+ assert(calls==2&&x.io.read(S.M)===initial&&x.io.read(S.J)==null,'typed rollback');
+ throws(()=>whitelist_op(x.io,x.context,s,cfgx,['whitelist-current',ver(s),id,'channel',key,context,'Name'],false,()=>({source:'current_video',context,channel_id:'UCCCCCCCCCCCCCCCCCCCCCCC'}),()=>true),'STALE_VIDEO');
+ assert(x.io.read(S.M)===initial,'wrong channel no write');
+});
+check('Atomic typed whitelist replace validates target, rejects duplicates and never splits old/new rows',()=>{
+ let x=base(),cfgx={...parse_raw(raw),parsed:parse_raw(raw)},old='A_b-cdE1234',key='UCAAAAAAAAAAAAAAAAAAAAAA',freshkey='UCBBBBBBBBBBBBBBBBBBBBBB';
+ x.pause(false);x.context.capture=raw;x.context.apply=(o,next)=>{x.observe(next);return {result:{status:'applied',mode:'backend',...next}};};
+ let orig=x.io.read(S.M),lookups=0,checker=(args)=>{lookups++;return {channel_id:freshkey};};
+ throws(()=>whitelist_op(x.io,x.context,s,cfgx,['whitelist-replace',ver(s),'video',old,'channel',key,'Duplicate'],false,checker,()=>true),'DUPLICATE_ENTRY');
+ assert(x.io.read(S.M)===orig&&lookups==0,'duplicate no writes');
+ throws(()=>whitelist_op(x.io,x.context,s,cfgx,['whitelist-replace',ver(s),'video',old,'channel',freshkey,'Wrong proof'],false,()=>({channel_id:key}),()=>true),'UNVERIFIED');
+ assert(x.io.read(S.M)===orig,'unverified no writes');
+ let v=whitelist_op(x.io,x.context,s,cfgx,['whitelist-replace',ver(s),'video',old,'channel',freshkey,'Replacement'],false,checker,()=>true);
+ let next=strict_json(x.io.read(S.M),S.max(S.M));
+ assert(v.status=='applied'&&v.entry.id==freshkey&&length(A.project(next).video_whitelist)==0&&length(A.project(next).channel_whitelist)==2&&lookups==1,'one atomically applied replace');
+ let rename=whitelist_op(x.io,x.context,next,cfgx,['whitelist-replace',ver(next),'channel',freshkey,'channel',freshkey,'Renamed'],false,()=>die('unexpected lookup'),()=>true);
+ assert(rename.status=='applied'&&rename.entry.name=='Renamed','rename without refetch');
+});
+check('Restore pre-ownership backup retains frozen legacy source and does not resurrect newer Quick rule',()=>{
+ let x=base(),sections=parse_raw(raw).sections,key='AAAAAAAAAAA';
+ assert(backup(x.io,x.context,'create',['absent'],()=>fresh).status=='created','legacy managed backup');
+ let q=A.whitelist(s,['whitelist-add',ver(s),'video',key,'New'],sections);
+ S.transact(x.io,'management',[S.entry(x.io,S.M,S.bytes(q.state)),S.entry(x.io,S.R,S.bytes(q.snapshot))],x.context);
+ let preview=backup(x.io,x.context,'preview',[],()=>fresh);
+ assert(backup(x.io,x.context,'restore',[preview.token],()=>fresh).status=='restored','restore prior backup');
+ let restored=strict_json(x.io.read(S.M),S.max(S.M));
+ assert(restored.whitelist_uci_digest===q.state.whitelist_uci_digest&&length(A.project(restored).video_whitelist)==1,'old data retained backend ownership');
+ assert(!A.reconcile(restored,cfg,sections,()=>null).changed,'legacy source frozen');
+ assert(backup(x.io,x.context,'create',[S.hash(x.io.read(S.BAK))],()=>fresh).status=='created','post-owner backup');
+ let b=json(x.io.read(S.BAK));assert(b.state.whitelist_uci_digest===restored.whitelist_uci_digest,'owner persisted');
+});
+check('Reset uses factory automation defaults, not stale migration UCI; preserves statistics consent',()=>{
+ let legacy=replace(raw," option name 'My TV'"," option name 'My TV'\n option skip_ads '0'\n option auto_mute_mode 'aggressive'\n option auto_play '0'\n option statistics '1'");
+ let c=parse_raw(legacy).cfg,reg=A.seed_registry(c);
+ let m=A.migrate({uci_raw:legacy,registry_raw:reg,policy_rows:[{id,raw:null}],legacy_marker:null,authority_raw:null,cutover_marker:null},epoch).state;
+ let before=A.project(m).devices[0];assert(before.policy.auto_mute_mode=='aggressive'&&before.policy.skip_ads=='0'&&before.statistics===true,'legacy fixture');
+ let q=A.run(m,['settings-reset',id,ver(m)],c,null),after=A.project(q.state).devices[0];
+ assert(after.policy.auto_mute_mode=='normal'&&after.policy.skip_ads=='1'&&after.policy.auto_play=='1'&&after.statistics===true&&after.id===id,'factory reset without losing consent/identity');
+ let undo=A.run(q.state,['settings-undo',id,ver(q.state)],c,null);assert(A.project(undo.state).devices[0].policy.auto_mute_mode=='aggressive','Undo restores prior custom behavior');
+});
+check('Undo independent schedule/statistics under named profile without changing profile-owned behavior',()=>{
+ let a=act(['profiles-assign',ver(s),id,s.order[0]]).state,before=A.project(a).devices[0];
+ let q=A.run(a,['settings-schedule',id,ver(a),json_dumps({enabled:true,windows:[{days:1,start:0,end:60}]})],cfg,null);
+ assert(q.result.settings.undo_available&&A.project(q.state).devices[0].schedule.enabled,'bound schedule changed');
+ let u=A.run(q.state,['settings-undo',id,ver(q.state)],cfg,null),v=A.project(u.state).devices[0];
+ assert(!v.schedule.enabled&&S.bytes(v.policy)===S.bytes(before.policy)&&!u.result.settings.undo_available,'undo schedule only');
+ let wanted=before.statistics?'0':'1',z=A.run(u.state,['policy-set',id,ver(u.state),'statistics',wanted],cfg,null);
+ let back=A.run(z.state,['settings-undo',id,ver(z.state)],cfg,null),restored=A.project(back.state).devices[0];
+ assert(restored.statistics===before.statistics&&S.bytes(restored.policy)===S.bytes(before.policy),'undo consent only');
+ assert(A.run(back.state,['profiles-list'],cfg,null).result.bindings[0].profile_id===s.order[0],'profile binding retained');
+ throws(()=>A.run(back.state,['settings-reset',id,ver(back.state)],cfg,null),'PROFILE_MANAGED');
+});
+check('Stopped backup refuses stale authority after committed UCI TV addition, then captures synchronized inventory',()=>{
+ let x=base(),newRaw=raw+"config device 'second'\n option screen_id 'AnotherScreen_456'\n option name 'Second TV'\n",parsed=parse_raw(newRaw);
+ x.context.config=()=>newRaw;x.context.guard=(j)=>j.config===S.hash(newRaw);x.context.capture=newRaw;
+ throws(()=>backup(x.io,x.context,'create',['absent'],()=>fresh),'CONFIG_CHANGED');
+ assert(x.io.read(S.BAK)==null,'no stale backup written');
+ let plan=A.reconcile(s,parsed.cfg,parsed.sections,()=>null);
+ assert(plan.changed&&length(plan.state.authority.devices)==2,'committed second TV');
+ S.transact(x.io,'management',[S.entry(x.io,S.M,S.bytes(plan.state)),S.entry(x.io,S.R,S.bytes(plan.snapshot))],x.context);
+ assert(backup(x.io,x.context,'create',['absent'],()=>fresh).devices===2,'backup current inventory');
+ let saved=json(x.io.read(S.BAK));assert(saved.config_digest===S.hash(newRaw)&&length(keys(saved.stats))===2,'exact new config and both TV rows');
+ x.io.save(S.R,'corrupt');throws(()=>backup(x.io,x.context,'preview',[],()=>fresh),'DIGEST_MISMATCH');
 });
 if(ARGV[0])check('real filesystem 0600 exclusive staging/rename/read-back & refusal for symlinks',()=>{
  let io=S.store_at(ARGV[0],fs.stat('/proc/self').uid,()=>true,false);

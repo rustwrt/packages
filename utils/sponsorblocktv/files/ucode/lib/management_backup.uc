@@ -3,7 +3,8 @@
 // Do not overwrite generic UCI; require exact current pairing/config capture.
 'use strict';
 import {M,R,J,BAK,hash,bytes,entry,max,transact,recover} from './management_storage.uc';
-import {validate,project,inc,model} from './management_model.uc';
+import {validate,project,inc,model,reconcile} from './management_model.uc';
+import {parse_raw} from './restore_codec.uc';
 import {strict_json} from './authority_json.uc';
 import {validate_stats} from './config.uc';
 import {sha256_hex} from './util.uc';
@@ -21,6 +22,11 @@ function validate_bundle(b){
 function dispatch(io,ctx,op,args,uuid){
  if(!ctx.stopped())die('STOP_REQUIRED');if(op=='recover'){if(io.read(J)==null)return {status:'no-journal'};recover(io,ctx);return {status:'restored'};}
  if(io.read(J)!=null)die('RECOVERY_REQUIRED');let raw=io.read(M),s=strict_json(raw,max(M)),stored=io.read(BAK),revision=hash(stored),conf=ctx.config();
+ // A stopped service can have committed UCI edits awaiting next startup.
+ // A backup must never bind the NEW config digest to an OLD TV registry.
+ let parsed=parse_raw(conf),plan=reconcile(s,parsed.cfg,parsed.sections,()=>die('CONFIG_CHANGED'));
+ if(plan.changed)die('CONFIG_CHANGED');
+ if(io.read(R)!==bytes(project(s)))die('DIGEST_MISMATCH');
  if(op=='create'){let want=args[0]??'absent';if(want!=revision)return {status:'backup-changed'};let st={};
   for(let k in ids(s))st[k]=io.read(stats(k));let b=validate_bundle({schema:4,mode:'local-private',created_at:time(),config_digest:hash(conf),state:s,stats:st});
   if(ctx.config()!==conf||io.read(M)!==raw)die('CONFIG_CHANGED');io.save(BAK,bytes(b));return {status:'created',devices:length(s.authority.devices)};}
@@ -32,7 +38,12 @@ function dispatch(io,ctx,op,args,uuid){
  // effect of a snapshot restore. Different paired inventory needs a future,
  // explicit merge with UCI writer fencing, not an unsafe raw file replace.
  if(bytes(ids(s))!==bytes(ids(b.state)))return {status:'config-changed'};
- let old=project(s),t=b.state,a=t.authority;delete a.runtime_digest;
+ let old=project(s),t=b.state,a=t.authority;
+ if('whitelist_uci_digest' in s){
+  if('whitelist_uci_digest' in t&&t.whitelist_uci_digest!==s.whitelist_uci_digest)return {status:'config-changed'};
+  t.whitelist_uci_digest=s.whitelist_uci_digest;
+ }
+ delete a.runtime_digest;
  a.revision=inc(old.revision);a.previous_digest=old.digest;let next=model.seal(a);
  t.authority=next.authority;t.version=inc(s.version);
  let entries=[];for(let k in ids(t)){if(io.read(stats(k))!==b.stats[k])push(entries,entry(io,stats(k),b.stats[k]));

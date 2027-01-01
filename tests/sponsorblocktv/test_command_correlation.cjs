@@ -33,6 +33,7 @@ async function run(responses,{action='pause',device=id,legacyResult={accepted:tr
  assert.equal(commandReply({code:0,stdout:'{"legacy_before_send":true,"extra":1}'}),null);
  let r=await run([accepted,status('pending'),status('pending'),status('sent')]);
  assert.deepEqual(r.result,success);assert.equal(r.pending,1);assert.equal(r.legacyCalls.length,0);
+ r=await run([error('DRY_RUN_ACTIVE')]);assert.deepEqual(r.result,{kind:'warning',message:'Stop Dry Run before sending a TV command.'});assert.equal(r.legacyCalls.length,0);assert.equal(r.pending,0);
  // Shared status and another tab's later command cannot complete Pause.
  for(const stale of [status('sent',next),status('sent',old),ok({connection:'connected',command_pending:false,command_status:'sent'}),ok({command_id:ticket,state:'unexpected'}),error('NOT_FOUND')]){
   r=await run([accepted,stale]);assert.deepEqual(r.result,uncertain);assert.equal(r.legacyCalls.length,0);
@@ -66,9 +67,12 @@ async function run(responses,{action='pause',device=id,legacyResult={accepted:tr
  assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-command send *'],['exec']);
  assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command send *'],undefined);
  assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-command snooze *'],['exec']);assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command snooze *'],undefined);
+ assert.deepEqual(acl.read.file['/usr/sbin/sponsorblocktv-command dry-run-status *'],['exec']);
+ for(const op of ['dry-run-start','dry-run-stop']){assert.deepEqual(acl.write.file['/usr/sbin/sponsorblocktv-command '+op+' *'],['exec']);assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command '+op+' *'],undefined);}
+ assert.equal(acl.write.file['/usr/sbin/sponsorblocktv-command dry-run-status *'],undefined);
  assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command *'],undefined);
  assert.equal(acl.write.file['/usr/sbin/sponsorblocktv-command *'],undefined);
- assert(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8').includes('sponsorblocktv (>=0.2.0-r36)'));
+ assert(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8').includes('sponsorblocktv (>=0.2.0-r37)'));
  const viRecipe=fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/Makefile'),'utf8');
  const uiRecipe=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8');
  const minUi=viRecipe.match(/luci-app-sponsorblocktv \(>=0\.2\.0-r(\d+)\)/);

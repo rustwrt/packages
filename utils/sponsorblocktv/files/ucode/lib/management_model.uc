@@ -6,7 +6,8 @@
 import {make_model,behavior,schedule,same,BEHAVIOR} from './portable_authority.uc';
 import {strict_json} from './authority_json.uc';
 import {name_key} from './profile_name.uc';
-import {json_dumps,md5_hex} from './util.uc';
+import {json_dumps,md5_hex,sha256_hex} from './util.uc';
+import {valid_id,valid_video} from './channel-identity.uc';
 import {VALID_CATEGORIES,initial_policy,valid_policy_value,sync_audio_policy,sync_category_policy} from './config.uc';
 
 function id(s){return type(s)=='string'&&!!match(s,/^[0-9a-f]{32}$/);}
@@ -27,7 +28,9 @@ function registry_inspect(raw){
 }
 const model=make_model({inspect_registry:registry_inspect,parse_policy:(raw)=>strict_json(raw,4096)});
 function validate(env){
- shape(env,['schema','epoch','version','authority','order','undo']);
+ let owned=type(env)=='object'&&('whitelist_uci_digest' in env);
+ shape(env,owned?['schema','epoch','version','authority','order','undo','whitelist_uci_digest']:['schema','epoch','version','authority','order','undo']);
+ if(owned&&(type(env.whitelist_uci_digest)!='string'||!match(env.whitelist_uci_digest,/^[0-9a-f]{64}$/)))die('INVALID_AUTHORITY');
  if(env.schema!==2||!id(env.epoch)||!rev(env.version)||type(env.undo)!='object')die('INVALID_AUTHORITY');
  let a=model.validate_authority(env.authority),reg=json(a.registry);
  perm(env.order,reg.profiles);
@@ -56,7 +59,7 @@ function run(input,args,cfg,newid){
   let sched=find(a.schedules,t.id).schedule;
   // schedule_status.paused is a runtime observation; never invent its value.
   return {revision:s.epoch+':'+s.version,profiles:[],schedule:sched,
-    schedule_status:{enabled:sched.enabled,valid:true,paused:null},undo_available:s.undo[t.id]!=null};
+    schedule_status:{enabled:sched.enabled,valid:true,paused:null},undo_available:s.undo[t.id]!=null&&(t.selected==null||same(s.undo[t.id].custom,t.custom))};
  }
  function list(){
   let rows=[],bindings=[];
@@ -92,15 +95,22 @@ function run(input,args,cfg,newid){
   if(op=='settings-schedule'){arity(4);row.schedule=schedule(strict_json(args[3],4096),false);}
   else if(op=='policy-set'&&args[3]=='statistics'){arity(5);if(index(['0','1'],args[4])<0)die('INVALID_ARGUMENT');t.statistics=args[4]=='1';}
   else{
-   if(t.selected!=null)die('PROFILE_MANAGED');
-   if(op=='settings-undo'){arity(3);let u=s.undo[t.id];if(!u)die('NOT_FOUND');t.custom=u.custom;t.statistics=u.statistics;row.schedule=u.schedule;}
-   else if(op=='settings-reset'){arity(3);let baseline=initial_policy(cfg,byid[t.id]);t.custom=fields(baseline);t.statistics=baseline.statistics=='1';row.schedule={enabled:false,windows:[]};}
+   if(t.selected!=null&&op!='settings-undo')die('PROFILE_MANAGED');
+   if(op=='settings-undo'){arity(3);let u=s.undo[t.id];if(!u)die('NOT_FOUND');
+    // Profile assignment clears earlier Undo. While a profile is bound,
+    // only independent schedule/statistics changes can be undone.
+    if(t.selected!=null&&!same(u.custom,t.custom))die('PROFILE_MANAGED');
+    if(t.selected==null)t.custom=u.custom;t.statistics=u.statistics;row.schedule=u.schedule;}
+   else if(op=='settings-reset'){arity(3);
+    // A reset is factory automation defaults, not the original migrated
+    // UCI overrides. Preserve independent statistics consent and counters.
+    let baseline=initial_policy({},{});t.custom=fields(baseline);row.schedule={enabled:false,windows:[]};}
    else if(op=='policy-category'){arity(6);let cat=args[3],from=args[4],to=args[5];if(index(VALID_CATEGORIES,cat)<0||index(['auto','ignore','mark'],from)<0||index(['auto','ignore','mark'],to)<0)die('INVALID_ARGUMENT');
     if(t.custom.skip_sponsorblock!='1')die('CONFLICT');let mode=split(t.custom.segment_category_modes,',');let i=index(VALID_CATEGORIES,cat);if(mode[i]!=cat+':'+from&&mode[i]!=cat+':'+to)die('CONFLICT');mode[i]=cat+':'+to;t.custom.segment_category_modes=join(',',mode);}
    else{arity(5);let k=args[3],v=args[4];if(!valid_policy_value(k,v,false))die('INVALID_ARGUMENT');let p=public_policy(reg,t),diff={};diff[k]=v;
     if(k=='mute_ads'||k=='auto_mute_mode')sync_audio_policy(p,diff);else if(k=='skip_categories'||k=='segment_category_modes')sync_category_policy(p,diff,k=='skip_categories');else p[k]=v;t.custom=fields(p);}
   }
-  changed=!same(prior,current(s,reg,t));if(changed){if(op=='settings-undo')delete s.undo[t.id];else s.undo[t.id]=prior;}status='saved';
+  changed=!same(prior,current(s,reg,t));if(op=='settings-undo'){delete s.undo[t.id];changed=true;}else if(changed)s.undo[t.id]=prior;status='saved';
  }else die('UNSUPPORTED');
  changed=changed||before!==json_dumps(reg);
  if(changed){a.registry=json_dumps(reg);s.version=inc(s.version);delete a.runtime_digest;
@@ -122,8 +132,23 @@ function seed_registry(cfg){
  let tvs=map(cfg.devices,(d)=>{let v=initial_policy(cfg,d);return {id:md5_hex(d.screen_id),custom:fields(v),statistics:v.statistics=='1',selected:null};});
  return json_dumps({schema:1,templates_seeded:true,revision:0,profiles:ps,tvs});
 }
-// UCI is the single writer for inventory/global transport + exclusions; its
-// derived projection in management is never an independently writable API.
+function whitelist_source(sections){
+ let channel=[],video=[],seen={};
+ function cmpid(x,y){return x.id<y.id?-1:x.id>y.id?1:0;}
+ for(let v in sections){if(v.type!='whitelist')continue;let k=v.options.kind??'channel',key=v.options.id;
+  if(index(['channel','video'],k)<0||v.lists.kind!=null||v.lists.id!=null||v.lists.name!=null||seen[k+':'+key])die('INVALID_WHITELIST');
+  seen[k+':'+key]=true;push(k=='channel'?channel:video,{id:key,name:v.options.name??''});}
+ sort(channel,cmpid);sort(video,cmpid);
+ return {channel,video,digest:sha256_hex(json_dumps({channel,video}))};
+}
+function whitelist_entries(a){return [...map(a.channel_whitelist,(r)=>({kind:'channel',id:r.id,name:r.name})),...map(a.video_whitelist,(r)=>({kind:'video',id:r.id,name:r.name}))];}
+function whitelist_guard(input,sections){
+ let src=whitelist_source(sections);
+ if('whitelist_uci_digest' in input&&input.whitelist_uci_digest!==src.digest)die('WHITELIST_UCI_CHANGED');
+ return src;
+}
+// UCI owns transport/global configuration/TV inventory; original whitelist
+// rows are a read-only migration source once Backend first writes whitelist.
 function reconcile(input,cfg,sections,check_new){
  let old=project(input),s=clone(input),a=s.authority,r=json(a.registry);
  let names={},dev=[],ids={};for(let v in sections)names[v.name]=v.options.name_source;
@@ -135,10 +160,8 @@ function reconcile(input,cfg,sections,check_new){
   push(dev,{id:k,screen_id:d.screen_id,name:d.name||'TV',name_source:index(['youtube','generic','default','custom','discovered','unknown'],src)>=0?src:'unknown',offset_ms:d.offset??0});
  }
  function cmpid(x,y){return x.id<y.id?-1:x.id>y.id?1:0;}sort(dev,cmpid);sort(a.schedules,cmpid);
- let ch=[],vid=[],seen={};for(let v in sections){if(v.type!='whitelist')continue;let k=v.options.kind??'channel',key=v.options.id;
-  if(index(['channel','video'],k)<0||v.lists.kind!=null||v.lists.id!=null||v.lists.name!=null||seen[k+':'+key])die('INVALID_WHITELIST');
-  seen[k+':'+key]=true;push(k=='channel'?ch:vid,{id:key,name:v.options.name??''});}
- sort(ch,cmpid);sort(vid,cmpid);a.devices=dev;a.channel_whitelist=ch;a.video_whitelist=vid;
+ let src=whitelist_guard(input,sections);a.devices=dev;
+ if(!('whitelist_uci_digest' in input)){a.channel_whitelist=src.channel;a.video_whitelist=src.video;}
  if(!same(r,json(a.registry)))a.registry=json_dumps(r);
  if(same(a,input.authority))return {changed:false,state:input,snapshot:null};
  s.version=inc(s.version);delete a.runtime_digest;let pair=model.seal(a);
@@ -146,9 +169,53 @@ function reconcile(input,cfg,sections,check_new){
  if(dirty){a.revision=inc(old.revision);a.previous_digest=old.digest;pair=model.seal(a);}
  s.authority=pair.authority;validate(s);return {changed:true,state:s,snapshot:dirty?pair.snapshot:null};
 }
+function whitelist(input,args,sections){
+ validate(input);let old=project(input),s=clone(input),a=s.authority,token=s.epoch+':'+s.version,op=args[0],src=whitelist_guard(input,sections);
+ if(op=='whitelist-list'){
+  if(length(args)!=1)die('INVALID_ARGUMENT');
+  return {changed:false,result:{revision:token,entries:whitelist_entries(a)}};
+ }
+ let replace_row=op=='whitelist-replace';
+ if(index(['whitelist-add','whitelist-update','whitelist-delete','whitelist-replace'],op)<0||length(args)!=(replace_row?7:op=='whitelist-delete'?4:5))die('INVALID_ARGUMENT');
+ let requested=args[1];if(type(requested)!='string'||!match(requested,/^[0-9a-f]{32}:[1-9][0-9]{0,19}$/))die('CONFLICT');
+ let kind=args[replace_row?4:2],key=args[replace_row?5:3],name=args[replace_row?6:4],video=kind=='video';
+ if(index(['channel','video'],kind)<0||!(video?valid_video(key):valid_id(key)))die('INVALID_ARGUMENT');
+ if(op!='whitelist-delete'&&(type(name)!='string'||!length(name)||length(name)>200||match(name,/[[:cntrl:]]/)))die('INVALID_ARGUMENT');
+ let field=video?'video_whitelist':'channel_whitelist',rows=a[field],prior=find(rows,key),entry=prior?{kind,id:key,name:prior.name}:null,changed=false;
+ // A lost reply may be retried using its original revision. Confirm an
+ // already-existing exact entry without ever mutating a stale generation.
+ if(requested!==token&&!(op=='whitelist-add'&&prior))die('CONFLICT');
+ if(op=='whitelist-add'){
+  if(!prior){if(length(a.channel_whitelist)+length(a.video_whitelist)>=1024)die('CAPACITY_LIMIT');push(rows,{id:key,name});entry={kind,id:key,name};changed=true;}
+ }else if(replace_row){
+  let old_kind=args[2],old_key=args[3],old_video=old_kind=='video';
+  if(index(['channel','video'],old_kind)<0||!(old_video?valid_video(old_key):valid_id(old_key)))die('INVALID_ARGUMENT');
+  let old_field=old_video?'video_whitelist':'channel_whitelist',existing=find(a[old_field],old_key);
+  if(!existing)die('NOT_FOUND');
+  if(old_kind===kind&&old_key===key){
+   if(existing.name!==name){existing.name=name;changed=true;}entry={kind,id:key,name:existing.name};
+  }else{
+   if(prior)die('DUPLICATE_ENTRY');
+   a[old_field]=filter(a[old_field],(r)=>r.id!==old_key);
+   push(a[field],{id:key,name});entry={kind,id:key,name};changed=true;
+  }
+ }else if(op=='whitelist-update'){
+  if(!prior)die('NOT_FOUND');if(prior.name!==name){prior.name=name;entry={kind,id:key,name};changed=true;}
+ }else if(prior){a[field]=filter(rows,(r)=>r.id!==key);changed=true;entry=null;}
+ if(!changed)return {changed:false,result:{status:'unchanged',revision:token,entry}};
+ sort(a.channel_whitelist,(x,y)=>x.id<y.id?-1:x.id>y.id?1:0);sort(a.video_whitelist,(x,y)=>x.id<y.id?-1:x.id>y.id?1:0);
+ // Freeze the exact imported UCI whitelist projection. No UCI writes,
+ // no app Save & Apply, and never another writer to these same rules.
+ s.whitelist_uci_digest=src.digest;s.version=inc(s.version);delete a.runtime_digest;
+ let pair=model.seal(a),dirty=!same(old.channel_whitelist,pair.snapshot.channel_whitelist)||!same(old.video_whitelist,pair.snapshot.video_whitelist);
+ if(!same(old.devices,pair.snapshot.devices))die('CONFLICT');
+ if(dirty){a.revision=inc(old.revision);a.previous_digest=old.digest;pair=model.seal(a);}
+ s.authority=pair.authority;validate(s);
+ return {changed:true,state:s,snapshot:dirty?pair.snapshot:null,result:{status:'saved',revision:s.epoch+':'+s.version,entry}};
+}
 function reload_kind(previous,desired){
  if(type(previous)!='object'||type(desired)!='object'||previous.runtime_owner_schema!==1||previous.shared_profiles_schema!==2||desired.runtime_owner_schema!==1||desired.shared_profiles_schema!==2)die('INVALID_AUTHORITY');
  let a={...previous},b={...desired};delete a.video_whitelist;delete a.channel_whitelist;delete b.video_whitelist;delete b.channel_whitelist;
  return same(a,b)?'hot':'restart-required';
 }
-export {reload_kind,run,migrate,project,validate,generation,model,registry_inspect,inc,reconcile,seed_registry};
+export {whitelist,whitelist_guard,whitelist_source,reload_kind,run,migrate,project,validate,generation,model,registry_inspect,inc,reconcile,seed_registry};

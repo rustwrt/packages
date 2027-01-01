@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=36
+PKG_RELEASE:=37
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -153,6 +153,20 @@ if { [ "$$1" = upgrade ] || [ "$$2" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ];
     if /etc/init.d/sponsorblocktv running; then
         (umask 077; set -C; : > "$$was") || exit 1
     fi
+    was=/var/run/sponsorblocktv-auto-was-running
+    [ ! -L "$$was" ] || exit 1
+    if [ -e "$$was" ]; then [ -f "$$was" ] && [ "$$(stat -c '%u:%a' "$$was")" = 0:600 ] || exit 1; fi
+    rm -f "$$was" || exit 1
+    if /etc/init.d/sponsorblocktv-auto running; then
+        (umask 077; set -C; : > "$$was") || exit 1
+    fi
+elif { [ "$$1" = upgrade ] || [ "$$2" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; }; then
+    # Preserve IPK prerm evidence. For older IPK releases capture positive
+    # updater liveness if preinst runs before old prerm stops it.
+    was=/var/run/sponsorblocktv-auto-was-running
+    [ ! -L "$$was" ] || exit 1
+    if [ -e "$$was" ]; then [ -f "$$was" ] && [ "$$(stat -c '%u:%a' "$$was")" = 0:600 ] || exit 1
+    elif /etc/init.d/sponsorblocktv-auto running; then (umask 077; set -C; : > "$$was") || exit 1; fi
 fi
 exit 0
 endef
@@ -187,6 +201,22 @@ if [ "$$1" = upgrade ] || [ "$$2" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; t
         fi
         rm -f "$$was" || exit 1
     fi
+    # Updater liveness is independent of main service and autostart.
+    was=/var/run/sponsorblocktv-auto-was-running
+    [ ! -L "$$was" ] || exit 1
+    if [ -e "$$was" ]; then
+        [ -f "$$was" ] && [ "$$(stat -c '%u:%a' "$$was")" = 0:600 ] || exit 1
+        if ! /etc/init.d/sponsorblocktv-auto running; then
+            PKG_UPGRADE=0 /etc/init.d/sponsorblocktv-auto start || exit 1
+            restored=0
+            for n in 1 2 3 4 5; do
+                if /etc/init.d/sponsorblocktv-auto running; then restored=1; break; fi
+                sleep 1
+            done
+            [ "$$restored" = 1 ] || { echo 'SponsorBlockTV: previously running updater did not resume' >&2; exit 1; }
+        fi
+        rm -f "$$was" || exit 1
+    fi
 else
     if [ "$$(uci -q get sponsorblocktv.main.enabled)" = 1 ]; then
         /etc/init.d/sponsorblocktv enable >/dev/null 2>&1 || :
@@ -202,9 +232,14 @@ define Package/sponsorblocktv/prerm
 [ -n "$$IPKG_INSTROOT" ] && exit 0
 # Record running state before OpenWrt default_prerm stops the service.
 # It also disables on uninstall; never issue a duplicate stop/delete.
-rm -f /var/run/sponsorblocktv-was-running
+for was in /var/run/sponsorblocktv-was-running /var/run/sponsorblocktv-auto-was-running; do
+    [ ! -L "$$was" ] || exit 1
+    if [ -e "$$was" ]; then [ -f "$$was" ] && [ "$$(stat -c '%u:%a' "$$was")" = 0:600 ] || exit 1; fi
+    rm -f "$$was" || exit 1
+done
 if [ "$$1" = upgrade ] || [ "$$2" = upgrade ] || [ "$${PKG_UPGRADE:-0}" = 1 ]; then
-    if /etc/init.d/sponsorblocktv running; then (umask 077; touch /var/run/sponsorblocktv-was-running); fi
+    if /etc/init.d/sponsorblocktv running; then (umask 077; set -C; : > /var/run/sponsorblocktv-was-running) || exit 1; fi
+    if /etc/init.d/sponsorblocktv-auto running; then (umask 077; set -C; : > /var/run/sponsorblocktv-auto-was-running) || exit 1; fi
 elif [ "$$1" = remove ] || [ "$$2" = remove ] || [ "$${pkgname:-}" = sponsorblocktv ]; then
     /usr/sbin/sponsorblocktv-uninstall stage || { echo 'SponsorBlockTV: cannot prepare safe cleanup; data retained'; exit 1; }
 fi

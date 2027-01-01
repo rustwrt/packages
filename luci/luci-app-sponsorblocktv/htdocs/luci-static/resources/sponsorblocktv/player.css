@@ -1012,10 +1012,10 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-live-card .sbtv-time-row .sbtv-undo-actions button { width:auto!important; min-width:44px!important; min-height:44px; padding-inline:9px!important; }
 .sbtv-context-action { display:inline-flex; align-items:center; justify-content:center; gap:5px; white-space:normal; overflow-wrap:anywhere; }
 .sbtv-live-card .sbtv-whitelist-current[hidden] { display:none!important; }
-/* Compact native control, immediately after the range. Hidden capability
+/* Compact native control, after the range and its percentage. Hidden capability
  * must not leave an empty column; keep the original four-track layout then. */
 .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current:not([hidden])) {
-    grid-template-columns:44px minmax(0,1fr) 44px auto 44px!important;
+    grid-template-columns:44px minmax(0,1fr) auto 44px 44px!important;
 }
 .sbtv-live-card .sbtv-volume > .sbtv-whitelist-current {
     width:44px!important;min-width:44px!important;min-height:44px!important;
@@ -1064,18 +1064,21 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-backup-panel { display:grid; gap:10px; min-width:0; }
 .sbtv-backup-notice,.sbtv-backup-feedback { display:flex; align-items:flex-start; gap:8px; padding:10px 12px; border-inline-start:3px solid #4579b8; background:rgba(69,121,184,.09); line-height:1.4; overflow-wrap:anywhere; }
 .sbtv-backup-info { display:inline-grid; place-items:center; width:16px; height:16px; flex:0 0 16px; border:1px solid currentColor; border-radius:50%; font-weight:bold; font-size:12px; }
-.sbtv-backup-group { display:grid; gap:8px; min-width:0; padding:12px; border:1px solid rgba(128,128,128,.28); }
+.sbtv-backup-group { display:flex; flex-wrap:wrap; align-items:center; gap:12px; min-width:0; padding:12px; border:1px solid var(--sbtv-border,rgba(128,128,128,.28)); box-sizing:border-box; }
+.sbtv-backup-copy { flex:1 1 17rem; min-width:0; display:grid; gap:8px; }
 .sbtv-backup-heading strong { display:block; }
-.sbtv-backup-heading p { margin:4px 0 0; opacity:.82; line-height:1.4; }
-.sbtv-backup-actions { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:stretch; min-width:0; }
-.sbtv-backup-actions > button { min-width:0!important; width:100%!important; max-width:100%; min-height:44px!important; margin:0!important; white-space:normal; overflow-wrap:anywhere; }
+.sbtv-backup-heading p { margin:4px 0 0!important; opacity:.86; line-height:1.4; overflow-wrap:anywhere; }
+.sbtv-backup-copy > .sbtv-backup-notice { padding:6px 8px; font-size:.88em; }
+.sbtv-backup-actions { display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:stretch; flex:0 1 19rem; width:100%; max-width:19rem; min-width:0; box-sizing:border-box; }
+.sbtv-backup-actions > button { display:inline-flex!important; align-items:center; justify-content:center; min-width:0!important; width:100%!important; max-width:100%; min-height:44px!important; height:auto!important; margin:0!important; padding:8px 12px!important; box-sizing:border-box!important; font-size:.9rem!important; line-height:1.25!important; white-space:normal!important; overflow-wrap:anywhere; }
+.sbtv-backup-group > .sbtv-backup-feedback { flex:0 0 100%; box-sizing:border-box; }
 .sbtv-backup-actions > button[data-recovery] { grid-column:1/-1; }
 .sbtv-backup-panel [hidden] { display:none !important; }
 .sbtv-backup-feedback[data-kind="success"] { border-inline-start-color:#368f52; background:rgba(54,143,82,.09); }
 .sbtv-backup-feedback[data-kind="warning"] { border-inline-start-color:#b98720; background:rgba(185,135,32,.10); }
 .sbtv-backup-feedback[data-kind="error"] { border-inline-start-color:#b44a4a; background:rgba(180,74,74,.09); }
 .sbtv-backup-notice[data-kind=warning] { border-inline-start-color:#b98720; background:rgba(185,135,32,.10); }
-@media(max-width:480px){.sbtv-backup-group{padding:10px;}}
+@media(max-width:480px){.sbtv-backup-group{padding:10px;}.sbtv-backup-actions{flex-basis:100%;}}
 
 .sbtv-profile-row .sbtv-profile-actions,.sbtv-profile-row .sbtv-profile-save,.sbtv-profile-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; margin-top:8px; }
 .sbtv-profile-row .sbtv-profile-actions select,.sbtv-profile-row .sbtv-profile-save input { flex:1 1 160px; min-width:0; max-width:100%; }
@@ -1360,19 +1363,80 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     background:var(--sbtv-soft);padding-inline:8px;
 }
 .sbtv-global-profiles .sbtv-profile-list-row {padding-inline:8px;}
+/* Native LuCI measures action divs and assigns inline widths to their
+ * table cells. Keep one intrinsic action cluster; a wrapped measurement
+ * must never make Delete fall onto its own line on later renders/resizes. */
+#cbi-sponsorblocktv-device .cbi-section-actions {
+    width:1%!important;min-width:0!important;white-space:nowrap;text-align:end!important;
+}
+/* Material's tablet layout turns native table rows into flex rows at
+ * 1152px. A 1% action cell must not shrink independently of the fixed
+ * buttons: reserve the cluster's intrinsic width, letting the row wrap. */
+#cbi-sponsorblocktv-device .cbi-section-table-row > .td.cbi-section-actions {
+    flex:0 0 auto!important;width:max-content!important;min-width:max-content!important;
+    max-width:100%;box-sizing:border-box;
+}
 #cbi-sponsorblocktv-device .cbi-section-actions > div,
-.sbtv-global-profiles .sbtv-profile-row-actions {display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;}
+.sbtv-global-profiles .sbtv-profile-row-actions {
+    display:inline-flex!important;justify-content:flex-end;align-items:center;
+    flex-wrap:nowrap!important;gap:6px;min-width:0;width:max-content;
+    margin-inline-start:auto;white-space:nowrap;
+}
 #cbi-sponsorblocktv-device .cbi-section-actions > div > button,
-.sbtv-global-profiles .sbtv-profile-row-actions > button {margin:0!important;min-height:40px;white-space:nowrap;box-sizing:border-box;}
+.sbtv-global-profiles .sbtv-profile-row-actions > button {
+    flex:0 0 auto!important;display:inline-flex!important;align-items:center;justify-content:center;
+    box-sizing:border-box;margin:0!important;padding:0 8px!important;
+    width:76px!important;min-width:76px!important;min-height:40px!important;height:40px!important;
+    white-space:nowrap;line-height:1.2!important;overflow:visible;text-overflow:clip;
+    font-family:inherit!important;font-size:13px!important;font-weight:500!important;
+}
 #cbi-sponsorblocktv-device .cbi-section-actions > div > .drag-handle,
-.sbtv-global-profiles .sbtv-profile-drag {min-width:40px;text-align:center;cursor:move;user-select:none;-webkit-user-select:none;}
+.sbtv-global-profiles .sbtv-profile-row-actions > button.sbtv-profile-drag {
+    flex:0 0 40px!important;width:40px!important;min-width:40px!important;padding:0!important;
+    text-align:center;cursor:move;user-select:none;-webkit-user-select:none;
+}
+#cbi-sponsorblocktv-device .cbi-section-actions .drag-handle:not(:disabled),
+.sbtv-global-profiles .sbtv-profile-drag:not(:disabled) {
+    color:var(--text-color-high,var(--text,currentColor))!important;
+    background:var(--default-btn-background,var(--sbtv-soft))!important;
+    border-color:var(--border-color-high,var(--sbtv-border))!important;
+}
+/* Use the Profiles outline Edit treatment in both lists, instead of
+ * Bootstrap's native filled table Edit button. Theme still owns radius. */
+#cbi-sponsorblocktv-device .cbi-section-actions .cbi-button-edit:not(:disabled),
+.sbtv-global-profiles .sbtv-profile-row-actions .cbi-button-edit:not(:disabled) {
+    color:var(--primary-color-high,var(--sbtv-action-solid,#1769b0))!important;
+    background:var(--default-btn-background,var(--sbtv-info-surface))!important;
+    border-color:currentColor!important;
+}
 .sbtv-global-profiles .sbtv-profile-drag:not(:disabled) {touch-action:none;}
 .sbtv-global-profiles .sbtv-profile-drag[aria-pressed=true] {outline:2px solid var(--sbtv-info,#3479bc);outline-offset:1px;background:var(--sbtv-selected);}
-@media(max-width:600px){
-  #cbi-sponsorblocktv-device .cbi-section-actions > div > button,
-  .sbtv-global-profiles .sbtv-profile-row-actions > button {min-height:44px;}
-  #cbi-sponsorblocktv-device .cbi-section-actions > div > .drag-handle,
-  .sbtv-global-profiles .sbtv-profile-drag {min-width:44px;}
+@media(max-width:720px){
+    /* Use the full row for actions on narrow screens even when a theme
+     * uses device-width rather than CSS viewport breakpoints. */
+    #cbi-sponsorblocktv-device .cbi-section-table,
+    #cbi-sponsorblocktv-device .cbi-section-table > tbody {
+        display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;
+    }
+    #cbi-sponsorblocktv-device .cbi-section-table > thead {display:none!important;}
+    #cbi-sponsorblocktv-device .cbi-section-table-row:not(.placeholder) {
+        display:flex!important;flex-wrap:wrap;min-width:0;align-items:flex-start;
+    }
+    #cbi-sponsorblocktv-device .cbi-section-table-row:not(.placeholder) > .td:not(.cbi-section-actions) {
+        display:block;flex:1 1 45%;min-width:0;max-width:100%;box-sizing:border-box;
+        text-align:start;white-space:normal;overflow-wrap:anywhere;
+    }
+    #cbi-sponsorblocktv-device .cbi-section-table-row > .td:not(.cbi-section-actions)[data-title]::before {
+        content:attr(data-title);display:block;font-weight:600;white-space:normal;
+    }
+    #cbi-sponsorblocktv-device .cbi-section-table-row > .td.cbi-section-actions {
+        display:block!important;flex:0 0 100%!important;width:100%!important;min-width:0!important;max-width:100%;
+        box-sizing:border-box;text-align:end!important;overflow:visible;
+    }
+    #cbi-sponsorblocktv-device .cbi-section-actions > div > button,
+    .sbtv-global-profiles .sbtv-profile-row-actions > button {min-height:44px!important;height:44px!important;}
+    #cbi-sponsorblocktv-device .cbi-section-actions > div > .drag-handle,
+    .sbtv-global-profiles .sbtv-profile-row-actions > button.sbtv-profile-drag {flex-basis:44px!important;width:44px!important;min-width:44px!important;}
 }
 #cbi-sponsorblocktv-device .cbi-section-actions .cbi-button-remove:not(:disabled),
 .sbtv-global-profiles .sbtv-profile-row-actions .cbi-button-remove:not(:disabled),
@@ -1488,21 +1552,91 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-backup-message p{margin:6px 0 0!important;line-height:1.45;font-size:.9em;}
 .sbtv-backup-feedback[data-kind=busy]{align-items:center;}
 
+
+/* Profile create/edit and the TV's effective automation view use the same
+ * compact hierarchy. Accent denotes a selected policy/scope, not success. */
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-card {
+    display:block;min-width:0;box-sizing:border-box;
+    margin:0 0 12px;padding:12px;
+    border:1px solid var(--sbtv-border);background:var(--sbtv-soft);
+}
+.sbtv-profile-editor .sbtv-profile-identity {
+    border-inline-start:3px solid var(--sbtv-action-solid);
+    background:var(--sbtv-info-surface);
+}
+.sbtv-profile-identity > label {
+    display:grid!important;gap:6px;width:100%!important;min-width:0;margin:0!important;
+}
+.sbtv-profile-editor .sbtv-profile-identity input {
+    margin:0!important;width:100%!important;min-height:44px;box-sizing:border-box;
+}
+.sbtv-profile-editor .sbtv-profile-scope {
+    border-block-start:1px solid var(--sbtv-border);
+    margin-block-start:8px;padding-block-start:8px;opacity:1;
+}
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-card-heading {
+    font:inherit!important;font-weight:650!important;line-height:1.35!important;
+    margin:0!important;padding:0 0 8px!important;border-bottom:1px solid var(--sbtv-border);
+}
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-controller {
+    border-inline-start:3px solid var(--sbtv-action-solid);
+}
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-card .sbtv-policy-row {
+    background:transparent;padding-inline:0!important;
+}
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-card > .sbtv-policy-row:last-child {
+    border-block-end:0;padding-block-end:0;
+}
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-controller > .sbtv-mode-fieldset {
+    border:0;padding-block-start:0;
+}
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-mode-segments {
+    box-sizing:border-box;padding:3px;border:1px solid var(--sbtv-border);
+    background:var(--sbtv-info-surface);gap:4px;
+}
+:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-mode-description {
+    line-height:1.4;opacity:.9;margin-block-start:2px;
+}
+.sbtv-profile-editor .sbtv-profile-audio-group {
+    margin-block-start:12px;padding-block-start:4px;
+}
+.sbtv-profile-editor .sbtv-profile-audio-group > .sbtv-profile-suboption {
+    padding:6px 8px;margin-block-start:6px;
+}
+.sbtv-profile-editor .sbtv-profile-segments:has(> .sbtv-policy-row input[role=switch]:checked) {
+    border-inline-start-color:var(--sbtv-green-solid);
+    background:var(--sbtv-good-surface);
+}
+.sbtv-profile-editor .sbtv-profile-categories > summary {
+    min-height:44px;display:flex;align-items:center;gap:6px;cursor:pointer;
+}
+.sbtv-profile-editor .sbtv-profile-categories > summary::before {
+    content:'';width:7px;height:7px;flex:none;border-right:2px solid currentColor;
+    border-bottom:2px solid currentColor;transform:rotate(-45deg);
+}
+.sbtv-profile-editor .sbtv-profile-categories[open] > summary::before {transform:rotate(45deg);}
+@media(max-width:480px) {
+    :is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-card {padding:9px;margin-block-end:8px;}
+    :is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-mode-segments {padding:2px;gap:3px;}
+}
+
 /* Settings and whitelist: keep native LuCI controls, tabs and validation.
  * Only decorate this application's sections, never the host theme globally. */
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu {
-    display:flex!important;flex-wrap:wrap;align-items:stretch;gap:4px;
-    padding:4px!important;margin:0 0 14px!important;
+    display:flex!important;flex-wrap:nowrap;align-items:stretch;gap:0;
+    width:fit-content;max-width:100%;box-sizing:border-box;
+    padding:3px!important;margin:0 0 14px!important;
     background:var(--sbtv-soft);border:1px solid var(--sbtv-border);
 }
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu li {
-    flex:1 1 110px;display:flex;min-width:0;margin:0!important;padding:0!important;
-    border:0!important;background:transparent!important;
+    flex:0 1 auto;display:flex;min-width:0;margin:0!important;padding:0!important;
+    border:0!important;background:transparent!important;box-sizing:border-box;
 }
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu li + li {border-inline-start:1px solid var(--sbtv-border)!important;}
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu a {
     display:flex;align-items:center;justify-content:center;width:100%;
-    text-align:center;min-height:44px;padding:8px;box-sizing:border-box;
-    background:transparent!important;color:inherit!important;text-decoration:none;
+    text-align:center;min-height:44px;padding:8px 13px!important;box-sizing:border-box;
+    background:transparent!important;color:inherit!important;text-decoration:none;white-space:normal!important;overflow-wrap:anywhere;
 }
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu .cbi-tab a {
     background:var(--sbtv-action-solid,#1769b0)!important;color:#fff!important;font-weight:650;
@@ -1517,6 +1651,11 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-input-select {min-height:44px;max-width:100%;box-sizing:border-box;}
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-backup-panel {max-width:100%;}
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-backup-group {background:var(--sbtv-soft);}
+/* Backup is a complete card, not a native split label/field. */
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value:has(.sbtv-backup-panel) {display:block!important;padding:0!important;border:0!important;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value:has(.sbtv-backup-panel) > .cbi-value-title {display:none!important;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value:has(.sbtv-backup-panel) > .cbi-value-field {display:block!important;float:none!important;width:100%!important;max-width:100%!important;margin:0!important;padding:0!important;text-align:start!important;}
+
 .sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-add {min-height:44px;flex:0 0 auto;}
 .sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-kind {
     display:inline-block;padding:4px 8px;font-weight:600;border:1px solid var(--sbtv-border);
@@ -1536,7 +1675,9 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-whitelist-modal .sbtv-whitelist-type-help {padding:8px 10px;border-inline-start:3px solid var(--sbtv-action-solid,#1769b0);background:var(--sbtv-info-surface,rgba(69,121,184,.09));}
 .sbtv-whitelist-modal .cbi-value-field > select,.sbtv-whitelist-modal .cbi-value-field > input {width:100%!important;min-height:44px!important;}
 @media(max-width:520px){
-    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu li {flex-basis:85px;}
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu {width:100%;}
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu li {flex:1 1 0;}
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-tabmenu a {padding:6px 7px!important;}
     .sbtv-page #cbi-sponsorblocktv-sponsorblocktv .cbi-value:not(.td) {padding:12px 2px!important;}
     .sbtv-page #cbi-sponsorblocktv-whitelist .table .td {padding:6px!important;}
 }
@@ -1596,3 +1737,51 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-current-whitelist-details p {margin:4px 0 0;line-height:1.4;}
 .sbtv-whitelist-current-id {font-size:.88em;overflow-wrap:anywhere;}
 @media(forced-colors:active){.sbtv-current-whitelist-choices > button[aria-pressed=true]{background:Highlight!important;color:HighlightText!important;border:2px solid Highlight!important;forced-color-adjust:none;}}
+
+
+/* Same compact list Add action in every section, including quiet-hour rows.
+ * Theme colors and radius remain native, with no external icon resources. */
+.sbtv-page .sbtv-list-add, .sbtv-policy-modal .sbtv-list-add, .sbtv-global-profiles .sbtv-list-add {
+    display:inline-flex!important;align-items:center;justify-content:center;
+    gap:6px;box-sizing:border-box;min-height:44px!important;
+    margin:0!important;padding:8px 12px!important;
+    font-size:.9rem!important;font-weight:500;line-height:1.25!important;
+    white-space:nowrap!important;overflow-wrap:normal!important;
+}
+.sbtv-list-add-icon {position:relative;display:inline-block;flex:0 0 16px;width:16px;height:16px;color:inherit;}
+.sbtv-list-add-icon::before,.sbtv-list-add-icon::after {content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);box-sizing:border-box;}
+.sbtv-list-add-icon::before {width:12px;border-top:2px solid currentColor;}
+.sbtv-list-add-icon::after {height:12px;border-left:2px solid currentColor;}
+
+.sbtv-profile-list-row.sbtv-reorder-shift,
+#cbi-sponsorblocktv-device tr.sbtv-reorder-shift {transition:transform 160ms ease-out;}
+.sbtv-profile-list-row.sbtv-reorder-moving,
+#cbi-sponsorblocktv-device tr.sbtv-reorder-moving {
+    position:relative;z-index:2;transition:none!important;outline:1px solid var(--sbtv-border);
+    box-shadow:0 3px 9px rgba(0,0,0,.16);background:var(--background-color,var(--sbtv-soft));
+    cursor:grabbing;will-change:transform;
+}
+#cbi-sponsorblocktv-device .drag-handle {touch-action:none;}
+@media(prefers-reduced-motion:reduce){
+    .sbtv-profile-list-row.sbtv-reorder-shift,
+    #cbi-sponsorblocktv-device tr.sbtv-reorder-shift {transition:none!important;}
+}
+
+/* Explicit active/unknown Dry Run state; never imply a real command. */
+.sbtv-dry-run-badge,.sbtv-dry-run-state[data-kind=warning] {border:1px solid var(--sbtv-attention,#b8860b);background:var(--sbtv-warn-surface,rgba(184,134,11,.10));font-weight:600;}
+.sbtv-dry-run-badge[hidden] {display:none!important;}
+.sbtv-dry-run-events {max-height:15rem;overflow:auto;}
+.sbtv-diagnostic-debug .sbtv-dev-actions {flex-wrap:wrap;}
+
+
+/* Authoritative whitelist list: native theme table surface, compact actions. */
+.sbtv-whitelist-row-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;min-width:0;}
+.sbtv-whitelist-row-actions button {margin:0!important;min-height:44px;white-space:normal!important;}
+.sbtv-whitelist-content {min-width:0;max-width:100%;}
+.sbtv-whitelist-content > button {min-height:44px;}
+.sbtv-current-whitelist-choices > button {display:flex!important;align-items:center;justify-content:center;gap:6px;min-height:48px!important;padding:8px 6px!important;}
+.sbtv-current-whitelist-choices > button .sbtv-live-icon {width:18px!important;height:18px!important;flex:none;}
+.sbtv-current-whitelist-choices > button strong {min-width:0;overflow-wrap:anywhere;line-height:1.3;}
+.sbtv-current-whitelist-details strong {font-size:1rem;line-height:1.35;overflow-wrap:anywhere;}
+.sbtv-current-whitelist-details .sbtv-whitelist-current-id {font-size:.85em;}
+.sbtv-current-whitelist-modal + .sbtv-modal-footer .sbtv-live-icon {width:16px!important;height:16px!important;margin-inline-end:4px;}

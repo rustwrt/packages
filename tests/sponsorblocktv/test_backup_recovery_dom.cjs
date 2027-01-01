@@ -3,6 +3,7 @@ const fs=require('fs'),path=require('path'),assert=require('assert/strict');
 const src=fs.readFileSync(path.join(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const start=src.indexOf('backup.renderWidget=function(){'),end=src.indexOf('\n        };',start);assert(start>=0&&end>start);
 const factory=src.slice(start+'backup.renderWidget='.length,end)+'\n        }';
+const dismissHelper=src.slice(src.indexOf('function bindSafeModalDismiss('),src.indexOf('function showTVDiagnostics('));
 class El{
  constructor(tag,a={},c=[]){this.tag=tag;this.attrs=a;this.children=[];this.hidden=false;this.disabled=false;this.dataset={};this.parentNode=null;this._text='';const append=x=>Array.isArray(x)?x.forEach(append):x!=null&&this.appendChild(x);append(c);}
  set textContent(v){this._text=v;this.children=[];}get textContent(){return this._text+this.children.map(x=>x instanceof El?x.textContent:String(x)).join('');}
@@ -12,12 +13,19 @@ class El{
  click(){if(!this.disabled&&!this.hidden)return this.attrs.click?.();}
 }
 const E=(...args)=>new El(...args),tr=x=>x;
-const document={getElementById:()=>({getAttribute:()=> 'stopped'})};let state='recovery-required',calls=[],writes=[],preview=null,modal=null;
+let retainedModal=null,active=false,handlers=new Set(),observers=new Set();
+const childOf=(root,node)=>root===node||root instanceof El&&root.children.some(x=>childOf(x,node));
+const overlay={contains:owner=>childOf(retainedModal,owner),addEventListener:(k,fn)=>handlers.add(fn),removeEventListener:(k,fn)=>handlers.delete(fn)};
+const document={body:{classList:{contains:key=>active}},getElementById:id=>id==='modal_overlay'?overlay:({getAttribute:()=> 'stopped'})};
+const window={MutationObserver:class{constructor(fn){this.fn=fn;}observe(){observers.add(this);}disconnect(){observers.delete(this);}}};
+const flush=()=>[...observers].forEach(o=>o.fn());
+const escape=()=>{let prevented=false,stopped=false;for(const fn of [...handlers])fn({key:'Escape',preventDefault(){prevented=true},stopImmediatePropagation(){stopped=true}});assert(prevented&&stopped);};
+let state='recovery-required',calls=[],writes=[],preview=null,modal=null;
 const fsMock={exec:async(_,args)=>{calls.push(args[0]);if(args[0]==='restore')writes.push(args);
  const result=args[0]==='preview'&&preview?preview:{status:args[0]==='recover'?'no-journal':args[0]==='restore'?'restored':state};
  return {code:0,stdout:JSON.stringify(result)};}};
-const ui={showModal(title,children){assert(!modal);modal=E('modal',{},[title,children]);},hideModal(){modal=null;}};
-const render=new Function('E','tr','document','fs','ui','return '+factory)(E,tr,document,fsMock,ui);
+const ui={showModal(title,children){assert(!modal);modal=retainedModal=E('modal',{},[title,children]);active=true;flush();},hideModal(){modal=null;active=false;flush();}};
+const render=new Function('E','tr','document','window','fs','ui',dismissHelper+'\nreturn '+factory)(E,tr,document,window,fsMock,ui);
 const panel=render.call({readonly:false,map:{}});
 const buttons=node=>node.children.flatMap(x=>x instanceof El?[...(x.tag==='button'?[x]:[]),...buttons(x)]:[]);
 const find=name=>buttons(panel).find(b=>b.textContent===name);
@@ -36,7 +44,11 @@ const find=name=>buttons(panel).find(b=>b.textContent===name);
  assert(modal.textContent.includes('shared profiles and their order, and statistics'));
  assert(modal.textContent.includes('Router configuration, TV names, pairing and offsets remain unchanged.'));
  assert(!modal.textContent.includes('Other TVs'));assert.equal(writes.length,0);
- await modalBtn('Cancel').click();assert.equal(modal,null);assert.equal(writes.length,0);
+ const oldConfirm=modalBtn('Restore');escape();assert.equal(modal,null);assert.equal(writes.length,0);assert(!find('Restore').disabled);
+ await oldConfirm.click();assert.equal(writes.length,0);
+ // Native hideModal keeps the original content but removes active body class.
+ preview=valid;await find('Restore').click();const stale=modalBtn('Restore');ui.hideModal();assert(!find('Restore').disabled);
+ await stale.click();assert.equal(writes.length,0);
  // Even no active paired TV can restore global definitions and retained rows.
  preview={...valid,matched:0,retained:1};await find('Restore').click();
  assert(modal.textContent.includes('Paired TVs to restore: 0'));

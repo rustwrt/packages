@@ -104,10 +104,10 @@ function checkAdSound(localized){
     const deviceGrid=source.slice(source.indexOf("m.section(form.GridSection, 'device'"),source.indexOf('var deviceSection = s;'));
     assert(deviceGrid.includes('s.addremove = true;')&&deviceGrid.includes('s.sortable = true;')&&deviceGrid.includes('s.handleAdd = function()')&&deviceGrid.includes('s.renderSectionAdd=function(){return E([]);};'));
     assert.equal((deviceGrid.match(/s\.renderSectionAdd=/g)||[]).length,1);
-    const whitelistGrid=source.slice(source.indexOf("m.section(form.GridSection, 'whitelist'"),source.indexOf('var whitelistSection=s;'));
-    assert.equal((whitelistGrid.match(/s\.renderSectionAdd=/g)||[]).length,1);
-    assert(whitelistGrid.includes('s.renderSectionAdd=function(){return E([]);};')&&whitelistGrid.includes('sbtv-whitelist-header')&&whitelistGrid.includes('sbtv-whitelist-add')&&whitelistGrid.includes('owner.handleAdd()'));
-    assert.equal((source.match(/s\.renderSectionAdd=/g)||[]).length,2);
+    const whitelistPanel=source.slice(source.indexOf('function createWhitelistPanel('),source.indexOf('function openWhitelistDraft('));
+    assert(!source.includes("m.section(form.GridSection, 'whitelist'"),'whitelist is Backend-owned, not a native UCI grid');
+    assert(whitelistPanel.includes('sbtv-whitelist-header')&&whitelistPanel.includes('sbtv-whitelist-add')&&whitelistPanel.includes("listAddButton('Add whitelist entry'"));
+    assert.equal((source.match(/s\.renderSectionAdd=/g)||[]).length,1);
     assert(source.includes('createLivePlayer(function() { deviceSection.handleAdd(); },nameState,function(read,id)'));
     for(const [policy,mode] of [
       [{mute_ads:'1'},'normal'],[{mute_ads:true},'normal'],
