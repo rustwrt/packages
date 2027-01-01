@@ -1194,7 +1194,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-profile-column-labels,
 .sbtv-profile-list-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(5rem, auto) minmax(10rem, auto);
+    grid-template-columns:minmax(0,1fr) 6.5rem 144px;
     align-items: center;
     gap: 8px 12px;
     padding: 10px 0;
@@ -1714,7 +1714,10 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-kind[data-kind=video] {background:var(--sbtv-info-surface);border-color:var(--sbtv-action-solid);}
 .sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-kind[data-kind=invalid] {background:var(--sbtv-warn-surface);}
 .sbtv-page #cbi-sponsorblocktv-whitelist .table .tr:nth-child(even) {background:var(--sbtv-soft);}
-.sbtv-page #cbi-sponsorblocktv-whitelist .table .td {overflow-wrap:anywhere;min-width:0;padding:8px!important;}
+/* Header and body share identical insets. Native theme outer card cells
+ * otherwise use --card-px for headings but 8px for whitelist rows. */
+.sbtv-page #cbi-sponsorblocktv-whitelist .table :is(.th,.td) {padding:8px!important;}
+.sbtv-page #cbi-sponsorblocktv-whitelist .table .td {overflow-wrap:anywhere;min-width:0;}
 .sbtv-page #cbi-sponsorblocktv-whitelist .table button {min-height:44px;}
 .sbtv-page #cbi-sponsorblocktv-whitelist[data-empty=true] .table {display:none!important;}
 .sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-empty {
@@ -1894,3 +1897,33 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 @media(max-width:480px){:is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-card {margin-block-end:10px;}}
 
 .sbtv-add-inline-help {font-size:.92em;line-height:1.5;opacity:.86;margin-block:6px;overflow-wrap:anywhere;}
+
+/* Shared top-layer app confirmation: preserve the underlying LuCI editor. */
+.sbtv-app-confirmation {
+    width:min(420px,calc(100vw - 32px));max-width:calc(100vw - 32px);
+    max-height:calc(100dvh - 32px);box-sizing:border-box;margin:auto;padding:20px;
+    background:var(--background-color-low,var(--white-color,var(--bg,Canvas)));
+    color:inherit;border:1px solid var(--sbtv-border);
+    overflow:auto;box-shadow:0 12px 38px rgba(0,0,0,.25);text-align:start;
+}
+.sbtv-app-confirmation::backdrop {background:rgba(0,0,0,.57);}
+.sbtv-confirm-heading {display:flex;align-items:center;gap:10px;min-width:0;}
+.sbtv-confirm-heading h3 {margin:0!important;padding:0!important;min-width:0;border:0!important;overflow-wrap:anywhere;line-height:1.35;}
+.sbtv-confirm-warning {display:inline-grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border-radius:50%;border:1px solid var(--sbtv-danger-solid);color:var(--sbtv-danger-solid);background:var(--sbtv-danger-surface);font-weight:700;font-size:1.15rem;}
+.sbtv-confirm-description {line-height:1.45;overflow-wrap:anywhere;margin-block:12px;min-width:0;}
+.sbtv-confirm-description p {margin:6px 0 0!important;}
+.sbtv-confirm-item {display:block;overflow-wrap:anywhere;}
+.sbtv-app-confirmation .sbtv-confirm-accept {color:#fff!important;background:#a32926!important;border-color:#a32926!important;}
+.sbtv-app-confirmation .sbtv-modal-footer button:focus-visible {outline:2px solid var(--sbtv-action-solid);outline-offset:2px;}
+.sbtv-action-column-title,
+#cbi-sponsorblocktv-device th.cbi-section-actions,
+#cbi-sponsorblocktv-whitelist th.cbi-section-actions {text-align:end!important;justify-self:end;}
+
+/* Fixed shared tracks avoid a different count-column axis in each grid row. */
+.sbtv-profile-column-labels > span:nth-child(2),.sbtv-global-profiles .sbtv-profile-usage {justify-self:center;text-align:center;}
+.sbtv-profile-column-labels > span:first-child,.sbtv-profile-name {justify-self:start;text-align:start;}
+#cbi-sponsorblocktv-device :is(th,td):nth-child(1),
+#cbi-sponsorblocktv-device :is(th,td):nth-child(2),
+#cbi-sponsorblocktv-whitelist :is(th,td):nth-child(-n+2) {text-align:start;}
+#cbi-sponsorblocktv-device :is(th,td):nth-child(3) {text-align:center;}
+@media(max-width:720px){#cbi-sponsorblocktv-device td:nth-child(3) {text-align:start;}}

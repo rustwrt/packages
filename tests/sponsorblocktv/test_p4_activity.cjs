@@ -21,7 +21,7 @@ const emptyStateNotice=(cls,msg)=>E('div',{class:cls},[msg]),noticeState=(n,msg,
 const {createTVHistorySections,p5Caps}=new Function('E','tr','fs','actionFeedback','clearFeedback','emptyStateNotice','noticeState','liveIcon',source.slice(source.indexOf('function functionHelp('),source.indexOf('// A single list action',source.indexOf('function functionHelp(')))+source.slice(start,end)+'\nreturn {createTVHistorySections,p5Caps};')(E,tr,fakeFs,actionFeedback,clearFeedback,emptyStateNotice,noticeState,liveIcon);
 const id='ab'.repeat(16),summary={schema:1,health:'attention',connection_failures:3,control_failures:0,latest:null};
 current={id,observability_summary:summary};
-const valid=empty=>({code:0,stdout:JSON.stringify({v:1,ok:true,result:{summary,history:{schema:1,activity:empty?[]:[{seq:1,at:1700000000,action:'mute',phase:'queued'},{seq:2,at:1700000001,action:'mute',phase:'transport_accepted'}],connections:empty?[]:[{seq:3,at:null,state:'offline'}]}}})});
+const valid=empty=>({code:0,stdout:JSON.stringify({v:1,ok:true,result:{summary,history:{schema:1,activity:empty?[]:[{seq:1,at:1700000000,action:'mute',phase:'queued'},{seq:2,at:1700000001,action:'mute',phase:'transport_accepted',reason:'advertisement'}],connections:empty?[]:[{seq:3,at:null,state:'offline'},{seq:4,at:1700000002,state:'connected',duration_ms:125000}]}}})});
 const tick=()=>new Promise(setImmediate);
 (async()=>{
  const h=createTVHistorySections(()=>current,id),[activity,links]=h.nodes;
@@ -33,7 +33,10 @@ const tick=()=>new Promise(setImmediate);
  assert.equal(activity.children[1].style.display,'none');const list=activity.children[2].children.at(-1);
  assert.equal(list.children.length,2);assert.equal(list.children[0].children[0].children[1].attrs['data-kind'],'neutral');
  assert.equal(list.children[0].children[1].attrs.datetime,new Date(1700000001000).toISOString());
- assert(activity.textContent.includes('Repeated connection or control errors'));assert.equal(links.children[2].children.at(-1).children.length,1);
+ assert(activity.textContent.includes('Repeated connection or control errors'));assert(activity.textContent.includes('Reason: Advertisement detected'));
+assert(activity.textContent.includes('Transport accepted (TV result unknown)'));
+assert.equal(links.children[2].children.at(-1).children.length,2);
+assert(links.textContent.includes('Observed disconnected duration: 2 min 5 sec'));assert(!links.textContent.includes('Reason:'));
  assert(!links.textContent.includes('Transport accepted'));activity.toggle(false);activity.toggle(true);assert.equal(calls.length,1);
  response={code:1,stdout:'PRIVATE_RAW'};h.refresh();await tick();assert.equal(activity.children[1].attrs.kind,'error');assert(links.children[1].textContent.includes('Connection history unavailable. Refresh snapshot to retry.'));assert(!activity.textContent.includes('PRIVATE_RAW'));assert.equal(activity.children[2].children.length,0);
  response=valid(true);h.refresh();await tick();assert(activity.textContent.includes('No events recorded'));assert(links.textContent.includes('No events recorded'));

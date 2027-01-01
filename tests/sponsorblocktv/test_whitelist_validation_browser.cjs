@@ -68,6 +68,7 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {cre
  clockOffset=301000;ok(1,'Actual');button('Save').click();await wait(()=>status().textContent.includes('Channel verified')&&!button('Save').disabled,'expired proof reverified');check(!writes.length&&name().value==='Manual title','no stale write');
  clockOffset=0;input(id(1));await wait(()=>!button('Save').disabled,'fresh proof');setName('My label');button('Save').click();await wait(()=>!f(),'Backend add closes');
  check(writes.length===1&&writes[0][0]==='whitelist-add'&&rows.at(-1).name==='My label','authoritative add');
+ check([...section.root.querySelectorAll('th')].map(n=>n.textContent).join('|')==='Name|Type|Actions'&&!section.root.textContent.includes(id(1)),'ID hidden from list, preserved in edit');
  // Actual Edit button and full editable form, same-ID rename no lookup.
  const beforeLookup=requests.length;edit('My label');check(q('#modal').dataset.title==='Edit whitelist entry'&&f().value===id(1)&&name().value==='My label'&&!f().readOnly,'Edit opens editable typed fields');
  check(button('Save').disabled,'no-op edit blocked');setName('Renamed');button('Save').click();await wait(()=>!f(),'edit closes');check(requests.length===beforeLookup&&writes.at(-1)[0]==='whitelist-replace'&&rows.at(-1).name==='Renamed','rename-only no network');
@@ -95,7 +96,10 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {cre
  check(getComputedStyle(opts[1]).backgroundColor!==channelAccent&&vcard.scrollWidth<=vcard.clientWidth+1,'distinct video accent and mobile wrap');
  button('Add').click();await wait(()=>!q('.sbtv-current-whitelist-modal'),'video active success closes');check(writes.at(-1)[0]==='whitelist-current'&&writes.at(-1)[3]==='video','same typed Backend route');
  // Server-confirmed deletion and uncertain write are never generic saves.
- window.confirm=()=>true;[...section.root.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Delete: Video title').click();await wait(()=>!rows.some(r=>r.id===video),'delete applied');await wait(()=>!section.root.textContent.includes('Video title'),'list refreshed');
+ const deleteRow=()=>[...section.root.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Delete: Video title').click();
+ const countBeforeDelete=writes.length;deleteRow();await wait(()=>q('dialog.sbtv-app-confirmation[open]'),'app confirmation');
+ q('dialog.sbtv-app-confirmation button:not(.sbtv-confirm-accept)').click();await wait(()=>!q('dialog.sbtv-app-confirmation'),'cancel closed');check(writes.length===countBeforeDelete&&rows.some(r=>r.id===video),'cancel preserves whitelist row');
+ deleteRow();await wait(()=>q('dialog.sbtv-app-confirmation[open]'),'app confirmation reopened');q('dialog.sbtv-app-confirmation .sbtv-confirm-accept').click();await wait(()=>!rows.some(r=>r.id===video),'delete applied');await wait(()=>!section.root.textContent.includes('Video title'),'list refreshed');
  open();ok(7,'Uncertain');input(id(7));await wait(()=>!button('Save').disabled,'manual verified');failSave=true;const prior=writes.length;button('Save').click();await wait(()=>q('#sbtv-whitelist-save-status').textContent.includes('Refresh before retrying'),'uncertain save safe');button('Save').click();check(writes.length===prior+1&&button('Save').disabled,'uncertain write no retry');
  check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'no overflow');button('Dismiss').click();Date.now=realNow;return {writes:writes.length,requests:requests.length,listCalls};
  },{factory});

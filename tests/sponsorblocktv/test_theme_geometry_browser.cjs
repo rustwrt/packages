@@ -22,7 +22,7 @@ assert(!source.includes('SponsorBlockTV for YouTube TV and Cast.') && !Object.ha
 const warningLine=source.split('\n').find(line=>line.includes("'id': 'sbtv-control-warning'"));
 assert(warningLine && !/background|border(?:-left)?\s*:/.test(warningLine), 'service warning must preserve native alert foreground/background');
 assert(source.includes("'class': 'ifacebox sbtv-discover-device'"));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,loadAppLanguage};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,loadAppLanguage,appConfirm};';
 const dir=process.env.THEME_FIXTURES_DIR;assert(dir);
 const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
 (async()=>{
@@ -78,6 +78,12 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      const fullHelp=help.every(n=>n.scrollHeight<=n.clientHeight+1 && !n.matches('.cbi-section-descr') && n.scrollWidth<=n.clientWidth+1);
      const policyFits=policy.scrollWidth<=policy.clientWidth+1;
      const policyGeometry={textFits,fullHelp,policyFits,width:auto.clientWidth,selected:selected?.textContent};
+     const nativeDialog=document.querySelector('#modal_overlay > .modal'),shape=radius(nativeDialog);
+     const confirmPromise=runtime.appConfirm({title:'Delete TV?',item:'Long fixture TV name',action:'Delete'});
+     const confirmDialog=document.querySelector('dialog.sbtv-app-confirmation[open]');
+     computed.confirm=radius(confirmDialog);equal.confirm=computed.confirm===shape;
+     confirmDialog.querySelector('button:not(.sbtv-confirm-accept)').click();
+     equal.confirmCancel=await confirmPromise===false&&nativeDialog.isConnected&&!!document.querySelector('#modal_overlay .sbtv-policy-modal');
 document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.click();
      // Exact device connection states, not playback, service, or API errors.
      const phases={connected:'Connected',connecting:'Disconnected',checking:'Disconnected',reconnecting:'Disconnected',pending:'Disconnected',retrying:'Disconnected',retry:'Disconnected',offline:'Disconnected',auth_error:'Disconnected',network_error:'Disconnected',disconnected:'Disconnected',inactive:'Disconnected',unavailable:'Disconnected',unknown:'Disconnected',undefined:'Disconnected',null:'Disconnected'};

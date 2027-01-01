@@ -41,7 +41,7 @@ const find=name=>buttons(panel).find(b=>b.textContent===name);
  assert(modal.textContent.includes('Restore private backup'));
  assert(modal.textContent.includes('Paired TVs to restore: 2'));
  assert(modal.textContent.includes('Retained inactive TVs to restore: 3'));
- assert(modal.textContent.includes('shared profiles and their order, and statistics'));
+ assert(modal.textContent.includes('shared profiles and their order, the global Channel/Video whitelist, and statistics'));
  assert(modal.textContent.includes('Router configuration, TV names, pairing and offsets remain unchanged.'));
  assert(!modal.textContent.includes('Other TVs'));assert.equal(writes.length,0);
  const oldConfirm=modalBtn('Restore');escape();assert.equal(modal,null);assert.equal(writes.length,0);assert(!find('Restore').disabled);

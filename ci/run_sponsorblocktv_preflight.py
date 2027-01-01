@@ -39,6 +39,7 @@ test_profile_list_reorder.cjs
 test_backup_recovery_dom.cjs
 test_schedule_guard.cjs
 test_tv_profile_selector.cjs
+test_tv_delete_confirmation.cjs
 test_pairing_pending_guard.cjs
 test_pairing_scan_locks.cjs
 test_scan_pending_confirmation.cjs
