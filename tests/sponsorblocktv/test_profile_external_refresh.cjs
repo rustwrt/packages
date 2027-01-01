@@ -23,7 +23,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function all(node,p){if(!(node instanceof El))return [];return [...(p(node)?[node]:[]),...node.children.flatMap(c=>all(c,p))];}
 function find(node,p){const r=all(node,p)[0];assert(r,'Element missing');return r;}
-const btn=(node,label)=>find(node,e=>e.tag==='button'&&e.textContent===label);
+const btn=(node,label)=>find(node,e=>e.tag==='button'&&(e.textContent===label||(['Edit','Delete'].includes(label)&&e.attrs['aria-label']?.startsWith(label+' profile: '))));
 const ctl=(node,key)=>find(node,e=>e.attrs['data-key']===key);
 const named=node=>find(node,e=>e.tag==='input'&&e.attrs['aria-label']==='Profile name');
 const modal=()=>{assert(currentModal);return currentModal.node;};
@@ -85,7 +85,7 @@ const row=app=>find(app.root,e=>e.tag==='li'&&e.textContent.includes('Shared TV'
     assert.equal(currentModal.title,'Unrelated');assert.equal(btn(app.root,'Add').disabled,false);assert.equal(listCalls,7);
     // Detached while write pending: preserve list lock, wait for result, only
     // then refresh once. Never hide unrelated modal or resend mutation.
-    btn(app.root,'Add').click();named(modal()).type('New Profile');btn(modal(),'Save profile').click();await flush();
+    btn(app.root,'Add').click();named(modal()).type('New Profile');btn(modal(),'Save').click();await flush();
     assert.equal(mutations,1);editor=find(modal(),e=>String(e.attrs.class).includes('sbtv-profile-editor'));
     editor.isConnected=false;currentModal={title:'Unrelated',node:E('modal')};app.observeRevision(token());await flush();
     assert.equal(btn(app.root,'Add').disabled,true);

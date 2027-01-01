@@ -23,7 +23,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function all(node,p){if(!(node instanceof El))return [];return [...(p(node)?[node]:[]),...node.children.flatMap(c=>all(c,p))];}
 function find(node,p){const r=all(node,p)[0];assert(r,'Element missing');return r;}
-const btn=(node,label)=>find(node,e=>e.tag==='button'&&e.textContent===label);
+const btn=(node,label)=>find(node,e=>e.tag==='button'&&(e.textContent===label||(['Edit','Delete'].includes(label)&&e.attrs['aria-label']?.startsWith(label+' profile: '))));
 const ctl=(node,key)=>find(node,e=>e.attrs['data-key']===key);
 const named=node=>find(node,e=>e.tag==='input'&&e.attrs['aria-label']==='Profile name');
 const modal=()=>{assert(currentModal);return currentModal.node;};
@@ -80,6 +80,7 @@ const client={
     await app.refresh();
     let daily=find(app.root,e=>e.tag==='li'&&e.textContent.includes('Daily'));
     assert.match(daily.textContent,/2 TVs/);assert.equal(btn(daily,'Delete').disabled,true);
+    for(const [caption,kind] of [['Edit','edit'],['Delete','delete']]){const b=btn(daily,caption);assert.equal(b.textContent,'');assert.equal(b.children[0].attrs['data-action'],kind);assert.equal(b.children[0].attrs['aria-hidden'],'true');assert(b.attrs.title);}
     btn(daily,'Delete').click();assert.equal(calls.length,0);
     const add=btn(app.root,'Add');
     assert.equal(add.attrs['aria-label'],'Add profile');
@@ -100,13 +101,13 @@ const client={
     assert.equal(ctl(modal(),'controller_mode').input.value,'cooperative');
     assert.equal(ctl(modal(),'auto_mute_mode').input.value,'aggressive');
     assert.equal(ctl(modal(),'early_audio_restore').input.value,'0');assert.equal(calls.length,0);
-    named(modal()).type('Custom');assert.equal(btn(modal(),'Save profile').disabled,true);
-    named(modal()).type('é'.repeat(33));assert.equal(btn(modal(),'Save profile').disabled,true);
+    named(modal()).type('Custom');assert.equal(btn(modal(),'Save').disabled,true);
+    named(modal()).type('é'.repeat(33));assert.equal(btn(modal(),'Save').disabled,true);
     named(modal()).type('Living room');
     ctl(modal(),'auto_mute_mode').change('off');assert.equal(ctl(modal(),'early_audio_restore').input.disabled,true);
     ctl(modal(),'auto_mute_mode').change('normal');assert.equal(ctl(modal(),'early_audio_restore').input.disabled,false);
     ctl(modal(),'category-intro').change('mark');assert.equal(calls.length,0);
-    btn(modal(),'Save profile').click();await flush();await flush();
+    btn(modal(),'Save').click();await flush();await flush();
     assert.equal(calls.length,1);assert.equal(calls[0].action,'create');assert.equal(calls[0].expected,EPOCH+':1');
     assert.match(calls[0].args.policy.segment_category_modes,/intro:mark/);
     assert.equal(currentModal,null);assert(profiles.some(p=>p.name==='Living room'&&p.attached_count===0));
@@ -116,14 +117,14 @@ const client={
     assert.equal(currentModal.title,'Edit profile');assert.equal(all(modal(),e=>e.tag==='button'&&e.textContent==='Balanced').length,0);
     ctl(modal(),'controller_mode').change('passive');
     assert.equal(calls.length,1);
-    rev++;btn(modal(),'Save profile').click();await flush();
-    assert.equal(calls.length,2);assert.equal(btn(modal(),'Save profile').disabled,true);
+    rev++;btn(modal(),'Save').click();await flush();
+    assert.equal(calls.length,2);assert.equal(btn(modal(),'Save').disabled,true);
     assert.equal(ctl(modal(),'controller_mode').input.value,'passive');
     assert.equal(btn(modal(),'Reload latest').hidden,false);
     btn(modal(),'Reload latest').click();await flush();
     assert.equal(calls.length,2);assert.equal(ctl(modal(),'controller_mode').input.value,'cooperative');
-    assert.equal(btn(modal(),'Save profile').disabled,true);
-    ctl(modal(),'controller_mode').change('standard');btn(modal(),'Save profile').click();await flush();await flush();
+    assert.equal(btn(modal(),'Save').disabled,true);
+    ctl(modal(),'controller_mode').change('standard');btn(modal(),'Save').click();await flush();await flush();
     assert.equal(calls.length,3);assert.equal(profiles.find(p=>p.id===p1).policy.controller_mode,'standard');
     // In-use race: list count was zero but backend authoritative, no resubmit.
     let spare=find(app.root,e=>e.tag==='li'&&e.textContent.includes('Spare'));
@@ -135,8 +136,8 @@ const client={
     // No automatic retry after uncertain write. Reload is explicit and read-only.
     daily=find(app.root,e=>e.tag==='li'&&e.textContent.includes('Daily'));
     btn(daily,'Edit').click();await flush();ctl(modal(),'controller_mode').change('passive');
-    fail='network';btn(modal(),'Save profile').click();await flush();
-    assert.equal(calls.length,5);assert.equal(btn(modal(),'Save profile').disabled,true);
+    fail='network';btn(modal(),'Save').click();await flush();
+    assert.equal(calls.length,5);assert.equal(btn(modal(),'Save').disabled,true);
     assert.equal(btn(modal(),'Reload latest').hidden,false);
     // Typed rejection must never be rendered as success or auto retried.
     for(const [code,reloadExpected,fragment] of [
@@ -146,7 +147,7 @@ const client={
         btn(modal(),'Cancel').click();fail=null;await app.refresh();
         daily=find(app.root,e=>e.tag==='li'&&e.textContent.includes('Daily'));btn(daily,'Edit').click();await flush();
         ctl(modal(),'controller_mode').change('passive');
-        fail=code;const n=calls.length;btn(modal(),'Save profile').click();await flush();
+        fail=code;const n=calls.length;btn(modal(),'Save').click();await flush();
         assert.equal(calls.length,n+1);assert(currentModal);
         assert.equal(btn(modal(),'Reload latest').hidden,!reloadExpected);
         assert.match(modal().textContent,new RegExp(fragment,'i'));

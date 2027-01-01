@@ -3,7 +3,7 @@ const fs=require('fs'),path=require('path'),assert=require('assert/strict');
 const src=fs.readFileSync(path.join(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const start=src.indexOf('backup.renderWidget=function(){'),end=src.indexOf('\n        };',start);assert(start>=0&&end>start);
 const factory=src.slice(start+'backup.renderWidget='.length,end)+'\n        }';
-const dismissHelper=src.slice(src.indexOf('function bindSafeModalDismiss('),src.indexOf('function showTVDiagnostics('));
+const dismissHelper=src.slice(src.indexOf('function bindSafeModalDismiss('),src.indexOf('function showTVDiagnostics('))+src.slice(src.indexOf('function functionHelp('),src.indexOf('// A single list action',src.indexOf('function functionHelp(')));
 class El{
  constructor(tag,a={},c=[]){this.tag=tag;this.attrs=a;this.children=[];this.hidden=false;this.disabled=false;this.dataset={};this.parentNode=null;this._text='';const append=x=>Array.isArray(x)?x.forEach(append):x!=null&&this.appendChild(x);append(c);}
  set textContent(v){this._text=v;this.children=[];}get textContent(){return this._text+this.children.map(x=>x instanceof El?x.textContent:String(x)).join('');}

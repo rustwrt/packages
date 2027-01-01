@@ -1,18 +1,26 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+const css=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {createScreenIdCopyField};';
 let copied=[],fallback=[],selection,mode='modern',timer,removed=0,focus=0;
-function E(tag,attrs={},children=[]){return {tag,attrs,children,style:{},isConnected:true,textContent:'',replaceChildren(...a){this.children=a},select(){selection=this.value},remove(){removed++},focus(){focus++}}}
+function E(tag,attrs={},children=[]){return {tag,attrs,children,style:{},isConnected:true,textContent:'',setAttribute(k,v){this.attrs[k]=v},replaceChildren(...a){this.children=a},select(){selection=this.value},remove(){removed++},focus(){focus++}}}
 const doc={documentElement:{lang:'en'},body:{appendChild(){}},execCommand(cmd){assert.equal(cmd,'copy');fallback.push(selection);return mode!=='failed';}};
-const win={navigator:{clipboard:{async writeText(v){if(mode==='modern')copied.push(v);else throw Error('unavailable');}}},clearTimeout(){},setTimeout(f){timer=f;return 1;}};
+const win={navigator:{clipboard:{async writeText(v){if(mode==='modern')copied.push(v);else throw Error('unavailable');}}},clearTimeout(){timer=null},setTimeout(f,delay){assert.equal(delay,2200);timer=f;return 1;}};
 const app=new Function('rpc','L','document','window','E',factory)({declare:()=>()=>{}},{resource:s=>s},doc,win,E);
 const widget=E('input');const id='fixture_123456789';
 const wrap=app.createScreenIdCopyField(widget,id),button=wrap.children[0].children[1],status=wrap.children[1];
 assert.equal(wrap.children[0].children[0].children[0],widget);assert(!button.disabled);
 const click=()=>button.attrs.click({preventDefault(){},stopPropagation(){}});
-(async()=>{await click();assert.deepEqual(copied,[id]);assert.equal(status.textContent,'Screen ID copied');timer();assert.equal(status.textContent,'');
-mode='http';await click();assert.deepEqual(fallback,[id]);assert.equal(removed,1);assert.equal(focus,1);assert.equal(status.textContent,'Screen ID copied');
-mode='failed';await click();assert.equal(status.textContent,'Unable to copy Screen ID');assert.equal(removed,2);
+const glyph=()=>button.children[0].attrs.style;
+assert.equal(status.attrs.role,'status');assert.equal(status.attrs['aria-live'],'polite');assert.equal(status.attrs['data-kind'],'idle');
+assert.match(css,/\.sbtv-copy-screen-feedback:not\(\[data-kind=error\]\)\s*\{[^}]*position:absolute;[^}]*clip-path:inset\(50%\)/);
+assert.match(css,/\.sbtv-copy-screen-feedback\[data-kind=error\]\s*\{[^}]*color:/);
+assert(!css.includes('.sbtv-copy-screen-feedback:empty'));
+(async()=>{await click();assert.deepEqual(copied,[id]);assert.equal(status.textContent,'Screen ID copied');assert.equal(status.attrs['data-kind'],'success');assert.match(glyph(),/check\.svg/);assert.equal(button.attrs.title,'Copy Screen ID');
+const finish=timer;timer=null;finish();assert.equal(status.textContent,'');assert.equal(status.attrs['data-kind'],'idle');assert.match(glyph(),/copy\.svg/);
+mode='http';await click();assert.deepEqual(fallback,[id]);assert.equal(removed,1);assert.equal(focus,1);assert.equal(status.textContent,'Screen ID copied');assert.equal(status.attrs['data-kind'],'success');
+mode='failed';await click();assert.equal(status.textContent,'Unable to copy Screen ID');assert.equal(status.attrs['data-kind'],'error');assert.equal(removed,2);assert.equal(timer,null,'persistent error until retry');assert.match(glyph(),/copy\.svg/);assert(!button.disabled);
+mode='modern';await click();assert.equal(status.attrs['data-kind'],'success');assert.match(glyph(),/check\.svg/);assert.deepEqual(copied,[id,id]);
 const bad=app.createScreenIdCopyField(widget,'bad id').children[0].children[1];assert(bad.disabled);
-assert(src.includes('o.modalonly = true;'));assert(src.includes('createScreenIdCopyField(widget,value)'));console.log('PASS modal-only, explicit clipboard, HTTP fallback, invalid ID, feedback');})().catch(e=>{console.error(e);process.exit(1)});
+assert(src.includes('o.modalonly = true;'));assert(src.includes('createScreenIdCopyField(widget,value)'));console.log('PASS modal-only, explicit clipboard, HTTP fallback, invalid ID, no visual success, accessible status and retryable failure');})().catch(e=>{console.error(e);process.exit(1)});

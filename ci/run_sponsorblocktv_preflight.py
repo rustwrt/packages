@@ -24,6 +24,7 @@ test_early_restore_policy.cjs
 test_feedback_lifecycle.cjs
 test_live_card_order.cjs
 test_live_poll_lifecycle.cjs
+test_main_settings_layout.cjs
 test_missing_core_service.cjs
 test_native_switch_design.cjs
 test_new_ui_state.cjs
@@ -57,6 +58,7 @@ test_policy_layout_browser.cjs
 test_add_flow_visual_browser.cjs
 test_diagnostics_activity_browser.cjs
 test_live_context_browser.cjs
+test_main_settings_layout_browser.cjs
 test_new_feature_ui_browser.cjs
 test_dashboard_loading_browser.cjs
 test_early_restore_browser.cjs

@@ -3,7 +3,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const code=src.slice(src.indexOf('function nameByteLength('),src.indexOf('function namePrefix('))+src.slice(src.indexOf('function globalProfileRevision('),src.indexOf('function globalProfileName('))+src.slice(src.indexOf('function videoWhitelistSupported('),src.indexOf('function validateDeviceField('));
+const code=src.slice(src.indexOf('function functionHelp('),src.indexOf('// A single list action',src.indexOf('function functionHelp(')))+src.slice(src.indexOf('function listActionIcon('),src.indexOf('function decorateNativeTVActions('))+src.slice(src.indexOf('function nameByteLength('),src.indexOf('function namePrefix('))+src.slice(src.indexOf('function globalProfileRevision('),src.indexOf('function globalProfileName('))+src.slice(src.indexOf('function videoWhitelistSupported('),src.indexOf('function validateDeviceField('));
 const tv='b'.repeat(32),epoch='a'.repeat(32),context=epoch+':1',cid='UCabcdefghijklmnopqrstuv',vid='abcdefghijk',vid2='zzzzzzzzzzz';
 const readyCore={state:'ready',protocol_api:2,management_active:true,management_ready:true,runtime_owner_schema:1,runtime_snapshot_schema:2};
 class Node {
@@ -72,6 +72,7 @@ const tick=()=>new Promise(setImmediate);
  f=fixture({inactive:true});await f.section.refresh();await f.openQuick();await f.pick('video');await f.save().click();assert(f.modal(),'active false must not close');assert(f.save().disabled);
  f=fixture({fail:'UNCONFIRMED'});await f.section.refresh();await f.openQuick();await f.pick('video');await f.save().click();assert(f.modal());assert(f.save().disabled);const count=f.calls.length;await f.save().click();assert.equal(f.calls.length,count);
  f=fixture({rows:[{kind:'channel',id:cid,name:'Known'}]});await f.section.refresh();
+ for(const [caption,kind] of [['Edit','edit'],['Delete','delete']]){const b=f.button(f.section.root,caption+': Known');assert.equal(b.textContent,'');assert.equal(b.children[0].attrs['data-action'],kind);assert.equal(b.children[0].attrs['aria-hidden'],'true');assert(b.attrs.title);}
  f.edit('Known');assert(f.modal(),'real row Edit opens form');assert.equal(f.find('sbtv-whitelist-id').value,cid);assert.equal(f.find('sbtv-whitelist-name').value,'Known');assert(f.save().disabled);
  f.setName('Renamed');assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert.deepEqual(f.calls[1],['whitelist-replace',epoch+':0','channel',cid,'channel',cid,'Renamed']);assert(!f.lookups.length,'name-only edit no lookup');assert(f.button(f.section.root,'Edit: Renamed'));
  f.edit('Renamed');f.setKind('video');f.retryId(vid2);await tick();assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert.deepEqual(f.calls.at(-2),['whitelist-replace',epoch+':1','channel',cid,'video',vid2,'Video title']);assert.equal(f.rows()[0].id,vid2);

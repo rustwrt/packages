@@ -18,7 +18,7 @@ const fakeFs={exec:async(cmd,args)=>{calls.push([cmd,args]);return await respons
 const actionFeedback=(n,message,kind)=>{n.style.display='block';n.attrs.kind=kind;n.replaceChildren(message)};
 const clearFeedback=n=>{n.style.display='none';n.replaceChildren()};
 const emptyStateNotice=(cls,msg)=>E('div',{class:cls},[msg]),noticeState=(n,msg,kind)=>{n.attrs.kind=kind;n.replaceChildren(msg);},liveIcon=()=>E('span',{});
-const {createTVHistorySections,p5Caps}=new Function('E','tr','fs','actionFeedback','clearFeedback','emptyStateNotice','noticeState','liveIcon',source.slice(start,end)+'\nreturn {createTVHistorySections,p5Caps};')(E,tr,fakeFs,actionFeedback,clearFeedback,emptyStateNotice,noticeState,liveIcon);
+const {createTVHistorySections,p5Caps}=new Function('E','tr','fs','actionFeedback','clearFeedback','emptyStateNotice','noticeState','liveIcon',source.slice(source.indexOf('function functionHelp('),source.indexOf('// A single list action',source.indexOf('function functionHelp(')))+source.slice(start,end)+'\nreturn {createTVHistorySections,p5Caps};')(E,tr,fakeFs,actionFeedback,clearFeedback,emptyStateNotice,noticeState,liveIcon);
 const id='ab'.repeat(16),summary={schema:1,health:'attention',connection_failures:3,control_failures:0,latest:null};
 current={id,observability_summary:summary};
 const valid=empty=>({code:0,stdout:JSON.stringify({v:1,ok:true,result:{summary,history:{schema:1,activity:empty?[]:[{seq:1,at:1700000000,action:'mute',phase:'queued'},{seq:2,at:1700000001,action:'mute',phase:'transport_accepted'}],connections:empty?[]:[{seq:3,at:null,state:'offline'}]}}})});

@@ -19,7 +19,7 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {cre
  const wait=async(fn,m)=>{const deadline=Date.now()+6000;while(Date.now()<deadline){if(fn())return;await sleep(10);}throw Error(m);};
  const id=n=>'UC'+String(n).padStart(22,'0'),video='abcdefghijk',video2='zzzzzzzzzzz',tv='b'.repeat(32),epoch='a'.repeat(32),context=epoch+':55';
  let rows=[{kind:'channel',id:id(9),name:'Known'}],writes=[],requests=[],pending=[],hold=false,failSave=false,rev=0,active=true,listCalls=0;
- let response={code:0,stdout:JSON.stringify({channel_id:id(1),name:'Actual channel',source:'public'})};
+ let response={code:0,stdout:JSON.stringify({channel_id:id(1),name:'Actual channel',source:'public'})};let quickVideo=video;
  const realNow=Date.now;let clockOffset=0;Date.now=()=>realNow()+clockOffset;
  const uci=new Proxy({}, {get(){throw Error('No native UCI access allowed for whitelist');}});
  const revision=()=>epoch+':'+rev,success=result=>({code:0,stdout:JSON.stringify({v:1,ok:true,result})}),failure=code=>({code:1,stdout:JSON.stringify({v:1,ok:false,error:{code}})});
@@ -38,7 +38,7 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {cre
  const fs={exec:(cmd,args)=>{
    check(cmd==='/usr/sbin/sponsorblocktv-channel-check','only exact lookup');
    requests.push(args.at(-1));if(args[0]==='--current')return Promise.resolve({code:0,stdout:JSON.stringify({channel_id:id(8),name:'Current channel',source:'current_video',context})});
-   if(args[0]==='--current-video')return Promise.resolve({code:0,stdout:JSON.stringify({video_id:video,source:'current_video',context})});
+   if(args[0]==='--current-video')return Promise.resolve({code:0,stdout:JSON.stringify({video_id:quickVideo,source:'current_video',context})});
    check(args.length===1||args.length===2&&args[0]==='--video','only intended lookup routes');const r=response;return hold?new Promise(resolve=>pending.push(()=>resolve(r))):Promise.resolve(r);
  }};
  const ui={showModal:(title,children)=>{q('#modal').dataset.title=title;q('#modal').replaceChildren(...children)},hideModal:()=>q('#modal').replaceChildren(),addNotification(){}};
@@ -78,9 +78,22 @@ const factory=src.slice(0,src.lastIndexOf('return view.extend('))+'\nreturn {cre
  pending.shift()();await wait(()=>pending.length===1,'new lookup');check(requests.at(-1)===id(4)&&name().value==='','stale result ignored');pending.shift()();await wait(()=>!button('Save').disabled,'latest verified');check(name().value==='New','latest label');
  button('Dismiss').click();hold=false;edit('Video title');setName('Remote conflict');rev++;button('Save').click();await wait(()=>q('#sbtv-whitelist-save-status').textContent.includes('Refresh before retrying'),'typed CAS conflict');check(button('Save').disabled,'no auto retry');button('Dismiss').click();await section.refresh();
  const current={id:tv,video_id:video,current_channel_ready:true,title:'Playing video'};
- await section.openQuick(()=>current,tv);let opts=[...q('.sbtv-current-whitelist-choices').querySelectorAll('button')];check(opts.length===2&&button('Add').disabled,'quick choices shown');opts[0].click();await wait(()=>!button('Add').disabled,'current channel confirmed');
- check(opts[0].getAttribute('aria-pressed')==='true'&&getComputedStyle(opts[0]).backgroundColor!==getComputedStyle(opts[1]).backgroundColor,'distinct selected choice');button('Add').click();await wait(()=>!q('.sbtv-current-whitelist-modal'),'active Quick Add auto-closes');check(writes.at(-1)[0]==='whitelist-current','single verified Backend current route');
- await section.openQuick(()=>({...current,video_id:video2}),tv);opts=[...q('.sbtv-current-whitelist-choices').querySelectorAll('button')];opts[1].click();await wait(()=>q('.sbtv-current-whitelist-modal').textContent.includes('already added'),'duplicate current video stays blocked');check(button('Add').disabled,'duplicate blocked');button('Dismiss').click();
+ await section.openQuick(()=>current,tv);let opts=[...q('.sbtv-current-whitelist-choices').querySelectorAll('button')];check(opts.length===2&&button('Add').disabled,'quick choices shown');
+ const strip=q('.sbtv-current-whitelist-choices'),footer=q('.sbtv-current-whitelist-footer'),rem=parseFloat(getComputedStyle(document.documentElement).fontSize),bounds=n=>n.getBoundingClientRect(),same=(a,b)=>Math.abs(bounds(a).width-bounds(b).width)<=2&&Math.abs(bounds(a).height-bounds(b).height)<=2;
+ check(bounds(strip).width<=20*rem+2&&same(opts[0],opts[1])&&opts.every(b=>bounds(b).height>=44),'compact equal type choices');
+ check(bounds(footer).width<=18*rem+2&&same(button('Dismiss'),button('Add'))&&bounds(button('Add')).height>=44,'compact balanced footer');
+ check(q('.sbtv-current-whitelist-details').hidden&&!q('.sbtv-whitelist-proof-verified'),'no proof before verification');opts[0].click();await wait(()=>!button('Add').disabled,'current channel confirmed');
+ check(opts[0].getAttribute('aria-pressed')==='true'&&getComputedStyle(opts[0]).backgroundColor!==getComputedStyle(opts[1]).backgroundColor,'distinct selected choice');
+ const card=q('.sbtv-current-whitelist-details'),channelAccent=getComputedStyle(opts[0]).backgroundColor;
+ check(!card.hidden&&card.dataset.whitelistKind==='channel'&&card.querySelector('.sbtv-whitelist-proof-title').textContent==='Current channel'&&card.querySelector('.sbtv-whitelist-current-id code').textContent===id(8)&&card.querySelector('.sbtv-whitelist-proof-verified').textContent.includes('Channel verified.'),'verified channel hierarchy');
+ check(card.scrollWidth<=card.clientWidth+1&&parseFloat(getComputedStyle(card.querySelector('.sbtv-whitelist-proof-title')).fontSize)>parseFloat(getComputedStyle(card.querySelector('.sbtv-whitelist-current-id')).fontSize),'title larger and ID wraps');button('Add').click();await wait(()=>!q('.sbtv-current-whitelist-modal'),'active Quick Add auto-closes');check(writes.at(-1)[0]==='whitelist-current','single verified Backend current route');
+ await section.openQuick(()=>({...current,video_id:video2}),tv);opts=[...q('.sbtv-current-whitelist-choices').querySelectorAll('button')];opts[1].click();await wait(()=>q('.sbtv-current-whitelist-modal').textContent.includes('already added'),'duplicate current video stays blocked');check(button('Add').disabled&&q('.sbtv-current-whitelist-details').hidden&&!q('.sbtv-whitelist-proof-verified'),'duplicate blocked without stale proof');button('Dismiss').click();
+ quickVideo=video2;await section.openQuick(()=>({...current,video_id:video2,title:'A long verified current video title for narrow mobile display'}),tv);
+ opts=[...q('.sbtv-current-whitelist-choices').querySelectorAll('button')];opts[1].click();await wait(()=>!button('Add').disabled,'new current video confirmed');
+ const vcard=q('.sbtv-current-whitelist-details');
+ check(vcard.dataset.whitelistKind==='video'&&vcard.querySelector('.sbtv-whitelist-proof-verified').textContent.includes('Video verified.')&&vcard.querySelector('.sbtv-whitelist-current-id code').textContent===video2,'verified video hierarchy');
+ check(getComputedStyle(opts[1]).backgroundColor!==channelAccent&&vcard.scrollWidth<=vcard.clientWidth+1,'distinct video accent and mobile wrap');
+ button('Add').click();await wait(()=>!q('.sbtv-current-whitelist-modal'),'video active success closes');check(writes.at(-1)[0]==='whitelist-current'&&writes.at(-1)[3]==='video','same typed Backend route');
  // Server-confirmed deletion and uncertain write are never generic saves.
  window.confirm=()=>true;[...section.root.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Delete: Video title').click();await wait(()=>!rows.some(r=>r.id===video),'delete applied');await wait(()=>!section.root.textContent.includes('Video title'),'list refreshed');
  open();ok(7,'Uncertain');input(id(7));await wait(()=>!button('Save').disabled,'manual verified');failSave=true;const prior=writes.length;button('Save').click();await wait(()=>q('#sbtv-whitelist-save-status').textContent.includes('Refresh before retrying'),'uncertain save safe');button('Save').click();check(writes.length===prior+1&&button('Save').disabled,'uncertain write no retry');

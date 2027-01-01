@@ -27,6 +27,13 @@ try{for(const width of [320,390,1024]){
   check(app.root.previousElementSibling.id==='tvs','profiles list below TVs');check(app.root.querySelectorAll('.sbtv-profile-list-row').length===3,'three reused starter profiles');check(app.root.querySelector('button[aria-label="Delete profile: Balanced"]').disabled,'in-use delete blocked');
   btn(app.root,'Add').click();await tick();let modal=q('.modal');check(modal&&modal.textContent.includes('Start with a template'),'explicit add editor');btn(modal,'Aggressive').click();await tick();
   check(modal.querySelector('.sbtv-profile-identity input')&&modal.querySelector('.sbtv-profile-scope'),'grouped name/scope');
+  const idBox=modal.querySelector('.sbtv-profile-identity'),nameBox=idBox.querySelector('input'),hint=idBox.querySelector('.sbtv-policy-help:not(.sbtv-profile-scope)'),scope=idBox.querySelector('.sbtv-profile-scope'),rect=n=>n.getBoundingClientRect();
+  check(rect(hint).top-rect(nameBox).bottom>=6&&rect(hint).top-rect(nameBox).bottom<=9,'input/help separation 6–8px');
+  check(rect(scope).top-rect(hint).bottom>=9&&rect(scope).top-rect(hint).bottom<=13,'scope separation 10–12px');
+  check([...modal.querySelectorAll('.sbtv-function-help')].every(h=>h.querySelectorAll(':scope > .sbtv-function-help-icon[aria-hidden="true"]').length===1),'one decorative icon per help');
+  check(!modal.querySelector('.sbtv-profile-warning .sbtv-function-help-icon'),'warning does not use question icon');
+  check(btn(modal,'Save').getAttribute('aria-label')==='Save profile','concise Save and accessible intent');
+
   check(modal.querySelector('.sbtv-policy-controller fieldset[aria-label="Controller mode"]'),'separate controller group');
   check(modal.querySelector('.sbtv-policy-playback input[aria-label="Skip native ads"]')&&modal.querySelector('.sbtv-policy-playback input[aria-label="Autoplay"]'),'grouped playback');
   check(modal.querySelector('.sbtv-profile-segments .sbtv-profile-categories'),'segment group retained');
@@ -35,7 +42,7 @@ try{for(const width of [320,390,1024]){
   const name=modal.querySelector('input[aria-label="Profile name"]');name.value='Study room';name.dispatchEvent(new Event('input',{bubbles:true}));
   modal.querySelector('input[aria-label="Skip native ads"]').click();await tick();check(writes===0,'no partial autosave');
   check(modal.scrollWidth<=modal.clientWidth+1,'modal no overflow');check([...modal.querySelectorAll('.sbtv-mode-button')].filter(e=>e.getBoundingClientRect().height>0).every(e=>e.getBoundingClientRect().height>=44&&e.scrollWidth<=e.clientWidth+1),'44px segmented targets/no overflow');
-  btn(modal,'Save profile').click();await tick();await tick();check(writes===1&&!q('.modal'),'one confirmed create');check(app.root.textContent.includes('Study room'),'created profile listed');
+  btn(modal,'Save').click();await tick();await tick();check(writes===1&&!q('.modal'),'one confirmed create');check(app.root.textContent.includes('Study room'),'created profile listed');
   check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'page no overflow');
   let assigns=0,dev={id:id(20),profile_id:null,profile_revision:rev(),policy_overrides:{...tpl[0].policy,statistics:'1'}};
   client.assign=async(tv,profile,expected)=>{check(tv===dev.id&&expected===rev(),'exact revision');assigns++;revision++;dev={...dev,profile_id:profile,profile_revision:rev(),policy_overrides:{...(profile?rows.find(r=>r.id===profile).policy:tpl[0].policy),statistics:'1'}};return {status:'assigned',profile_id:profile,revision:rev(),policies:dev.policy_overrides};};

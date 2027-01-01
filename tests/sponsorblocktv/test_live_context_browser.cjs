@@ -29,8 +29,9 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  await live.refresh();
  const visible=e=>!!e&&!e.hidden&&e.getClientRects().length>0&&getComputedStyle(e).display!=='none';
  const q=s=>document.querySelector(s),w=q('.sbtv-whitelist-current'),u=q('.sbtv-undo-actions button[aria-label="'+(lang==='vi'?vi['Undo skipped segment']:'Undo skipped segment')+'"]'),b=q('.sbtv-snooze-badge');
- const test={notReady:!visible(w),undoVisible:visible(u),undoText:u?.textContent.includes(lang==='vi'?vi.Undo:'Undo'),videoSnooze:visible(b)&&b.textContent.includes(lang==='vi'?vi['Until video ends']:'Until video ends')};
- d.current_channel_ready=true;await live.refresh();test.whitelistVisible=visible(w)&&!w.disabled;test.whitelistLabel=w.getAttribute('aria-label')===(lang==='vi'?vi['Add to whitelist']:'Add to whitelist')&&w.title===w.getAttribute('aria-label')&&w.textContent.trim()==='';test.sliderOrder=q('.sbtv-volume > input').nextElementSibling===q('.sbtv-volume-value')&&q('.sbtv-volume-value').nextElementSibling===w;test.noActivityCard=!q('.sbtv-activity-panel');
+ const test={notReady:visible(w)&&w.disabled&&Number(getComputedStyle(w).opacity)<=.55,undoVisible:visible(u),undoText:u?.textContent.includes(lang==='vi'?vi.Undo:'Undo'),videoSnooze:visible(b)&&b.textContent.includes(lang==='vi'?vi['Until video ends']:'Until video ends')};
+ const initialRect=w.getBoundingClientRect();w.click();test.disabledNoAction=calls.length===0;
+ d.current_channel_ready=true;await live.refresh();test.stableIcon=Math.abs(initialRect.left-w.getBoundingClientRect().left)<=1&&Math.abs(initialRect.width-w.getBoundingClientRect().width)<=1;test.whitelistVisible=visible(w)&&!w.disabled;test.whitelistLabel=w.getAttribute('aria-label')===(lang==='vi'?vi['Add to whitelist']:'Add to whitelist')&&w.title===w.getAttribute('aria-label')&&w.textContent.trim()==='';test.sliderOrder=q('.sbtv-volume > input').nextElementSibling===q('.sbtv-volume-value')&&q('.sbtv-volume-value').nextElementSibling===w;test.noActivityCard=!q('.sbtv-activity-panel');
  test.touchTargets=w.getBoundingClientRect().height>=44&&w.getBoundingClientRect().width>=44&&u.getBoundingClientRect().height>=44;const volumeRow=q('.sbtv-volume'),range=q('.sbtv-volume > input'),value=q('.sbtv-volume-value'),vr=volumeRow.getBoundingClientRect(),rr=range.getBoundingClientRect(),vv=value.getBoundingClientRect();
  test.sliderUsable=rr.width>=40;test.volumeControlsVisible=[...volumeRow.querySelectorAll(':scope > button')].every(el=>{const r=el.getBoundingClientRect();return visible(el)&&r.width>=44&&r.height>=44&&r.left>=vr.left-1&&r.right<=vr.right+1&&r.top>=vr.top-1&&r.bottom<=vr.bottom+1;});
  test.volumeFits=volumeRow.scrollWidth<=volumeRow.clientWidth+1&&rr.left>=vr.left-1&&rr.right<=vr.right+1;test.volumeValueVisible=visible(value)&&(innerWidth>360||vv.top>=rr.bottom-1);test.pageFits=document.documentElement.scrollWidth<=document.documentElement.clientWidth+1;
@@ -41,7 +42,15 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  w.click();test.whitelistCurrent=calls.length===1&&calls[0].ready===true&&calls[0].id===id;
  const card=q('.sbtv-live-card');test.cardFits=card.scrollWidth<=card.clientWidth+1;
  d.undo_segment_available=false;d.current_channel_ready=false;d.snooze={mode:'off',active:false};await live.refresh();
- test.contextGone=!visible(w)&&!visible(u)&&!visible(b);const tracks=getComputedStyle(volumeRow).gridTemplateColumns.trim().split(/\s+/);test.noEmptyIconTrack=tracks.length===4&&range.getBoundingClientRect().width>=rr.width-1;
+ test.contextGone=visible(w)&&w.disabled&&!visible(u)&&!visible(b);test.stableSlider=Math.abs(range.getBoundingClientRect().width-rr.width)<=1;
+ d.video_id='';d.current_channel_ready=true;await live.refresh();test.noVideoDisabled=visible(w)&&w.disabled;w.click();test.noVideoNoAction=calls.length===1;d.video_id='abcdefghijk';d.current_channel_ready=false;await live.refresh();
+ const skip=q('.sbtv-undo-actions button[aria-label="'+(lang==='vi'?vi['Skip segment']:'Skip segment')+'"]');
+ test.skipInitiallyHidden=!visible(skip);
+ d.segments=[{start:70,end:85,mode:'mark'}];await live.refresh();test.skipBeforeSegmentHidden=!visible(skip);
+ d.position=70;await live.refresh();test.markSkipVisible=visible(skip)&&!skip.disabled&&skip.closest('.sbtv-time-row')!==null;
+ d.ad_active=true;await live.refresh();test.skipDuringAdHidden=!visible(skip);d.ad_active=false;
+ d.position=85;await live.refresh();test.skipAtEndHidden=!visible(skip);
+ d.position=65;d.segments=[];await live.refresh();
  d.schedule={enabled:true,valid:true,paused:true};await live.refresh();
  q('button[aria-label="'+(lang==='vi'?vi['TV settings']:'TV settings')+'"]').click();
  await new Promise(r=>setTimeout(r,30));

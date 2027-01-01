@@ -6,7 +6,7 @@ const src=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/lu
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const start=src.indexOf('backup.renderWidget=function(){');assert(start>=0);const end=src.indexOf('\n        };',start);assert(end>start);
 const factory=src.slice(start+'backup.renderWidget='.length,end)+'\n        }';
-const dismissHelper=src.slice(src.indexOf('function bindSafeModalDismiss('),src.indexOf('function showTVDiagnostics('));
+const dismissHelper=src.slice(src.indexOf('function bindSafeModalDismiss('),src.indexOf('function showTVDiagnostics('))+src.slice(src.indexOf('function functionHelp('),src.indexOf('// A single list action',src.indexOf('function functionHelp(')));
 assert(!src.includes('openRePairTV')&&!src.includes('--repair-from'));
 const themeDir=process.env.THEME_FIXTURES_DIR;
 const theme=themeDir?fs.readFileSync(path.join(themeDir,'bootstrap/cascade.css'),'utf8'):'';

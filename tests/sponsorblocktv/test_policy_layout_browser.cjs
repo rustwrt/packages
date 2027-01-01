@@ -212,6 +212,21 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
     assert(near(rect(copy).width,expected,.1)&&rect(copy).height>=44&&near(rect(copy).height,rect(field).height,2),'compact copy matches native input '+JSON.stringify({kind,width:innerWidth,expected,copy:describeInput(copy),field:describeInput(field)}));
     assert(near(rect(icon).width,16,.1)&&near(rect(icon).height,16,.1),'copy glyph compact');
     assert(field.readOnly,'readonly screen identity preserved');
+    const status=q('.sbtv-copy-screen-feedback'),beforeRow=rect(rows[2]).top,beforeGlyph=icon.getAttribute('style');
+    let clipboardMode='success',copied='';
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{if(clipboardMode==='failure')throw Error('fixture denial');copied=text;}}});
+    const originalExec=document.execCommand;document.execCommand=()=>false;
+    try{
+      copy.click();await tick();
+      assert(copied===field.value&&status.textContent==='Screen ID copied'&&status.getAttribute('role')==='status','successful local copy announces nonvisually');
+      assert(getComputedStyle(status).position==='absolute'&&rect(status).width<=1&&rect(status).height<=1&&near(rect(rows[2]).top,beforeRow,.1),'success adds no visible row or layout shift');
+      assert(copy.querySelector('.sbtv-live-icon').getAttribute('style')!==beforeGlyph,'transient success glyph');
+      clipboardMode='failure';copy.click();await tick();
+      assert(status.getAttribute('data-kind')==='error'&&status.textContent==='Unable to copy Screen ID'&&getComputedStyle(status).position==='static'&&rect(status).height>1&&!copy.disabled,'visible actionable copy failure');
+      clipboardMode='success';copy.click();await tick();
+      assert(status.getAttribute('data-kind')==='success'&&near(rect(rows[2]).top,beforeRow,.1),'retry restores compact layout');
+    }finally{delete navigator.clipboard;document.execCommand=originalExec;}
+
    }
    assert(modal.scrollWidth<=modal.clientWidth+1,'native Edit fits');
   }
