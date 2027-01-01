@@ -11,10 +11,16 @@ function snapshot(io,allow_missing){if(!io.locked())die('Restore unavailable');i
 function policy(row){return json_dumps(row.policy)+'\n';}
 function stats(row){return row.statistics==null?null:json_dumps(row.statistics)+'\n';}
 function plan(bytes,entries,preview){let schema=length(filter(entries,(e)=>e.key=='profile-registry'))?2:1;push(entries,entry('uci-config',bytes,bytes));return {journal:validate_journal({schema,phase:'prepared',entries,counts:{add:0,update:preview.matched,remove:0}}),preview};}
-function prepare_staged(saved,io){let p=snapshot(io),s=validated_snapshot(io,saved);if(p.current.schema==3)return prepare_shared_staged(s,p,io);if(s.schema==3)die('Shared profile restore requires compatible Core');let entries=[],missing=0,matched=0,labels=0,seen={};if(s.mode!='local-private')die('Invalid local backup');for(let r in [...s.devices,...p.current.devices]){let h=md5_hex(r.screen_id);if(seen[h]!=null&&seen[h]!=r.screen_id)die('Identity collision');seen[h]=r.screen_id;}
- for(let row in s.devices){let live=filter(p.current.devices,(r)=>r.screen_id==row.screen_id)[0];if(!live){missing++;continue;}matched++;if(live.name!=row.name||live.offset_ms!=row.offset_ms||live.name_source!=row.name_source)labels++;let h=md5_hex(row.screen_id),k='policy:'+h;push(entries,entry(k,io.read(k),policy(row)));// Canonical UTC bytes may be identical while timestamp coverage is stale.
- k='stats-local:'+h;push(entries,entry(k,io.read(k),null));k='stats:'+h;push(entries,entry(k,io.read(k),stats(row)));}
- return plan(p.bytes,entries,{status:missing?'pairing-required':'preview',missing,matched,labels});}
+// Callers must match a fresh provider response to an explicit selected
+// registered target; these internal planners cannot authorize pairings.
+function distinct_hashes(devices){
+    let seen={};
+    for(let d in devices){
+        let h=md5_hex(d.screen_id);
+        if(seen[h]!=null&&seen[h]!=d.screen_id)die('Identity collision');
+        seen[h]=d.screen_id;
+    }
+}
 function shared_plan(io,request){
     if(type(io.plan_registry)!='function')die('Shared profile planner unavailable');
     let r=io.plan_registry(request);
@@ -61,16 +67,10 @@ function prepare_shared_staged(s,p,io){
     }
     return plan(p.bytes,entries,{status:'preview',missing:0,matched:length(matched),labels});
 }
-// Callers must match a fresh provider response to an explicit selected
-// registered target; these internal planners cannot authorize pairings.
-function distinct_hashes(devices){
-    let seen={};
-    for(let d in devices){
-        let h=md5_hex(d.screen_id);
-        if(seen[h]!=null&&seen[h]!=d.screen_id)die('Identity collision');
-        seen[h]=d.screen_id;
-    }
-}
+function prepare_staged(saved,io){let p=snapshot(io),s=validated_snapshot(io,saved);if(p.current.schema==3)return prepare_shared_staged(s,p,io);if(s.schema==3)die('Shared profile restore requires compatible Core');let entries=[],missing=0,matched=0,labels=0,seen={};if(s.mode!='local-private')die('Invalid local backup');for(let r in [...s.devices,...p.current.devices]){let h=md5_hex(r.screen_id);if(seen[h]!=null&&seen[h]!=r.screen_id)die('Identity collision');seen[h]=r.screen_id;}
+ for(let row in s.devices){let live=filter(p.current.devices,(r)=>r.screen_id==row.screen_id)[0];if(!live){missing++;continue;}matched++;if(live.name!=row.name||live.offset_ms!=row.offset_ms||live.name_source!=row.name_source)labels++;let h=md5_hex(row.screen_id),k='policy:'+h;push(entries,entry(k,io.read(k),policy(row)));// Canonical UTC bytes may be identical while timestamp coverage is stale.
+ k='stats-local:'+h;push(entries,entry(k,io.read(k),null));k='stats:'+h;push(entries,entry(k,io.read(k),stats(row)));}
+ return plan(p.bytes,entries,{status:missing?'pairing-required':'preview',missing,matched,labels});}
 function require_empty_target(h,io){
     // Includes orphan local history. Never silently overwrite existing data.
     if(io.read('policy:'+h)!=null||io.read('stats:'+h)!=null||io.read('stats-local:'+h)!=null)

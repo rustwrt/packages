@@ -257,6 +257,15 @@ function new_storage(paths,gate,codec,sync,fixture){
         if(registry==null)return base;
         return validate_private_snapshot({schema:3,mode:base.mode,created_at:base.created_at,registry,devices:base.devices},allow_missing);
     }
+    function read_snapshot_state(){
+        if(!protect_private(false))return {snapshot:null,revision:'absent'};
+        if(journal()!=null)die('Restore pending');
+        let bytes=read(backup,MAX_BACKUP);
+        if(bytes==null)return {snapshot:null,revision:'absent'};
+        let s=validate_private_snapshot(json(bytes));
+        if(s.mode!='local-private')die('Invalid local backup');
+        return {snapshot:s,revision:digest(bytes)}; // PRIVATE root process only
+    }
     function write_snapshot(s,expected){
         s=validate_private_snapshot(s);if(s.mode!='local-private')die('Invalid local backup');
         if(type(expected)!='string'||(expected!='absent'&&!match(expected,/^sha256:[0-9a-f]{64}$/)))die('Invalid backup revision');
@@ -270,15 +279,6 @@ function new_storage(paths,gate,codec,sync,fixture){
         // The atomic writer checks the SAME expected revision immediately
         // before rename, not a newer revision silently read at create time.
         return atomic_write(backup,MAX_BACKUP,expected,bytes);
-    }
-    function read_snapshot_state(){
-        if(!protect_private(false))return {snapshot:null,revision:'absent'};
-        if(journal()!=null)die('Restore pending');
-        let bytes=read(backup,MAX_BACKUP);
-        if(bytes==null)return {snapshot:null,revision:'absent'};
-        let s=validate_private_snapshot(json(bytes));
-        if(s.mode!='local-private')die('Invalid local backup');
-        return {snapshot:s,revision:digest(bytes)}; // PRIVATE root process only
     }
     function read_snapshot(){return read_snapshot_state().snapshot;}
     function export_profiles(){
