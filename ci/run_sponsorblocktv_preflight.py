@@ -73,6 +73,38 @@ PASS = re.compile(r"(?<![A-Za-z0-9])PASS(?![A-Za-z0-9])")
 SKIP = re.compile(r"^\s*(?:\[?SKIP(?:PED)?\]?\b|TODO\b)", re.MULTILINE)
 
 
+# Conservative lexical guard for baseline ucode's lack of destructuring
+# declarations. This is not a general parser or native compilation test.
+UCODE_DECL = re.compile(r'(?<![\w$])(?:let|const|var)(?:\s+|/\*[\s\S]*?\*/|//[^\r\n]*(?:\r?\n|$))*[\[{]')
+
+
+def ucode_declaration_violations(source):
+    return [source.count('\n', 0, m.start()) + 1 for m in UCODE_DECL.finditer(source)]
+
+
+def ucode_declaration_gate(root):
+    count, failures = 0, []
+    for rel in ('utils/sponsorblocktv', 'luci/luci-app-sponsorblocktv'):
+        base = root / rel
+        if not base.is_dir():
+            raise ValueError(f'ucode source root missing: {rel}')
+        for path in sorted(base.rglob('*')):
+            if not path.is_file():
+                continue
+            with path.open('rb') as f:
+                first = f.readline(256)
+            if path.suffix != '.uc' and not (first.startswith(b'#!') and re.search(rb'\bucode\b', first)):
+                continue
+            count += 1
+            for line in ucode_declaration_violations(path.read_text(encoding='utf-8')):
+                failures.append(f'{path.relative_to(root)}:{line}')
+    if not count:
+        raise ValueError('No shipped ucode source files found')
+    if failures:
+        raise ValueError('Unsupported ucode destructuring declaration (use indexed declarations): ' + ', '.join(failures))
+    return count
+
+
 def inventory(directory):
     expected = SOURCE | BROWSER
     actual = {p.relative_to(directory).as_posix() for p in directory.rglob("test_*")
@@ -109,6 +141,7 @@ def run_suite(node, path, timeout=30):
 
 def main():
     try:
+        print(f'ucode lexical compatibility: {ucode_declaration_gate(ROOT)} source files checked (not native syntax compilation)', flush=True)
         source, browser = inventory(ROOT / "tests/sponsorblocktv")
         node = shutil.which("node")
         if not node:

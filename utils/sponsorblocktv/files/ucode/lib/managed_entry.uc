@@ -105,7 +105,7 @@ function whitelist_op(io,ctx,state,cfgx,args,stop,checker,clean){
  let op=args[0],current=op=='whitelist-current',plan,guard=null;
  if(current){
    if(length(args)!=7||stop)die(stop?'CURRENT_UNAVAILABLE':'INVALID_ARGUMENT');
-   let [_,revision,device,kind,key,context,label]=args;
+   let revision=args[1],device=args[2],kind=args[3],key=args[4],context=args[5],label=args[6];
    if(type(revision)!='string'||!match(revision,/^[0-9a-f]{32}:[1-9][0-9]{0,19}$/))die('CONFLICT');
    if(revision!==state.epoch+':'+state.version){
      let rows=kind=='video'?state.authority.video_whitelist:kind=='channel'?state.authority.channel_whitelist:[];

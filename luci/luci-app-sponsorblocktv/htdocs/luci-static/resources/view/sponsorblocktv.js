@@ -3437,8 +3437,8 @@ async function readComponentVersions(){
 function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
-    if(!versionAtLeast(versions.luci,'0.2.0-r59'))return 'luci';
-    if(!versionAtLeast(versions.backend,'0.2.0-r37'))return 'backend';
+    if(!versionAtLeast(versions.luci,'0.2.0-r60'))return 'luci';
+    if(!versionAtLeast(versions.backend,'0.2.0-r38'))return 'backend';
     return 'compatible';
 }
 var coreStates={
@@ -3769,7 +3769,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
         coreAutoSuccessVersion=coreVersion(value);coreAutoSuccessUntil=Date.now()+10000;
     }
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r37 or newer required',luci:'LuCI App 0.2.0-r59 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 0.2.0-r38 or newer required',luci:'LuCI App 0.2.0-r60 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
         coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');

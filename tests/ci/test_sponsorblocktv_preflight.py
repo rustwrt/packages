@@ -15,6 +15,15 @@ SPEC.loader.exec_module(PREFLIGHT)
 
 
 class SourceOnlyGateTests(unittest.TestCase):
+    def test_ucode_baseline_declaration_guard(self):
+        for source in ("let [a,b]=args;", "let /*c*/\n [a]=args;", "const//c\r\n {a}=args;", "for(let [x,y] in {}){}"):
+            with self.subTest(source=source):
+                self.assertTrue(PREFLIGHT.ucode_declaration_violations(source))
+        for source in ("let a=args[0], b=args[1];", "let a=[1,2]; const o={x:1};", "outlet [x]"):
+            with self.subTest(source=source):
+                self.assertFalse(PREFLIGHT.ucode_declaration_violations(source))
+        self.assertGreaterEqual(PREFLIGHT.ucode_declaration_gate(ROOT), 38)
+
     def test_explicit_inventory_fails_missing_or_unclassified(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
