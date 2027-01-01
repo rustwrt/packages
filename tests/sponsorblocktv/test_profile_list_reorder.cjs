@@ -14,7 +14,7 @@ class El {
  click(){if(!this.disabled)this.attrs.click?.();}
 }
 function all(n,p){if(!(n instanceof El))return [];return [...(p(n)?[n]:[]),...n.children.flatMap(c=>all(c,p))];}
-const E=(...a)=>new El(...a),tr=x=>x,domCells=[],document={documentElement:{lang:'en'},querySelectorAll:s=>domCells.filter(c=>c.attrs.class===s.slice(1))};
+const E=(...a)=>new El(...a),tr=x=>x,domCells=[],document={documentElement:{lang:'en'},querySelectorAll:s=>domCells.filter(c=>String(c.attrs.class||'').split(/\s+/).includes(s.slice(1)))};
 const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createGlobalProfiles,createSharedProfileClient,createTVNameState,globalProfileListSnapshot};';
 const app=new Function('rpc','L','document','window','E',factory)({declare:()=>()=>{}},{resource:s=>s},document,{},E);
 const id=n=>String(n).repeat(32),epoch=id(9),revision=n=>epoch+':'+n;
@@ -31,7 +31,7 @@ const client={list:async()=>snapshot(),mutate:async(action,args,expected)=>{
 }};
 const flush=()=>new Promise(r=>setImmediate(r));
 const handles=root=>all(root,n=>String(n.attrs.class||'').includes('sbtv-profile-drag'));
-const order=root=>all(root,n=>n.tag==='strong'&&n.attrs.class==='sbtv-profile-name').map(n=>n.textContent);
+const order=root=>all(root,n=>n.tag==='strong'&&String(n.attrs.class||'').split(/\s+/).includes('sbtv-profile-name')).map(n=>n.textContent);
 (async()=>{
  // Private current binding and live fallback, no raw Screen ID text in cells.
  let rows=[{'.name':'tv1',screen_id:screen}],state=app.createTVNameState(()=>rows);
@@ -51,7 +51,7 @@ const order=root=>all(root,n=>n.tag==='strong'&&n.attrs.class==='sbtv-profile-na
  assert.equal(app.globalProfileListSnapshot({...snapshot(),bindings:[{...device,profile_id:id(8)}]}),null);
  // Confirmed backend capability; no disabled/missing route attempt.
  const view=app.createGlobalProfiles(client);
- await view.refresh();assert(handles(view.root).every(h=>h.disabled));handles(view.root)[0].click();assert.equal(calls.length,0);
+ await view.refresh();assert.equal(all(view.root,n=>n.tag==='h3')[0].textContent,'Profiles (3)');assert(handles(view.root).every(h=>h.disabled));handles(view.root)[0].click();assert.equal(calls.length,0);
  cap=true;await view.refresh();assert(handles(view.root).every(h=>!h.disabled));
  // Touch/keyboard activation: select handle then destination. No optimistic write on first tap.
  let hs=handles(view.root);hs[0].click();assert.equal(calls.length,0);hs[2].click();await flush();await flush();

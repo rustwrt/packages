@@ -26,10 +26,10 @@ try{for(const width of [320,390,1024]){
   const q=s=>document.querySelector(s),buttons=(root)=>[...root.querySelectorAll('button')],btn=(root,t)=>buttons(root).find(x=>x.textContent.trim()===t),tick=()=>new Promise(r=>setTimeout(r,35)),check=(x,m)=>{if(!x)throw Error(m);};
   check(app.root.previousElementSibling.id==='tvs','profiles list below TVs');check(app.root.querySelectorAll('.sbtv-profile-list-row').length===3,'three reused starter profiles');check(app.root.querySelector('button[aria-label="Delete profile: Balanced"]').disabled,'in-use delete blocked');
   btn(app.root,'Add').click();await tick();let modal=q('.modal');check(modal&&modal.textContent.includes('Start with a template'),'explicit add editor');btn(modal,'Aggressive').click();await tick();
-  check(modal.querySelector('.sbtv-profile-identity input')&&modal.querySelector('.sbtv-profile-scope'),'grouped name/scope');
-  const idBox=modal.querySelector('.sbtv-profile-identity'),nameBox=idBox.querySelector('input'),hint=idBox.querySelector('.sbtv-policy-help:not(.sbtv-profile-scope)'),scope=idBox.querySelector('.sbtv-profile-scope'),rect=n=>n.getBoundingClientRect();
+  check(modal.querySelector('.sbtv-profile-identity input')&&modal.querySelector('.sbtv-profile-name-help'),'grouped name/scope');
+  const idBox=modal.querySelector('.sbtv-profile-identity'),nameBox=idBox.querySelector('input'),hint=idBox.querySelector('.sbtv-profile-name-help'),rect=n=>n.getBoundingClientRect();
   check(rect(hint).top-rect(nameBox).bottom>=6&&rect(hint).top-rect(nameBox).bottom<=9,'input/help separation 6–8px');
-  check(rect(scope).top-rect(hint).bottom>=9&&rect(scope).top-rect(hint).bottom<=13,'scope separation 10–12px');
+  check(idBox.querySelectorAll('.sbtv-function-help').length===1&&hint.textContent.includes('64')&&hint.textContent.includes('TV'),'one combined description preserves name limit and shared scope');
   check([...modal.querySelectorAll('.sbtv-function-help')].every(h=>h.querySelectorAll(':scope > .sbtv-function-help-icon[aria-hidden="true"]').length===1),'one decorative icon per help');
   check(!modal.querySelector('.sbtv-profile-warning .sbtv-function-help-icon'),'warning does not use question icon');
   check(btn(modal,'Save').getAttribute('aria-label')==='Save profile','concise Save and accessible intent');

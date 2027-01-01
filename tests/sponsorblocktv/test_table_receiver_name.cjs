@@ -2,10 +2,10 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createTVNameState,tvNamePresentation};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createTVNameState,tvNamePresentation,tvEditPrefill};';
 const cells=[];
 const document={documentElement:{lang:'en'},querySelectorAll:s=>{assert(['.sbtv-tv-table-name','.sbtv-tv-table-profile'].includes(s));return cells;}};
-function E(tag){const n={tag,textContent:''};cells.push(n);return n;}
+function E(tag,attrs={},children=[]){let items=children;const n={tag,attrs,setAttribute(k,v){attrs[k]=v;},get textContent(){return items.map(x=>typeof x==='string'?x:x.textContent).join('');},set textContent(v){items=[String(v)];}};cells.push(n);return n;}
 const app=new Function('rpc','L','document','window','E',factory)({declare:()=>()=>{}},{resource:s=>s},document,{},E);
 let rows=[Object.freeze({'.name':'tv0',screen_id:'screen_fixture_123',name:'YouTube on TV',name_source:'generic'}),Object.freeze({'.name':'tv1',screen_id:'screen_fixture_456',name:'Custom TV',name_source:'custom'})];
 const runtime={id:'a'.repeat(32),config_section:'tv0',name:'YouTube on TV',connection:'connected',reported_name:'Living room <TV>',reported_name_source:'lounge_receiver',reported_name_status:'available'};
@@ -28,7 +28,10 @@ state.update([runtime]);assert.equal(cell.textContent,'YouTube on TV');assert.eq
 assert(source.includes('o.textvalue=function(section){return nameState.cell(section);};'));
 assert(source.includes('if(nameState)nameState.update(devices);'));
 assert(source.includes('var displayName=nameState?nameState.forDevice(d):currentTVName(d);'));
-assert(source.includes("o.write=function(section,value){writeTVName(this.map.data,section,value);};"));
+assert(source.includes("writeTVName(this.map.data,section,value);"));assert(source.includes("if(prefilledTVNames.has(section)&&String(value||'').trim()===prefilledTVNames.get(section))return;"));
+assert.equal(app.tvEditPrefill({name:'Living room TV',source:'lounge_receiver'},'YouTube on TV'),'Living room TV');
+assert.equal(app.tvEditPrefill({name:'Custom',source:'custom'},'Custom'),null);
+assert.equal(app.tvEditPrefill({name:'TV',source:'generic'},'YouTube on TV'),null);
 assert(!source.includes('o.cfgvalue=function(section){return nameState'));
 const idOption=source.slice(source.indexOf("o = s.option(form.Value, 'screen_id',"),source.indexOf("o = s.option(form.Value, 'offset',"));
 assert(idOption.includes('o.modalonly = true;')&&idOption.includes('o.readonly = true;')&&idOption.includes('o.validate = function'));

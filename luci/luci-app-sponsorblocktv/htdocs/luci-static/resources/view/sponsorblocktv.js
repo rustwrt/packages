@@ -134,6 +134,12 @@ function tvNamePresentation(d, rows){
 function currentTVName(d){
     return tvNamePresentation(d,uci.sections('sponsorblocktv','device')||[]);
 }
+// Prefill only validated receiver identity; an unchanged display-only prefill
+// must not pin an inferred name as a user-selected UCI custom name.
+function tvEditPrefill(resolved,value){
+    if(!resolved||!['lounge_receiver','lounge_device_info','last_known_receiver','last_known_device_info'].includes(resolved.source)||!resolved.name||resolved.name===value)return null;
+    return resolved.name;
+}
 // The native GridSection's textvalue is a display-only cell; its actual
 // editable cfgvalue, write and remove remain the stored UCI name.  Use the
 // same strict resolver as the live card and update only our own overview
@@ -169,8 +175,9 @@ function createTVNameState(readRows){
     }
     function updateProfiles(snapshot){profileSnapshot=snapshot;repaintProfiles();}
     function profileCell(section){
-        var node=E('span',{class:'sbtv-tv-table-profile'});
-        node.textContent=resolveProfile(section);node._sbtvProfileOwner=owner;node._sbtvProfileSection=section;
+        var text=resolveProfile(section), track=E('span',{class:'sbtv-overflow-track'},[text]);
+        var node=E('span',{class:'sbtv-tv-table-profile sbtv-overflow-name',tabindex:'0',title:text},[track]);
+        node._sbtvOverflowText=track;node._sbtvProfileOwner=owner;node._sbtvProfileSection=section;
         return node;
     }
     function resolve(section){
@@ -187,13 +194,17 @@ function createTVNameState(readRows){
                 profile_revision:d.profile_revision,...(Object.prototype.hasOwnProperty.call(d,'profile_id')?{profile_id:d.profile_id}:{})});
         }
         if(typeof document.querySelectorAll==='function')for(var node of document.querySelectorAll('.sbtv-tv-table-name')){
-            if(node._sbtvNameOwner===owner)stableText(node,resolve(node._sbtvNameSection).name);
+            if(node._sbtvNameOwner===owner){
+                const next=resolve(node._sbtvNameSection).name;
+                if(node.textContent!==next){stableText(node,next);const row=node.closest?.('tr');if(row)updateNativeTVActionLabels(row,next,false);}
+            }
         }
         repaintProfiles();
     }
     function cell(section){
-        var node=E('span',{class:'sbtv-tv-table-name'});
-        node.textContent=resolve(section).name;
+        var text=resolve(section).name,track=E('span',{class:'sbtv-overflow-track'},[text]);
+        var node=E('span',{class:'sbtv-tv-table-name sbtv-overflow-name',tabindex:'0',title:text},[track]);
+        node._sbtvOverflowText=track;
         node._sbtvNameOwner=owner;node._sbtvNameSection=section;
         return node;
     }
@@ -1003,8 +1014,7 @@ function showDebugEvents(id,name,onBack){
         ui.hideModal();if(onBack)onBack();
     }},[tr(onBack?'Back':'Done')]);
     ui.showModal(tr('Debug events')+' - '+(name||tr('TV')),[
-        functionHelp('p',{class:'sbtv-dialog-intro'},[tr('Capture 60 seconds of connection, playback, audio, commands and device field types. No private or raw data is stored or uploaded.')]),
-        functionHelp('p',{class:'sbtv-dialog-intro'},[tr('Start capture, then Record in background; reopen within 60 seconds to inspect Live TV actions.')]),
+        functionHelp('p',{class:'sbtv-dialog-intro'},[tr('Capture 60 seconds of connection, playback, audio, commands and device field types. No private or raw data is stored or uploaded.')+' '+tr('Start capture, then Record in background; reopen within 60 seconds to inspect Live TV actions.')]),
         panel,E('div',{class:'button-row sbtv-modal-footer sbtv-debug-actions'},[capture,backgroundButton,copy,done,copied])
     ]);
     bindSafeModalDismiss(panel,()=>{if(!done.disabled)done.click();},()=>{
@@ -1132,6 +1142,13 @@ function decorateNativeSettings(root){
         var control=widgets[0],input=control.querySelector(kind==='switch'?'input[type="checkbox"]':'input:not([type="hidden"]),select');
         if(!input||(kind==='switch'&&!control.classList.contains('sbtv-native-flag')))continue;
         row.setAttribute('data-sbtv-setting',kind);control.classList.add('sbtv-native-setting-control');
+        if(name==='apikey'&&typeof input.type==='string'){
+            const reveal=control.querySelector('.control-group > button');
+            if(reveal){
+                const updateReveal=()=>{const label=tr(input.type==='password'?'Show API key':'Hide API key');reveal.setAttribute('aria-label',label);reveal.setAttribute('title',label);};
+                reveal.addEventListener('click',()=>Promise.resolve().then(updateReveal));updateReveal();
+            }
+        }
         if(description){
             decoratePlainFunctionHelp(description,'sbtv-native-setting-description');
             if(!description.id&&row.id)description.id=row.id+'-description';
@@ -1276,19 +1293,22 @@ function installTVRemoveConfirmation(section){
 function listActionIcon(kind){
     return E('span',{class:'sbtv-list-action-icon','data-action':kind==='delete'?'delete':'edit','aria-hidden':'true'});
 }
+function updateNativeTVActionLabels(row,name,icons){
+    for(const [selector,kind,label] of [['.cbi-button-edit','edit','Edit TV'],['.cbi-button-remove','delete','Delete TV']]){
+        const button=row.querySelector('.cbi-section-actions '+selector);
+        if(!button||button.tagName!=='BUTTON')continue;
+        const caption=tr(label)+(name?': '+name:'');
+        button.setAttribute('aria-label',caption);
+        if(!button.disabled||!button.getAttribute('title'))button.setAttribute('title',caption);
+        if(icons)button.replaceChildren(listActionIcon(kind));
+    }
+}
 function decorateNativeTVActions(root){
     const heading=root.querySelector('th.cbi-section-actions');if(heading)heading.textContent=tr('Actions');
-    for(const row of root.querySelectorAll('tr.cbi-section-table-row')){
-        const name=row.querySelector('.sbtv-tv-table-name')?.textContent.trim();
-        for(const [selector,kind,label] of [['.cbi-button-edit','edit','Edit TV'],['.cbi-button-remove','delete','Delete TV']]){
-            const button=row.querySelector('.cbi-section-actions '+selector);
-            if(!button||button.tagName!=='BUTTON')continue;
-            const caption=tr(label)+(name?': '+name:'');
-            button.setAttribute('aria-label',caption);
-            if(!button.disabled||!button.getAttribute('title'))button.setAttribute('title',caption);
-            button.replaceChildren(listActionIcon(kind));
-        }
-    }
+    const rows=root.querySelectorAll('tr.cbi-section-table-row:not(.placeholder)');
+    const title=root.querySelector(':scope > h3, :scope > h2');
+    if(title)title.textContent=tr('TVs')+' ('+rows.length+')';
+    for(const row of rows)updateNativeTVActionLabels(row,row.querySelector('.sbtv-tv-table-name')?.textContent.trim(),true);
     return root;
 }
 var globalProfileCategories = [
@@ -1488,8 +1508,9 @@ function createGlobalProfiles(client,options) {
     var content=E('div',{'class':'sbtv-profile-content'});
     var add=listAddButton('Add profile',function(){if(!loading&&!listBusy&&snapshot&&!listBlocked&&!modal)showEditor(null);});
     var refreshBtn=button(tr('Refresh'),function(){if(!listBusy&&!modal)refresh();});
+    var heading=E('h3',{},[tr('Profiles')]);
     var root=E('section',{'class':'cbi-section sbtv-global-profiles'},[
-        E('div',{'class':'sbtv-profile-header'},[E('h3',{},[tr('Profiles')]),add]),feedback,content]);
+        E('div',{'class':'sbtv-profile-header'},[heading,add]),feedback,content]);
     function button(label,fn,kind,attrs) {
         return E('button', {type:'button','class':'btn cbi-button '+(kind||''),click:fn,...(attrs||{})},[label]);
     }
@@ -1503,6 +1524,8 @@ function createGlobalProfiles(client,options) {
     function renderList() {
         if(smoothDrag){smoothDrag.cancel();smoothDrag=null;}dragPreviewActive=false;controls();dragState=null;
         var rows=snapshot?.profiles;
+        var headingText=tr('Profiles')+(Array.isArray(rows)?' ('+rows.length+')':'');
+        if(heading.textContent!==headingText)heading.textContent=headingText;
         if(!rows) {
             content.replaceChildren(loading?E('div',{'class':'sbtv-profile-skeleton','role':'status'},[
                 E('span',{'class':'sbtv-profile-visually-hidden'},[tr('Loading profiles')])]):E('div',{'class':'sbtv-profile-retry'},[refreshBtn]));
@@ -1556,7 +1579,7 @@ function createGlobalProfiles(client,options) {
             edit.disabled=loading||listBusy||listBlocked||!!modal;
             remove.disabled=edit.disabled||p.attached_count>0;
             var row=E('li',{'class':'sbtv-profile-list-row'},[
-                E('strong',{'class':'sbtv-profile-name'},[p.name]),
+                E('strong',{'class':'sbtv-profile-name sbtv-overflow-name',tabindex:'0',title:p.name},[E('span',{class:'sbtv-overflow-track'},[p.name])]),
                 E('span',{'class':'sbtv-profile-usage'},[attached(p.attached_count)]),
                 E('div',{'class':'sbtv-profile-row-actions'},[drag,edit,remove])
             ]);
@@ -1735,8 +1758,7 @@ function createGlobalProfiles(client,options) {
         var nameStatus=E('div',{'class':'sbtv-profile-inline-error','role':'status','aria-live':'polite'});
         var nameRow=E('section',{'class':'sbtv-policy-card sbtv-profile-identity'},[
             E('label',{'class':'sbtv-policy-label'},[tr('Profile name'),name]),
-            functionHelp('div',{'class':'sbtv-policy-help'},[tr('Up to 64 bytes. Custom is reserved.')]),nameStatus,
-            functionHelp('div',{'class':'sbtv-policy-help sbtv-profile-scope'},[tr('Changes apply to every TV using this profile.')])
+            functionHelp('div',{'class':'sbtv-policy-help sbtv-profile-name-help'},[tr('Up to 64 bytes. Custom is reserved.')+' '+tr('Changes apply to every TV using this profile.')]),nameStatus
         ]);
         function closeEditor(){
             if(busy||closed)return;
@@ -1945,6 +1967,7 @@ function createGlobalProfiles(client,options) {
         }
         modal={close:closeEditor,panel:panel,detach:detachEditor};renderList();renderEditor();
         ui.showModal(editing?tr('Edit profile'):tr('Add profile'),[panel,footer]);
+        if(typeof bindSafeModalDismiss==='function')bindSafeModalDismiss(panel,closeEditor,detachEditor);
     }
     renderList();
     return {root:root,refresh:refresh,observeRevision:observeRevision};
@@ -2433,8 +2456,59 @@ function liveIcon(name, detail) {
     if(detail) return E('span',{'class':'sbtv-live-icon-detail','aria-hidden':'true','style':'display:inline-flex;align-items:center;gap:2px'},[glyph,E('small',{'style':'font-size:10px'},[detail])]);
     return glyph;
 }
+// One page-local observer for variable-length labels. Short names don't add
+// keyboard stops; text remains available via its complete accessible contents.
+var disposeOverflowMonitor=null;
+function installOverflowMonitor(root){
+    disposeOverflowMonitor?.();
+    if(typeof window.ResizeObserver!=='function'||typeof window.MutationObserver!=='function'||!root?.querySelectorAll)return;
+    const observed=new Set();let mounted=root.isConnected,disposed=false;
+    function check(node){
+        if(!root.contains(node)||node.clientWidth<=0)return;
+        const track=node.querySelector(':scope > .sbtv-overflow-track');
+        if(track){const overflow=track.scrollWidth>node.clientWidth+1;node.setAttribute('data-overflow',String(overflow));if(node.tagName!=='A')node.tabIndex=overflow?0:-1;}
+    }
+    const observer=new window.ResizeObserver(entries=>{
+        if(root.isConnected)mounted=true;
+        else if(mounted){dispose();return;}
+        for(const entry of entries){
+            const name=entry.target.closest?.('.sbtv-overflow-name');
+            if(name)check(name);
+        }
+    });
+    function add(node){
+        if(!node||node.nodeType!==1)return;
+        for(const item of [node,...node.querySelectorAll('.sbtv-overflow-name')]){
+            if(!item.matches('.sbtv-overflow-name')||observed.has(item))continue;
+            observed.add(item);observer.observe(item);
+            const track=item.querySelector(':scope > .sbtv-overflow-track');if(track)observer.observe(track);
+            check(item);
+        }
+    }
+    function remove(node){
+        if(!node||node.nodeType!==1)return;
+        for(const item of [node,...node.querySelectorAll('.sbtv-overflow-name')]){
+            if(!observed.has(item)||root.contains(item))continue;
+            observed.delete(item);observer.unobserve(item);
+            const track=item.querySelector(':scope > .sbtv-overflow-track');if(track)observer.unobserve(track);
+        }
+    }
+    const mutations=new window.MutationObserver(records=>{
+        if(root.isConnected)mounted=true;
+        else if(mounted){dispose();return;}
+        for(const record of records){for(const n of record.removedNodes)remove(n);for(const n of record.addedNodes)add(n);}
+    });
+    function dispose(){if(disposed)return;disposed=true;observer.disconnect();mutations.disconnect();observed.clear();if(disposeOverflowMonitor===dispose)disposeOverflowMonitor=null;}
+    disposeOverflowMonitor=dispose;
+    observer.observe(root);add(root);mutations.observe(root,{childList:true,subtree:true});
+}
 // Interruptible animation: polling never restarts an unchanged transition.
 function stableText(node,value) {
+    if(node._sbtvOverflowText){
+        var text=node._sbtvOverflowText;
+        if(text.textContent!==value){text.textContent=value;node.setAttribute('title',value);}
+        return;
+    }
     if(node.textContent!==value)node.textContent=value;
 }
 function adSkipPresentation(inAd,d){
@@ -2605,7 +2679,9 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         return Math.floor(s/3600)+' '+tr('hr')+' '+String(Math.floor(s/60)%60).padStart(2,'0')+' '+tr('min')+' '+String(s%60).padStart(2,'0')+' '+tr('sec');
     }
 	function createCard(id) {
-		var title = E('strong', {'class':'sbtv-tv-name'}), state = E('span', {'class':'label sbtv-tv-status','role':'status','aria-live':'polite','aria-atomic':'true'}), playbackState = E('span', {'class':'sbtv-tv-playback'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer' });
+		var titleTrack=E('span',{class:'sbtv-overflow-track'}), videoTrack=E('span',{class:'sbtv-overflow-track'});
+		var title = E('strong', {'class':'sbtv-tv-name sbtv-overflow-name',tabindex:'0'},[titleTrack]), state = E('span', {'class':'label sbtv-tv-status','role':'status','aria-live':'polite','aria-atomic':'true'}), playbackState = E('span', {'class':'sbtv-tv-playback'}), video = E('a', { 'target': '_blank', 'rel': 'noopener noreferrer',class:'sbtv-overflow-name sbtv-overflow-live-title' },[videoTrack]);
+        title._sbtvOverflowText=titleTrack;video._sbtvOverflowText=videoTrack;
 		var mediaQuality=E('span',{'class':'label sbtv-media-quality'});
 		var author = E('div', { 'class':'sbtv-author','style': 'opacity:.75;font-size:.9em' });
         var whitelistChannel=E('button',{type:'button',class:'btn cbi-button sbtv-whitelist-current',disabled:true,title:tr('Add to whitelist'),'aria-label':tr('Add to whitelist'),'aria-haspopup':'dialog',click:function(){
@@ -3407,7 +3483,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         connectedBody.inert=true;
 		var node = E('div', { 'class':'ifacebox sbtv-live-card sbtv-enter','data-connected':'false', 'style': 'border:1px solid rgba(128,128,128,.35);padding:12px;margin:12px 0;min-width:0;overflow-wrap:anywhere' }, [
 			E('div',{'class':'sbtv-tv-header'},[E('div',{'class':'sbtv-tv-heading'},[liveIcon('monitor'),E('div',{'class':'sbtv-tv-heading-text'},[title,E('div',{'class':'sbtv-tv-state-row'},[state,playbackState,snoozeBadge,dryRunBadge])])]),E('div',{class:'sbtv-tv-header-actions'},[diagnosticBtn,settingsBtn])]),
-            feedbackSlots.fallback,connectedBody,stats
+            connectedBody,feedbackSlots.fallback,stats
         ]);
         feedbackSlots.fallback.appendChild(feedback);
 		function update(d) {
@@ -4433,6 +4509,10 @@ function lockDeviceModal(locked) {
         if(btn._sbtvScanEligible!==true)return;
         btn.disabled=locked||scanActive||btn._sbtvUnavailable===true;
     });
+    if(!locked&&confirmationDraft?._focusPending===true&&!confirmationDraft.finished){
+        const panel=document.getElementById('sbtv-confirm-panel'),field=document.getElementById('sbtv-manual-name');
+        if(panel?.isConnected&&panel.style.display!=='none'&&field&&!field.disabled&&typeof field.focus==='function'){confirmationDraft._focusPending=false;field.focus({preventScroll:true});}
+    }
 }
 // Validate only the active method, after blur or a submission attempt.
 // Keep LuCI's native validation and parse rules, but defer visual errors
@@ -4640,8 +4720,9 @@ function createWhitelistPanel(client,parent){
         content=E('div',{class:'sbtv-whitelist-content'}),retry=E('button',{type:'button',class:'btn cbi-button',click:()=>section.refresh()},[tr('Refresh')]);
     var add=listAddButton('Add whitelist entry',()=>{if(section.canOpen())openWhitelistDraft(section,parent,{validate:whitelistNameValidation},
         {validate:(_section,value,kind)=>whitelistIdValidation(null,value,kind)});},'sbtv-whitelist-add');
+    var heading=E('h3',{class:'sbtv-panel-title'},[tr('Channel/Video whitelist')]);
     var root=section.root=E('section',{id:'cbi-sponsorblocktv-whitelist',class:'cbi-section cbi-tblsection sbtv-whitelist-grid'},[
-        E('div',{class:'sbtv-section-header sbtv-whitelist-header'},[E('h3',{class:'sbtv-panel-title'},[tr('Channel/Video whitelist')]),add]),feedback,content
+        E('div',{class:'sbtv-section-header sbtv-whitelist-header'},[heading,add]),feedback,content
     ]);
     function present(){return root.isConnected!==false;}
     function dialogOpen(){return section._sbtvDialog?.isConnected===true||section._sbtvCurrentDialog?.isConnected===true;}
@@ -4661,6 +4742,8 @@ function createWhitelistPanel(client,parent){
     function renderList(){
         add.disabled=!usable();retry.disabled=loading||mutating;
         var entries=section.snapshot?.entries;
+        var headingText=tr('Channel/Video whitelist')+(Array.isArray(entries)?' ('+entries.length+')':'');
+        if(heading.textContent!==headingText)heading.textContent=headingText;
         if(!entries){
             content.replaceChildren((initial||loading)?E('div',{class:'sbtv-profile-skeleton',role:'status'},[E('span',{class:'sbtv-profile-visually-hidden'},[tr('Loading whitelist')])]):retry);
             return;
@@ -4670,16 +4753,16 @@ function createWhitelistPanel(client,parent){
                 E('strong',{},[tr('No whitelist entries')]),E('p',{},[tr('Add a channel or video to exclude from segment skipping.')])]));
             return;
         }
-        var header=E('thead',{},[E('tr',{class:'tr cbi-section-table-titles'},[E('th',{class:'th',scope:'col'},[tr('Name')]),E('th',{class:'th',scope:'col'},[tr('Type')]),E('th',{class:'th cbi-section-actions sbtv-action-column-title',scope:'col'},[tr('Actions')])])]);
-        var body=E('tbody',{},entries.map(item=>E('tr',{class:'tr'},[
-            E('td',{class:'td','data-title':tr('Name')},[whitelistDisplayName(item)]),
-            E('td',{class:'td','data-title':tr('Type')},[E('span',{class:'sbtv-whitelist-kind','data-kind':item.kind},[tr(item.kind==='video'?'Video':'Channel')])]),
-            E('td',{class:'td cbi-section-actions','data-title':tr('Actions')},[E('div',{class:'sbtv-whitelist-row-actions'},[
+        var header=E('thead',{role:'rowgroup'},[E('tr',{class:'tr cbi-section-table-titles',role:'row'},[E('th',{class:'th',scope:'col',role:'columnheader'},[tr('Name')]),E('th',{class:'th',scope:'col',role:'columnheader'},[tr('Type')]),E('th',{class:'th cbi-section-actions sbtv-action-column-title',scope:'col',role:'columnheader'},[tr('Actions')])])]);
+        var body=E('tbody',{role:'rowgroup'},entries.map(item=>E('tr',{class:'tr',role:'row'},[
+            E('td',{class:'td sbtv-whitelist-name-cell',role:'cell','data-title':tr('Name')},[E('span',{class:'sbtv-overflow-name',tabindex:'0',title:whitelistDisplayName(item)},[E('span',{class:'sbtv-overflow-track'},[whitelistDisplayName(item)])])]),
+            E('td',{class:'td sbtv-whitelist-type-cell',role:'cell','data-title':tr('Type')},[E('span',{class:'sbtv-whitelist-kind','data-kind':item.kind},[tr(item.kind==='video'?'Video':'Channel')])]),
+            E('td',{class:'td cbi-section-actions',role:'cell','data-title':tr('Actions')},[E('div',{class:'sbtv-whitelist-row-actions'},[
                 rowButton('Edit','cbi-button-edit',item,()=>{if(section.canOpen())openWhitelistDraft(section,parent,{validate:whitelistNameValidation},{validate:(_section,value,kind)=>whitelistIdValidation(null,value,kind)},item);}),
                 rowButton('Delete','cbi-button-remove',item,()=>{if(section.canOpen())return remove(item);})
             ])])
         ])));
-        content.replaceChildren(E('table',{class:'table cbi-section-table'},[header,body]),...(blocked?[retry]:[]));
+        content.replaceChildren(E('table',{class:'table cbi-section-table',role:'table'},[header,body]),...(blocked?[retry]:[]));
     }
     section.refresh=function(keepFeedback){
         if(listPending)return listPending;
@@ -4874,7 +4957,7 @@ function openWhitelistDraft(section,parent,nameOption,idOption,existing=null){
         section._sbtvWhitelistLookup=task;
     }
     var saveStatus=E('div',{id:'sbtv-whitelist-save-status',role:'status','aria-live':'polite',style:'display:none;overflow-wrap:anywhere'});
-    var dismiss=E('button',{type:'button',class:'btn cbi-button',click:close},[tr('Dismiss')]);
+    var dismiss=E('button',{type:'button',class:'btn cbi-button',click:close},[tr('Cancel')]);
     var submit=E('button',{type:'button',class:'btn cbi-button cbi-button-positive important',click:function(){
         if(busy||failed||closed||parent.readonly)return;
         if(existing&&existing.kind===kind()&&existing.id===currentId()&&existing.name===String(name.field.value||'').trim())return;
@@ -4904,6 +4987,7 @@ function openWhitelistDraft(section,parent,nameOption,idOption,existing=null){
     var panel=E('div',{class:'sbtv-whitelist-modal sbtv-add-modal sbtv-policy-modal'},[typeRow,gateNote,typeHelp,id.node,name.node]);
     section._sbtvDialog=panel;updateSave();
     ui.showModal(tr(existing?'Edit whitelist entry':'Add whitelist entry'),[panel,E('div',{class:'button-row sbtv-modal-footer sbtv-add-footer'},[dismiss,' ',submit]),saveStatus]);
+    if(typeof bindSafeModalDismiss==='function')bindSafeModalDismiss(panel,close,()=>{if(!closed){closed=true;invalidate();if(section._sbtvDialog===panel)section._sbtvDialog=null;}});
 }
 function currentWhitelistResult(reply,kind,read){
     if(reply?.source!=='current_video'||typeof reply.context!=='string'||
@@ -4918,9 +5002,9 @@ function currentWhitelistResult(reply,kind,read){
 }
 function openCurrentWhitelist(section,parent,read,id){
     function ready(){var current=read();return current?.id===id&&current.current_channel_ready===true;}
-    if(!section.canOpen()||section._sbtvWhitelistLookup||!/^[a-f0-9]{32}$/.test(id)||!ready())return;
-    var expected=section.snapshot.revision;
-    var closed=false,busy=false,lookupBusy=false,failed=false,confirmed=false,proof=null,kind=null;
+    if(!section.canOpen()||!/^[a-f0-9]{32}$/.test(id)||!ready())return;
+    var previousLookup=section._sbtvWhitelistLookup,expected=section.snapshot.revision;
+    var closed=false,busy=false,lookupBusy=!!previousLookup,failed=false,confirmed=false,proof=null,kind=null;
     var status=E('div',{role:'status','aria-live':'polite',style:'display:none'});
     var details=E('div',{class:'sbtv-current-whitelist-details',hidden:true});details.hidden=true;
     var gateNote=E('p',{class:'sbtv-whitelist-type-help',role:'note'},[videoWhitelistUnavailable()]);
@@ -4928,7 +5012,7 @@ function openCurrentWhitelist(section,parent,read,id){
     function allowed(selected){return selected!=='video'||videoWhitelistSupported();}
     function attached(){return !closed&&panel.isConnected&&section._sbtvCurrentDialog===panel;}
     function close(){if(!busy&&!closed){closed=true;if(section._sbtvCurrentDialog===panel)section._sbtvCurrentDialog=null;ui.hideModal();}}
-    var dismiss=E('button',{type:'button',class:'btn cbi-button',click:close},[tr('Dismiss')]);
+    var dismiss=E('button',{type:'button',class:'btn cbi-button',click:close},[tr('Cancel')]);
     function conflict(item){
         if(section.snapshot?.revision!==expected)return whitelistError('CONFLICT');
         return section.conflict(item.kind,item.id);
@@ -5000,14 +5084,20 @@ function openCurrentWhitelist(section,parent,read,id){
             failed=!!result.uncertain||['CONFLICT','CONFIG_CHANGED','RECOVERY_REQUIRED','WHITELIST_UCI_CHANGED','PENDING_CONFIG'].includes(result.error);
             proof=null;clearDetails();actionFeedback(status,whitelistError(result.error),'error',true);
         }finally{
-            busy=false;if(attached()){buttonBusy(submit,false,tr('Add'));submit.replaceChildren(liveIcon('plus'),tr('Add'));sync();}
+            busy=false;if(attached()){buttonBusy(submit,false,tr('Add'));submit.replaceChildren(tr('Add'));sync();}
         }
-    }},[liveIcon('plus'),tr('Add')]);
+    }},[tr('Add')]);
     var panel=E('div',{class:'sbtv-current-whitelist-modal sbtv-add-modal'},[
         E('div',{class:'sbtv-current-whitelist-choices',role:'group','aria-label':tr('Add to whitelist')},choices),details,status,gateNote
     ]);
     section._sbtvCurrentDialog=panel;sync();
     ui.showModal(tr('Add to whitelist'),[panel,E('div',{class:'button-row sbtv-modal-footer sbtv-add-footer sbtv-current-whitelist-footer'},[dismiss,submit])]);
+    if(typeof bindSafeModalDismiss==='function')bindSafeModalDismiss(panel,close,()=>{closed=true;proof=null;if(section._sbtvCurrentDialog===panel)section._sbtvCurrentDialog=null;});
+    if(previousLookup){
+        actionFeedback(status,tr('Whitelist busy. Try again.'),'busy',true);
+        const resume=()=>{if(attached()){lookupBusy=false;clearFeedback(status);sync();}};
+        previousLookup.then(resume,resume);
+    }
 }
 function validateDeviceField(field,kind,force) {
     var value=String(field.value||'').trim(), message='';
@@ -5161,13 +5251,15 @@ function validateDraftIdentity(id){
     if(!/^[A-Za-z0-9_-]{8,128}$/.test(id)||(uci.sections('sponsorblocktv','device')||[]).some(d=>d.screen_id===id))return tr('Invalid or duplicate Screen ID.');
     return '';
 }
-function closeDeviceConfirmation(){
+function closeDeviceConfirmation(restoreFocus=false){
     cancelManualLookup();
     confirmationDraft=null;
     var confirm=document.getElementById('sbtv-confirm-panel');
     if(confirm)confirm.style.display='none';
     var close=document.getElementById('sbtv-close-device');if(close)close.hidden=false;
-    applyPairMethodVisibility(document.getElementById('sbtv-add-method')?.value||'pair');
+    const method=document.getElementById('sbtv-add-method')?.value||'pair';
+    applyPairMethodVisibility(method);
+    if(restoreFocus){const field=document.getElementById(method==='manual'?'sbtv-manual-screen':method==='scan'?'sbtv-scan-button':'sbtv-pair-code');if(field&&!field.disabled&&typeof field.focus==='function')field.focus({preventScroll:true});}
 }
 function openDeviceConfirmation(draft){
     var panel=document.getElementById('sbtv-confirm-panel');
@@ -5176,7 +5268,7 @@ function openDeviceConfirmation(draft){
     if(error)throw new Error(error);
     if((uci.sections('sponsorblocktv','device')||[]).filter(d=>String(d.screen_id||'').trim()).length>=64)throw new Error(tr('Maximum 64 configured TVs'));
     cancelManualLookup();
-    confirmationDraft={...draft,finished:false};
+    confirmationDraft={...draft,finished:false,_focusPending:true};
     var name=document.getElementById('sbtv-manual-name'),offset=document.getElementById('sbtv-manual-offset');
     name.value=draft.name||'';offset.value='0';
     [name,offset].forEach(f=>{f._sbtvTouched=false;fieldError(f,'');});
@@ -5292,7 +5384,7 @@ function createDeviceConfirmationPanel(){
         E('div',{class:'cbi-value'},[E('label',{class:'cbi-value-title',for:'sbtv-manual-name'},[tr('TV name')]),E('div',{class:'cbi-value-field'},[
             E('input',{id:'sbtv-manual-name',class:'cbi-input-text',type:'text',maxlength:'200','aria-describedby':'sbtv-manual-name-error sbtv-confirm-name-hint',placeholder:'TV',blur:ev=>validateDeviceField(ev.target,'name',true),input:ev=>validateDeviceField(ev.target,'name',false)}),fieldErrorHint('sbtv-manual-name'),functionHelp('p',{id:'sbtv-confirm-name-hint',class:'sbtv-add-inline-help'})])]),
         E('div',{id:'sbtv-confirm-offset',class:'cbi-value',style:'display:none',hidden:true},[E('label',{class:'cbi-value-title',for:'sbtv-manual-offset'},[tr('Offset (ms)')]),E('div',{class:'cbi-value-field'},[E('input',{id:'sbtv-manual-offset',class:'cbi-input-text',type:'number',value:'0','aria-describedby':'sbtv-manual-offset-error',blur:ev=>validateDeviceField(ev.target,'offset',true),input:ev=>validateDeviceField(ev.target,'offset',false)}),fieldErrorHint('sbtv-manual-offset')])]),
-        E('div',{class:'button-row sbtv-pair-actions'},[E('button',{type:'button',id:'sbtv-confirm-back',class:'btn cbi-button',click:()=>{if(!deviceActionBusy())closeDeviceConfirmation();}},[tr('Back')]),E('button',{type:'button',id:'sbtv-confirm-submit',class:'btn cbi-button cbi-button-apply',click:confirmDeviceDraft},[tr('Add TV')])]),
+        E('div',{class:'button-row sbtv-pair-actions'},[E('button',{type:'button',id:'sbtv-confirm-back',class:'btn cbi-button',click:()=>{if(!deviceActionBusy())closeDeviceConfirmation(true);}},[tr('Back')]),E('button',{type:'button',id:'sbtv-confirm-submit',class:'btn cbi-button cbi-button-apply',click:confirmDeviceDraft},[tr('Add TV')])]),
         E('div',{id:'sbtv-confirm-status',role:'status','aria-live':'polite',style:'display:none;clear:both;margin-top:12px;overflow-wrap:anywhere'})
     ]);
 }
@@ -5455,7 +5547,7 @@ return view.extend({
         s.renderSectionAdd=function(){return E([]);};
 		s.anonymous = true;
 		s.sortable = true;
-		s.modaltitle = tr('TV');
+		s.modaltitle = tr('Edit TV');
 		s.nodescriptions = true;
 		s.handleAdd = function() {
             if (pairingBusy || manualBusy || discoveryBusy) return;
@@ -5489,21 +5581,24 @@ return view.extend({
 		var deviceSection = s;
         installTVRemoveConfirmation(deviceSection);
         var nameState=createTVNameState(function(){return uci.sections('sponsorblocktv','device')||[];});
-		o = s.option(form.Value, 'name', tr('TV name'));
-        // Grid overview only: the edit modal still reads/writes stored UCI.
+		o = s.option(form.Value, 'name', tr('TV name'),tr('Name shown in the TVs list and Live TV control.'));
+        nativeOptionFunctionHelp(o);
+        // Display validated real TV name in the same native editable field.
         o.textvalue=function(section){return nameState.cell(section);};
-        var tvNameWidget=o.renderWidget;
+        var tvNameWidget=o.renderWidget,prefilledTVNames=new Map();
         o.renderWidget=function(section,index,value){
-            var resolved=nameState.resolve(section);
-            return Promise.resolve(tvNameWidget.call(this,section,index,value)).then(function(widget){
-                if(!resolved||!resolved.name||resolved.name===value||resolved.source==='custom'||resolved.source==='generic')return widget;
-                return E('div',{},[widget,E('p',{class:'cbi-section-descr'},[tr('Current TV name')+': '+resolved.name])]);
-            });
+            var prefill=tvEditPrefill(nameState.resolve(section),value);
+            prefilledTVNames.delete(section);
+            if(prefill!=null)prefilledTVNames.set(section,prefill);
+            return tvNameWidget.call(this,section,index,prefill??value);
         };
 
 		o.placeholder = 'TV';
         o.validate=function(section,value){return !value||(nameByteLength(value.trim())<=200&&!/[\x00-\x1f\x7f]/.test(value))?true:tr('Use up to 200 UTF-8 bytes, without control characters.');};
-        o.write=function(section,value){writeTVName(this.map.data,section,value);};
+        o.write=function(section,value){
+            if(prefilledTVNames.has(section)&&String(value||'').trim()===prefilledTVNames.get(section))return;
+            writeTVName(this.map.data,section,value);
+        };
         o.remove=function(section){writeTVName(this.map.data,section,'');};
 
         o=s.option(form.DummyValue,'_current_profile',tr('Current profile'));
@@ -5607,11 +5702,9 @@ return view.extend({
                 const scope=[E('p',{},[tr('Paired TVs to restore')+': '+r.matched])];
                 if(managed){
                     if(r.retained>0)scope.push(E('p',{},[tr('Retained inactive TVs to restore')+': '+r.retained]));
-                    scope.push(functionHelp('p',{},[tr('Restore all saved TV settings, shared profiles and their order, the global Channel/Video whitelist, and statistics on this router.')]),
-                        functionHelp('p',{},[tr('Router configuration, TV names, pairing and offsets remain unchanged.')]));
+                    scope.push(functionHelp('p',{},[tr('Restore all saved TV settings, shared profiles and their order, the global Channel/Video whitelist, and statistics on this router.')+' '+tr('Router configuration, TV names, pairing and offsets remain unchanged.')]));
                 }else{
-                    scope.push(functionHelp('p',{},[tr('Replace saved settings and statistics for matched TVs? Other TVs and router settings remain unchanged.')]),
-                        functionHelp('p',{},[tr('TV names, pairing and offsets remain unchanged.')]));
+                    scope.push(functionHelp('p',{},[tr('Replace saved settings and statistics for matched TVs? Other TVs and router settings remain unchanged.')+' '+tr('TV names, pairing and offsets remain unchanged.')]));
                     if(r.labels>0)scope.push(E('p',{},[tr('TVs with different names or offsets')+': '+r.labels]));
                 }
                 scope.push(E('p',{},[tr('Local-time history may be partial; UTC and lifetime totals are preserved.')]));
@@ -6176,8 +6269,9 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=c474354a01e52a1f'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=c0a22a4f296a039b'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
+            installOverflowMonitor(wrapper);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles,whitelistSection);
 			return wrapper;
 		});

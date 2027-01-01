@@ -63,23 +63,24 @@ function fixture(options={}){
 }
 const tick=()=>new Promise(setImmediate);
 (async()=>{
- let f=fixture();await f.section.refresh();await f.openQuick();assert(f.save().disabled);assert(!f.lookups.length);
- await f.pick('channel');assert(!f.save().disabled);await f.save().click();assert(!f.modal(),'active success auto-closes');
+ let f=fixture();assert.equal(f.section.root.querySelector('h3').textContent,'Channel/Video whitelist');await f.section.refresh();assert.equal(f.section.root.querySelector('h3').textContent,'Channel/Video whitelist (0)');await f.openQuick();assert(f.save().disabled);assert(!f.lookups.length);
+ await f.pick('channel');assert(!f.save().disabled);assert.deepEqual(f.save().children,['Add'],'modal confirm uses plain Add, without plus icon');await f.save().click();assert(!f.modal(),'active success auto-closes');
  assert.deepEqual(f.calls.map(a=>a[0]),['whitelist-list','whitelist-current','whitelist-list']);
- assert.deepEqual(f.calls[1],['whitelist-current',epoch+':0',tv,'channel',cid,context,'Verified channel']);assert.equal(f.rows()[0].id,cid);
+ assert.deepEqual(f.calls[1],['whitelist-current',epoch+':0',tv,'channel',cid,context,'Verified channel']);assert.equal(f.rows()[0].id,cid);assert.equal(f.section.root.querySelector('h3').textContent,'Channel/Video whitelist (1)');
  await f.openQuick();await f.pick('video');await f.save().click();assert(!f.modal());assert.equal(f.rows()[1].kind,'video');
  assert.equal(f.uciWrites(),0);
  f=fixture({inactive:true});await f.section.refresh();await f.openQuick();await f.pick('video');await f.save().click();assert(f.modal(),'active false must not close');assert(f.save().disabled);
  f=fixture({fail:'CAPACITY_LIMIT'});await f.section.refresh();await f.openQuick();await f.pick('video');await f.save().click();assert(f.modal().textContent.includes('Maximum 1024 whitelist entries.'));assert.equal(f.rows().length,0);
  f=fixture({fail:'UNCONFIRMED'});await f.section.refresh();await f.openQuick();await f.pick('video');await f.save().click();assert(f.modal());assert(f.save().disabled);const count=f.calls.length;await f.save().click();assert.equal(f.calls.length,count);
+ const longName='A very long video title '.repeat(7).trim();f=fixture({rows:[{kind:'video',id:vid,name:longName}]});await f.section.refresh();const overflow=f.section.root.querySelector('.sbtv-overflow-name');assert.equal(overflow.getAttribute('title'),longName);assert.equal(overflow.querySelector('.sbtv-overflow-track').textContent,longName);assert.equal(overflow.getAttribute('tabindex'),'0');
  f=fixture({rows:[{kind:'channel',id:cid,name:'Known'}]});await f.section.refresh();
  assert.deepEqual(f.section.root.querySelectorAll('th').map(n=>n.textContent),['Name','Type','Actions']);assert(!f.section.root.textContent.includes(cid),'ID stays out of the list');
  for(const [caption,kind] of [['Edit','edit'],['Delete','delete']]){const b=f.button(f.section.root,caption+': Known');assert.equal(b.textContent,'');assert.equal(b.children[0].attrs['data-action'],kind);assert.equal(b.children[0].attrs['aria-hidden'],'true');assert(b.attrs.title);}
  f.edit('Known');assert(f.modal(),'real row Edit opens form');assert.equal(f.find('sbtv-whitelist-id').value,cid);assert.equal(f.find('sbtv-whitelist-name').value,'Known');assert(f.save().disabled);
  f.setName('Renamed');assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert.deepEqual(f.calls[1],['whitelist-replace',epoch+':0','channel',cid,'channel',cid,'Renamed']);assert(!f.lookups.length,'name-only edit no lookup');assert(f.button(f.section.root,'Edit: Renamed'));
  f.edit('Renamed');f.setKind('video');f.retryId(vid2);await tick();assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert.deepEqual(f.calls.at(-2),['whitelist-replace',epoch+':1','channel',cid,'video',vid2,'Video title']);assert.equal(f.rows()[0].id,vid2);
- f.openAdd();f.retryId('bad');await tick();assert(f.save().disabled);f.setKind('video');f.retryId(vid2);await tick();assert(f.save().disabled,'duplicate typed ID blocked');f.button(f.modal(),'Dismiss').click();
- f.edit('Video title');f.setName('New label');f.remoteChange();await f.save().click();assert(f.modal()&&f.save().disabled,'stale edit conflict remains actionable');assert.equal(f.rows()[0].name,'Video title');f.button(f.modal(),'Dismiss').click();
+ f.openAdd();f.retryId('bad');await tick();assert(f.save().disabled);f.setKind('video');f.retryId(vid2);await tick();assert(f.save().disabled,'duplicate typed ID blocked');f.button(f.modal(),'Cancel').click();
+ f.edit('Video title');f.setName('New label');f.remoteChange();await f.save().click();assert(f.modal()&&f.save().disabled,'stale edit conflict remains actionable');assert.equal(f.rows()[0].name,'Video title');f.button(f.modal(),'Cancel').click();
  await f.section.refresh();await f.button(f.section.root,'Delete: Video title').click();assert.equal(f.rows().length,0);assert.equal(f.uciWrites(),0);
  // Legacy Channel labels may be absent or padded. Reading must not mutate
  // them, poison other rows, or weaken the validation of any explicit edit.
@@ -90,7 +91,7 @@ const tick=()=>new Promise(setImmediate);
  for(const label of [cid,'Legacy label','Known video'])for(const action of ['Edit','Delete'])assert(!f.button(f.section.root,action+': '+label).disabled);
  f.edit(cid);assert.equal(f.find('sbtv-whitelist-name').value,'');assert(f.save().disabled,'blank write still rejected');
  f.setName('Recovered name');assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert.equal(f.rows()[0].name,'Recovered name');
- f.edit('Legacy label');assert.equal(f.find('sbtv-whitelist-name').value,'  Legacy label  ');f.button(f.modal(),'Dismiss').click();
+ f.edit('Legacy label');assert.equal(f.find('sbtv-whitelist-name').value,'  Legacy label  ');f.button(f.modal(),'Cancel').click();
  assert.equal(f.rows()[1].name,'  Legacy label  ','read/dismiss preserves raw Backend data');
  await f.button(f.section.root,'Delete: Legacy label').click();assert(!f.rows().some(x=>x.id===padded));
  await f.openQuick();await f.pick('video');assert(!f.save().disabled);await f.save().click();assert(!f.modal());assert(f.rows().some(x=>x.id===vid));assert.equal(f.uciWrites(),0);
