@@ -82,7 +82,7 @@
 .sbtv-tv-header button { flex:none; }
 .sbtv-media { min-height:42px; }
 .sbtv-media a { display:block; font-size:1.02em; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
-.sbtv-media .sbtv-author { margin-top:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sbtv-media .sbtv-author { margin-top:0; min-width:0; flex:1 1 0; width:auto; }
 .sbtv-timeline input { margin:4px 0 !important; }
 .sbtv-live-card .sbtv-transport { gap:6px !important; margin:8px 0 !important; }
 
@@ -182,7 +182,7 @@
     .sbtv-tv-status.label { font-size:.8em; line-height:1.3; }
     .sbtv-media { gap:8px !important; }
     .sbtv-media > img { width:clamp(76px,28%,112px) !important; }
-    .sbtv-media a { font-size:.94em; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .sbtv-media a { font-size:.94em; line-height:1.3; }
     .sbtv-media-meta { font-size:.86em; margin-top:3px; }
     .sbtv-timeline { margin-top:5px !important; }
     .sbtv-timeline input { height:28px; margin:0 !important; }
@@ -973,7 +973,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-policy-suboption .sbtv-policy-help {margin-block-start:4px;}
 .sbtv-policy-suboption .sbtv-early-warning {border-inline-start:2px solid var(--sbtv-attention);padding-inline-start:8px;}
 
-.sbtv-modal-footer > .sbtv-debug-copy-feedback {grid-column:1/-1;min-width:0;}
+.sbtv-debug-copy-feedback:not(:empty) {margin-block:8px;min-width:0;}
 
 /* Terminal feedback: native accessible button, scoped layout and no extra polling. */
 .sbtv-feedback-message {flex:1;min-width:0;overflow-wrap:anywhere;}
@@ -1231,7 +1231,8 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 .sbtv-profile-skeleton { min-height: 44px; margin-top: 8px; background: var(--sbtv-selected-bg, rgba(130,130,130,.12)); }
-.sbtv-profile-empty { padding-block: 14px; }
+.sbtv-profile-empty {border:1px solid var(--sbtv-border);background:var(--sbtv-soft);padding:14px;line-height:1.45;}
+.sbtv-profile-empty p {margin:5px 0 0!important;line-height:1.45;}
 .sbtv-profile-editor, .sbtv-profile-policy, .sbtv-profile-group { min-width: 0; }
 .sbtv-profile-editor .sbtv-policy-label > input { display: block; width: 100%; margin-block-start: 6px; }
 .sbtv-profile-group {
@@ -1246,34 +1247,17 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 }
 .sbtv-profile-suboption > .sbtv-policy-row { min-width: 0; }
 .sbtv-profile-warning { margin-block: 5px; color: inherit; }
-.sbtv-profile-templates { margin-block: 8px; }
-.sbtv-profile-template-buttons {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    margin-block: 6px;
-}
-.sbtv-profile-template-buttons button {
-    min-height: 44px;
-    margin: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-.sbtv-profile-template-buttons [aria-pressed=true] {
-    border-color: var(--sbtv-accent, #356fc0);
-    box-shadow: inset 0 0 0 1px var(--sbtv-accent, #356fc0);
-    font-weight: 600;
-    background: var(--sbtv-selected-bg, rgba(53,111,192,.12));
-}
 .sbtv-profile-minimum { display: grid; gap: 6px; margin-block: 8px; }
 .sbtv-profile-minimum input { width: 100%; }
 .sbtv-profile-editor [hidden], .sbtv-global-profiles [hidden] { display: none !important; }
-@media (max-width: 480px) {
+@media (max-width: 720px) {
     .sbtv-profile-column-labels { display: none; }
     .sbtv-profile-list-row { grid-template-columns: minmax(0,1fr) auto; }
     .sbtv-profile-row-actions { grid-column: 1 / -1; }
     .sbtv-profile-row-actions > button { min-height: 44px; }
     .sbtv-profile-header > button { min-height: 44px; }
+}
+@media (max-width: 480px) {
     .sbtv-profile-group { padding: 6px; }
     .sbtv-profile-suboption { padding-inline-start: 6px; }
 }
@@ -1281,7 +1265,6 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 /* Central profile drafts use compact disclosure and the same selected style. */
 .sbtv-profile-categories>summary{cursor:pointer;min-height:44px;padding-block:10px;}
 .sbtv-profile-categories:not([open])>.sbtv-policy-row{display:none!important;}
-.sbtv-profile-template-buttons [aria-pressed=true]{background:#1769b0!important;color:#fff!important;border-color:#1769b0!important;}
 
 .sbtv-policy-modal .sbtv-tv-profile-selector{display:flex;flex-direction:column;align-items:stretch;gap:6px;border-inline-start:3px solid var(--sbtv-info,#3479bc);padding:8px 10px;margin:0 0 8px;background:var(--sbtv-soft);}
 .sbtv-tv-profile-selector>label{display:grid;gap:5px;width:100%;min-width:0;}
@@ -1342,14 +1325,12 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 /* Current navigation/selection is blue; it never implies successful execution. */
 .sbtv-tv-settings-tabs {gap:4px;padding:3px;background:var(--sbtv-soft,rgba(128,128,128,.07));}
 .sbtv-policy-modal .sbtv-tv-settings-tabs button[aria-pressed=true]:not(:disabled),
-.sbtv-profile-editor .sbtv-profile-template-buttons button[aria-pressed=true]:not(:disabled),
 .sbtv-live-card .sbtv-stat-period-tabs button[aria-pressed=true]:not(:disabled) {
     background:var(--sbtv-action-solid,#1769b0)!important;
     border-color:var(--sbtv-action-solid,#1769b0)!important;color:#fff!important;
     font-weight:650;box-shadow:none!important;
 }
 .sbtv-live-card .sbtv-stat-period-tabs button {min-height:44px!important;}
-.sbtv-policy-modal .sbtv-profile-template-buttons button:disabled,
 .sbtv-policy-modal .sbtv-tv-settings-tabs button:disabled {cursor:not-allowed;}
 /* Profile membership and count are clearly information, never health status. */
 .sbtv-policy-modal .sbtv-tv-profile-selector {
@@ -1523,7 +1504,6 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 }
 @media(forced-colors:active) {
     .sbtv-policy-modal .sbtv-tv-settings-tabs button[aria-pressed=true]:not(:disabled),
-    .sbtv-profile-editor .sbtv-profile-template-buttons button[aria-pressed=true]:not(:disabled),
     .sbtv-live-card .sbtv-stat-period-tabs button[aria-pressed=true]:not(:disabled) {
        background:Highlight!important;color:HighlightText!important;border:2px solid Highlight!important;
        forced-color-adjust:none;
@@ -1581,7 +1561,6 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     border-block-start:1px solid var(--sbtv-border);
     margin-block-start:10px;padding-block-start:8px;opacity:1;
 }
-.sbtv-profile-editor .sbtv-profile-templates > .sbtv-policy-help {margin-block-start:7px;}
 :is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-policy-card-heading {
     font:inherit!important;font-weight:650!important;line-height:1.35!important;
     margin:0!important;padding:0 0 8px!important;border-bottom:1px solid var(--sbtv-border);
@@ -1910,6 +1889,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-confirm-heading {display:flex;align-items:center;gap:10px;min-width:0;}
 .sbtv-confirm-heading h3 {margin:0!important;padding:0!important;min-width:0;border:0!important;overflow-wrap:anywhere;line-height:1.35;}
 .sbtv-confirm-warning {display:inline-grid;place-items:center;flex:0 0 32px;width:32px;height:32px;border-radius:50%;border:1px solid var(--sbtv-danger-solid);color:var(--sbtv-danger-solid);background:var(--sbtv-danger-surface);font-weight:700;font-size:1.15rem;}
+.sbtv-confirm-warning::before {content:"";display:block;width:20px;height:20px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10.5 3.5a1.7 1.7 0 0 1 3 0l8.5 14.6a1.7 1.7 0 0 1-1.5 2.6H3.5A1.7 1.7 0 0 1 2 18.1z' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M12 9v4m0 4h.01' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;}
 .sbtv-confirm-description {line-height:1.45;overflow-wrap:anywhere;margin-block:12px;min-width:0;}
 .sbtv-confirm-description p {margin:6px 0 0!important;}
 .sbtv-confirm-item {display:block;overflow-wrap:anywhere;}
@@ -2068,3 +2048,14 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     width:100%!important;max-width:100%!important;box-sizing:border-box!important;
 }
 :is(#modal,.modal):has(.sbtv-current-whitelist-footer) .sbtv-current-whitelist-footer {margin-inline-start:auto!important;margin-inline-end:0!important;padding-inline:0!important;}
+
+/* Shared responsive pagination; only the visible page participates in layout. */
+.sbtv-pagination[hidden],[data-sbtv-paged-hidden=true] {display:none!important;}
+.sbtv-pagination {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-block:12px 0;padding-block-start:8px;border-block-start:1px solid var(--sbtv-border);min-width:0;}
+.sbtv-page-range {font-size:.88em;font-variant-numeric:tabular-nums;color:inherit;}
+.sbtv-page-buttons {display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px;min-width:0;}
+.sbtv-page-button {min-width:36px!important;min-height:36px!important;padding:5px 8px!important;margin:0!important;line-height:1.2!important;}
+.sbtv-page-button[aria-current=page] {background:var(--sbtv-action-solid,#1769b0)!important;color:#fff!important;border-color:var(--sbtv-action-solid,#1769b0)!important;font-weight:650;}
+.sbtv-page-button:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+.sbtv-page-ellipsis {padding-inline:2px;white-space:nowrap;}
+@media(max-width:720px){.sbtv-pagination{justify-content:center;gap:6px}.sbtv-page-range{width:100%;text-align:center}.sbtv-page-buttons{justify-content:center}.sbtv-page-button{min-width:40px!important;min-height:44px!important;}}

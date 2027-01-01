@@ -63,6 +63,9 @@
         "/usr/sbin/sponsorblocktv-command status *": [
           "exec"
         ],
+        "/usr/sbin/sponsorblocktv-command config-read": [
+          "exec"
+        ],
         "/usr/sbin/sponsorblocktv-command whitelist-list": [
           "exec"
         ],
@@ -89,9 +92,6 @@
       }
     },
     "write": {
-      "uci": [
-        "sponsorblocktv"
-      ],
       "file": {
         "/etc/init.d/sponsorblocktv restart": [
           "exec"
@@ -154,6 +154,18 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command settings-reset *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command config-set *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command tv-edit *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command tv-delete *": [
+          "exec"
+        ],
+        "/usr/sbin/sponsorblocktv-command tv-reorder *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command whitelist-add *": [

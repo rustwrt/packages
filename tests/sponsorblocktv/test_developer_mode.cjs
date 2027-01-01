@@ -24,7 +24,7 @@ const read=()=>({id:runtimeId===undefined?id:runtimeId,debug_capture_offline_sup
 (async()=>{
  for(const v of [undefined,'0','invalid']){
   mode=v;assert(!runtime.developerModeEnabled());
-  runtime.showTVDiagnostics(read,id,'TV');assert.equal(title,'TV diagnostics');assert(find(modal,'Done'));assert(!find(modal,'Debug events'));assert(find(modal,'Download JSON').hidden);assert(find(modal,'Download JSON').disabled);
+  runtime.showTVDiagnostics(read,id,'TV');assert.equal(title,'TV diagnostics - TV');assert(find(modal,'Done'));assert(!find(modal,'Debug events'));assert(find(modal,'Download JSON').hidden);assert(find(modal,'Download JSON').disabled);
   await find(modal,'Copy diagnostics').attrs.click();assert(copied.includes('TV audio status'));assert(!copied.includes('Core CPU usage'));assert(!copied.includes('SECRET'));
   assert(modal.textContent.includes('TV audio status'));assert(!modal.textContent.includes('Core CPU usage'));assert(!modal.textContent.includes('SECRET'));find(modal,'Done').attrs.click();
  }
@@ -37,11 +37,11 @@ const read=()=>({id:runtimeId===undefined?id:runtimeId,debug_capture_offline_sup
  runtimeId='wrong';find(modal,'Refresh snapshot').attrs.click();assert(find(modal,'Debug events').disabled);runtimeId=undefined;offlineCap=false;
  connection='connected';find(modal,'Refresh snapshot').attrs.click();assert(!find(modal,'Debug events').disabled);
  // Click guard still rechecks readiness after rendering an enabled button.
- connection='disconnected';find(modal,'Debug events').attrs.click();assert.equal(title,'TV diagnostics');assert.equal(calls.length,0);
+ connection='disconnected';find(modal,'Debug events').attrs.click();assert.equal(title,'TV diagnostics - TV');assert.equal(calls.length,0);
  connection='connected';find(modal,'Refresh snapshot').attrs.click();
  mode='0';find(modal,'Download JSON').attrs.click();assert.equal(downloads,1);assert(find(modal,'Download JSON').hidden);
  mode='1';find(modal,'Refresh snapshot').attrs.click();find(modal,'Debug events').attrs.click();
  assert(title.startsWith('Debug events'));assert(find(modal,'Back'));assert.equal(calls.length,0);await find(modal,'Back').attrs.click();
- assert.equal(title,'TV diagnostics');assert(find(modal,'Debug events'));assert.equal(calls.length,0);assert.equal(hidden,5);
+ assert.equal(title,'TV diagnostics - TV');assert(find(modal,'Debug events'));assert.equal(calls.length,0);assert.equal(hidden,5);
  console.log('PASS default-off developer mode, basic metrics, sanctioned advanced rows, debug Back without nested dialogs or capture');
 })().catch(e=>{console.error(e);process.exit(1)});

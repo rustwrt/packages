@@ -52,6 +52,8 @@ test_segment_category_modes.cjs
 test_service_feedback.cjs
 test_table_receiver_name.cjs
 test_ui_refinements.cjs
+test_pagination.cjs
+test_owned_config_autosave.cjs
 """.split())
 BROWSER = frozenset("""
 test_backup_restore_browser.cjs
@@ -71,6 +73,8 @@ test_theme_geometry_browser.cjs
 test_list_action_geometry_browser.cjs
 test_smooth_reorder_browser.cjs
 test_whitelist_validation_browser.cjs
+test_pagination_browser.cjs
+test_owned_config_autosave_browser.cjs
 """.split())
 PASS = re.compile(r"(?<![A-Za-z0-9])PASS(?![A-Za-z0-9])")
 SKIP = re.compile(r"^\s*(?:\[?SKIP(?:PED)?\]?\b|TODO\b)", re.MULTILINE)

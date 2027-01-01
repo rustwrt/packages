@@ -1,5 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Closed immediate config operations, independent of Core runtime ownership.
+case "${1:-}" in config-read|config-set|tv-edit|tv-delete|tv-reorder) exec /usr/sbin/sponsorblocktv-config "$@";; esac
 data=/etc/sponsorblocktv/data; marker="$data/profiles-v1.seeded"; managed=0
 for f in management-v2.json effective-runtime-v2.json management-v2.transaction management-v2.view.json management-v2.backup; do
     if [ -e "$data/$f" ] || [ -L "$data/$f" ]; then managed=1; break; fi

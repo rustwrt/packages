@@ -215,7 +215,12 @@ function whitelist(input,args,sections){
 }
 function reload_kind(previous,desired){
  if(type(previous)!='object'||type(desired)!='object'||previous.runtime_owner_schema!==1||previous.shared_profiles_schema!==2||desired.runtime_owner_schema!==1||desired.shared_profiles_schema!==2)die('INVALID_AUTHORITY');
- let a={...previous},b={...desired};delete a.video_whitelist;delete a.channel_whitelist;delete b.video_whitelist;delete b.channel_whitelist;
- return same(a,b)?'hot':'restart-required';
+ function transport(v){let x={...v};delete x.video_whitelist;delete x.channel_whitelist;
+  if(type(x.devices)!='array')die('INVALID_AUTHORITY');
+  // UCI order and regenerated anonymous section labels are UI metadata.
+  // Compare all actual transport/worker fields by receiver identity.
+  x.devices=map(x.devices,(d)=>{let row={...d};delete row.config_section;return row;});
+  sort(x.devices,(a,b)=>a.screen_id<b.screen_id?-1:a.screen_id>b.screen_id?1:0);return x;}
+ return same(transport(previous),transport(desired))?'hot':'restart-required';
 }
 export {whitelist,whitelist_guard,whitelist_source,reload_kind,run,migrate,project,validate,generation,model,registry_inspect,inc,reconcile,seed_registry};

@@ -7,7 +7,7 @@ const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/lu
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 const nativeControl=source.slice(source.indexOf('var initialAutostart=autostartPresentation();'),source.indexOf('/* The pairing, control, dependency'));
 assert(nativeControl.includes('var controlBox'));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createCoreAutoSetting,createLivePlayer,autostartPresentation,showCoreFeedback(){actionFeedback(document.getElementById("sbtv-core-feedback"),tr("Checking for Core updates"),"busy",true);},bind(w,n,l){dashboardInitializing=true;dashboardWrapper=w;mapNode=n;lastCoreCheckAt=Date.now();startDashboardCheck(w,n,null,l);},control(){'+nativeControl+';return controlBox;}};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createCorePanel,createCoreAutoSetting,createLivePlayer,autostartPresentation,fixtureOwnedState(){ownedWriteAllowed=true;ownedConfig={settings:{enabled:"1"},devices:[{id:"a".repeat(32),config_section:"fixtureTv",screen_id:"fixture-screen",name:"Living room TV"}]};},showCoreFeedback(){actionFeedback(document.getElementById("sbtv-core-feedback"),tr("Checking for Core updates"),"busy",true);},bind(w,n,l){dashboardInitializing=true;dashboardWrapper=w;mapNode=n;lastCoreCheckAt=Date.now();startDashboardCheck(w,n,null,l);},control(){'+nativeControl+';return controlBox;}};';
 const epath=process.env.CHROMIUM_PATH;
 (async()=>{
  let browser,page,puppeteer=false;
@@ -26,19 +26,19 @@ const epath=process.env.CHROMIUM_PATH;
     window.setTimeout=(cb,delay,...args)=>{if(delay===12000){timeoutHandler=cb;return 100000;}if(delay===5000)return 100001;return origSet(cb,delay,...args);};
     window.clearTimeout=id=>{if(id!==100000&&id!==100001)origClear(id);};
     const fs={exec:(cmd,args)=>{
-     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r62\nsponsorblocktv=0.2.0-r38'});
+     if(cmd.endsWith('sponsorblocktv-deps')&&args[0]==='--versions')return Promise.resolve({code:0,stdout:'luci-app-sponsorblocktv=0.2.0-r64\nsponsorblocktv=0.2.0-r39'});
      if(cmd.endsWith('sponsorblocktv-deps')&&!args.length){depCalls++;if(depCalls===1)return new Promise((r,j)=>{resolveDep=r;rejectDep=j;});return variant==='error'?Promise.reject(Error('fixture timeout')):Promise.resolve({code:0,stdout:''});}
      if(cmd.endsWith('sponsorblocktv-core')&&args[0]==='status')return Promise.resolve({code:0,stdout:JSON.stringify({schema:1,state:'ready',version:'0.2.0',revision:19,arch:'x86_64',protocol_api:2,runtime_owner_schema:1,runtime_snapshot_schema:2,management_active:true,management_ready:true,auto_update:true,last_result:'ready',last_checked_at:1798500000,update_history:[{at:1798499900,action:'install',from:'none',to:'0.2.0-r19'}]})});
      if(cmd==='/etc/init.d/sponsorblocktv'&&args[0]==='running')return Promise.resolve({code:0});
      mutations++;return Promise.reject(Error('forbidden fixture mutation'));
     }};
     const rpc={declare:opts=>()=>{if(opts.method==='status'){readCalls++;return variant==='error'?Promise.reject(Error('fixture no live API')):Promise.resolve({devices:[]});}mutations++;return Promise.reject(Error('fixture mutation'));}};
-    const uci={sections:(_pkg,kind)=>kind==='device'?[{'.name':'fixtureTv',screen_id:'fixture',name:'Living room TV'}]:[{'.name':'main'}],get:()=> '1',set:()=>{mutations++}};
+    const uci={sections:(_pkg,kind)=>kind==='device'?[{'.name':'fixtureTv',screen_id:'fixture-screen',name:'Living room TV'}]:[{'.name':'main'}],get:()=> '1',set:()=>{mutations++}};
     const poll={add(fn,n){if(n!==1)throw Error('poll interval');pollfn=fn;},remove(){}};
     const L={resource:s=>'/'+s};
     const ui={showModal(){mutations++;},addNotification(){},hideModal(){}};
     const api=new Function('E','fs','rpc','uci','poll','L','ui',factory)(E,fs,rpc,uci,poll,L,ui);
-    const core=api.createCorePanel(),live=api.createLivePlayer(()=>{mutations++;}),control=api.control();
+    api.fixtureOwnedState();const core=api.createCorePanel(),live=api.createLivePlayer(()=>{mutations++;}),control=api.control();
     const setting=api.createCoreAutoSetting(E('div',{class:'cbi-checkbox'},[E('input',{type:'checkbox'}),E('label',{},['Automatically update Core'])]),false);
     const grid=E('div',{class:'cbi-tblsection'},[E('strong',{},['Living room TV']),E('button',{class:'cbi-button',click:()=>mutations++},['Edit'])]);
     const map=E('div',{'data-sbtv-page':'true',class:'cbi-map'},[control,live.panel,grid,setting]);map.inert=true;

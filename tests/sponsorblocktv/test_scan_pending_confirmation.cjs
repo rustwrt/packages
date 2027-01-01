@@ -16,18 +16,18 @@ return {confirm:confirmDeviceDraft,state:()=>({commits,locks,feedback,finished:c
 const state=()=>({creates:{},changes:{},deletes:{},reorder:{}});
 const doc={getElementById:id=>({value:id==='sbtv-manual-offset'?'0':'TV',focus(){}})};
 (async()=>{
- for(const scenario of ['clean','native','client','server','race','rpc-fail']){
-  const local=state();if(scenario==='client')local.changes.network={lan:{}};
+ for(const scenario of ['clean','unrelated','native','client','server','race','rpc-fail']){
+  const local=state();if(scenario==='client')local.changes.sponsorblocktv={main:{}};if(scenario==='unrelated')local.changes.network={lan:{}};
   const uci={state:local,sections:()=>[],changes:async()=>{
    if(scenario==='rpc-fail')throw Error('private transport');
-   if(scenario==='race')local.reorder.network=true;
-   return scenario==='server'?{sponsorblocktv:[['set','main','enabled','0']]}:{};
+   if(scenario==='race')local.reorder.sponsorblocktv=true;
+   return scenario==='server'?{sponsorblocktv:[['set','main','enabled','0']]}:scenario==='unrelated'?{network:[['set','lan','ipaddr','fixture']]}:{};
   }};
   const f=actual(uci,doc,null,scenario==='native');
   await f.confirm();const out=f.state();
   assert.deepEqual(out.locks,[true,false],scenario);assert(!out.busy&&out.finished);
-  assert.equal(out.commits,scenario==='clean'?1:0,scenario);
-  if(scenario!=='clean')assert(out.feedback.some(x=>x[0]==='Save or discard pending changes before adding a TV.'&&x[1]==='error'),scenario);
+  assert.equal(out.commits,['clean','unrelated'].includes(scenario)?1:0,scenario);
+  if(!['clean','unrelated'].includes(scenario))assert(out.feedback.some(x=>x[0]==='Resolve pending SponsorBlockTV changes before adding a TV.'&&x[1]==='error'),scenario);
  }
  console.log('PASS actual Scan confirmation common commit gate: clean, native edits, client/server pending, async race and failed RPC');
 })().catch(e=>{console.error(e);process.exit(1);});

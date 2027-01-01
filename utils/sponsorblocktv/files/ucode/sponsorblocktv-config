@@ -1,0 +1,143 @@
+#!/usr/bin/env ucode
+// SPDX-License-Identifier: GPL-3.0-or-later
+// App-local configuration operations. The fixed absolute-path native UCI
+// load has has_delta=false in libuci, unlike cursor(confdir,savedir) or -t:
+// those retain the default global delta path. Never save/revert/apply any
+// UCI context, never commit another package, and never expose raw errors.
+'use strict';
+import * as fs from 'fs';
+import {cursor} from 'uci';
+import * as E from '/usr/lib/sponsorblocktv/config_ops.uc';
+import {writer_enter,uci_clean} from '/usr/lib/sponsorblocktv/restore_gate.uc';
+import {validate_data_dir,build_config,validate_runtime_config} from '/usr/lib/sponsorblocktv/config.uc';
+import {parse_raw} from '/usr/lib/sponsorblocktv/restore_codec.uc';
+import {strict_json} from '/usr/lib/sponsorblocktv/authority_json.uc';
+import {opted,capable} from '/usr/lib/sponsorblocktv/managed_entry.uc';
+import * as S from '/usr/lib/sponsorblocktv/management_storage.uc';
+import * as A from '/usr/lib/sponsorblocktv/management_model.uc';
+import {same} from '/usr/lib/sponsorblocktv/portable_authority.uc';
+const PACKAGE='sponsorblocktv',PATH='/etc/config/sponsorblocktv';
+function private_file(s){return s?.type=='file'&&s.uid===0&&s.mode===384&&s.nlink===1&&s.size<=1048576;}
+function same_file(a,b){return private_file(a)&&private_file(b)&&a.inode===b.inode&&a.dev.major===b.dev.major&&a.dev.minor===b.dev.minor;}
+function rawconfig(){
+ for(let dir in ['/etc','/etc/config']){let d=fs.lstat(dir);if(d?.type!='directory'||d.uid!==0||(d.mode&18))die('INVALID_CONFIG');}
+ let before=fs.lstat(PATH);if(!private_file(before))die('INVALID_CONFIG');
+ let f=fs.open(PATH,'re');if(!f)die('INVALID_CONFIG');
+ let opened=fs.stat('/proc/self/fd/'+f.fileno()),bytes=f.read(1048577),closed=f.close(),after=fs.lstat(PATH);
+ if(!closed||!same_file(before,opened)||!same_file(before,after)||before.size!==length(bytes)||after.size!==before.size||before.ctime!==after.ctime)die('CONFIG_CHANGED');
+ return bytes;
+}
+function capture(){
+ let raw=rawconfig(),c=cursor();
+ // Absolute-file load deliberately disables every implicit/global delta.
+ if(!c||c.load(PATH)!==true)die('INVALID_CONFIG');
+ let rows=E.sections(c.get_all(PACKAGE));
+ if(rawconfig()!==raw)die('CONFLICT');
+ let snap=E.snapshot(raw,rows,false);
+ if(snap.settings.data_dir===E.DATA){
+  // Match the existing committed parser, including exact raw options/lists.
+  // Native-generated anonymous names are not persisted identities.
+  let p=parse_raw(raw).sections;
+  if(length(p)!=length(rows))die('INVALID_CONFIG');
+  for(let i=0;i<length(p);i++)if(p[i].type!==rows[i].type||
+      (!rows[i].anonymous&&p[i].name!==rows[i].name)||!same(p[i].options,rows[i].options)||!same(p[i].lists,rows[i].lists))die('INVALID_CONFIG');
+ }
+ return {raw,c,rows,snap};
+}
+function absent(path){fs.error();let s=fs.lstat(path);if(s!=null)return false;if(fs.error()=='No such file or directory')return true;die('UNAVAILABLE');}
+function stopped(){
+ let f=fs.popen("/bin/ubus -S call service list '{\"name\":\"sponsorblocktv\"}'",'r');if(!f)return false;
+ let s=f.read(4097),rc=f.close();if(rc!==0||type(s)!='string'||length(s)>4096)return false;
+ try{let a=json(s);return type(a)=='object'&&length(keys(a))===0;}catch(_){return false;}
+}
+function empty_dir(path){
+ // Validate the dedicated path and every existing component, no symlinks.
+ validate_data_dir(path);if(absent(path))return true;
+ let st=fs.lstat(path);if(st?.type!='directory'||st.uid!==0||(st.mode&18))return false;
+ let children=fs.lsdir(path);return type(children)=='array'&&length(children)===0;
+}
+function dir_locked(snap){
+ try{return opted(E.DATA)||capable()||length(snap.devices)>0||!stopped()||!empty_dir(snap.settings.data_dir);}
+ catch(_){return true;}
+}
+function check_destination(path){
+ try{if(!empty_dir(path))die('DATA_DIR_LOCKED');}catch(_){die('DATA_DIR_LOCKED');}
+}
+function managed_plan(rows){
+ if(!opted(E.DATA))return false;
+ let io=S.store();if(io.read(S.J)!=null||io.read(S.MARK)!==S.STAMP||io.read(S.VIEW)==null)die('RECOVERY_REQUIRED');
+ let raw=io.read(S.M),r=io.read(S.R);if(raw==null||r==null)die('RECOVERY_REQUIRED');
+ let state=strict_json(raw,S.max(S.M));if(r!==S.bytes(A.project(state)))die('RECOVERY_REQUIRED');
+ let cfg=build_config(rows);validate_runtime_config(cfg,true);
+ A.reconcile(state,cfg,rows,()=>die('LEGACY_PLAN_REQUIRED'));
+ return true;
+}
+function apply(c,actions){
+ for(let a in actions){
+  if(a.op=='set'){if(c.set(PACKAGE,a.section,a.key,a.value)!==true)die('INVALID_CONFIG');}
+  else if(a.op=='unset'){if(c.delete(PACKAGE,a.section,a.key)!==true)die('INVALID_CONFIG');}
+  else if(a.op=='delete'){if(c.delete(PACKAGE,a.section)!==true)die('INVALID_CONFIG');}
+  else if(a.op=='order'){
+   let ids=map(E.sections(c.get_all(PACKAGE)),(r)=>r.name);
+   for(let i=0;i<length(a.sections);i++)if(ids[i]!==a.sections[i]){
+    let n=index(ids,a.sections[i]);if(n<0||c.reorder(PACKAGE,a.sections[i],i)!==true)die('INVALID_CONFIG');
+    ids=filter(ids,(x)=>x!==a.sections[i]);ids=[...slice(ids,0,i),a.sections[i],...slice(ids,i)];
+   }
+  }else die('INVALID_ARGUMENT');
+ }
+}
+function sync_stopped(){
+ let f=fs.popen('/usr/sbin/sponsorblocktv-authority sync-stopped','r');if(!f)return false;
+ let data=f.read(8193),rc=f.close();if(rc!==0||type(data)!='string'||length(data)>8192)return false;
+ try{return strict_json(data,8192)?.ok===true;}catch(_){return false;}
+}
+function activate(managed){
+ // Do not nest lifecycle/config locks through the procd reload entry point.
+ // Return a request outcome, not a claim that a TV has acknowledged it.
+ let f=fs.popen('/etc/init.d/sponsorblocktv reload running-only','r');if(!f)return 'reload_failed';
+ f.read('all');let rc=f.close();
+ if(rc===0)return 'reload_requested';
+ if(rc===3)return !managed||sync_stopped()?'stopped':'reload_failed';
+ return 'reload_failed';
+}
+function execute(args){
+ if(fs.stat('/proc/self')?.uid!==0)die('UNAVAILABLE');
+ if(args[0]=='config-read'){
+  if(length(args)!=1)die('INVALID_ARGUMENT');let b=capture();
+  b.snap.data_dir_locked=dir_locked(b.snap);return b.snap;
+ }
+ if(index(['config-set','tv-edit','tv-delete','tv-reorder'],args[0])<0)die('INVALID_ARGUMENT');
+ if(!uci_clean())die('PENDING_CONFIG');
+ let gate;try{gate=writer_enter();}catch(e){if(e.message==='Recovery required')die('RECOVERY_REQUIRED');die('BUSY');}
+ let result=null,activation=false,managed=false;
+ function work(){
+  if(!uci_clean())die('PENDING_CONFIG');let b=capture();
+  let p=E.plan(b.raw,b.rows,args,dir_locked(b.snap),check_destination);
+  managed=managed_plan(p.sections);
+  if(!length(p.actions)){result={status:'unchanged',revision:b.snap.revision,activation:'not_required'};return;}
+  apply(b.c,p.actions);
+  if(!same(E.semantic(E.sections(b.c.get_all(PACKAGE))),E.semantic(p.sections)))die('INVALID_CONFIG');
+  if(!uci_clean())die('PENDING_CONFIG');if(rawconfig()!==b.raw)die('CONFLICT');
+  // Native UCI serializes only this absolute file via a private tempfile.
+  // All supported app writers honor CONFIG. Independently racing root/CLI
+  // filesystem writers do not; verify the before/after observations and never
+  // undo an uncertain write or claim an atomic CAS against such a writer.
+  if(b.c.commit(PACKAGE)!==true)die('UNCONFIRMED');
+  if(system('/bin/sync')!==0)die('UNCONFIRMED');
+  let after=capture();
+  if(after.raw===b.raw||!same(E.semantic(after.rows),E.semantic(p.sections))||!uci_clean())die('UNCONFIRMED');
+  result={status:'saved',revision:after.snap.revision,activation:'not_required'};
+  activation=p.activation;
+ }
+ let err=null;try{work();}catch(e){err=e;}
+ gate.close();if(err)die(err.message??'UNAVAILABLE');
+ if(activation){try{result.activation=activate(managed);}catch(_){result.activation='reload_failed';}}
+ return result;
+}
+let reply;
+try{reply={v:1,ok:true,result:execute(ARGV)};}catch(e){
+ let code=e.message??'';
+ let codes=['INVALID_ARGUMENT','INVALID_CONFIG','CONFLICT','PENDING_CONFIG','NOT_FOUND','RECOVERY_REQUIRED','UNCONFIRMED','DATA_DIR_LOCKED','BUSY','WHITELIST_UCI_CHANGED','IDENTITY_CONFLICT','CAPACITY_LIMIT','LEGACY_PLAN_REQUIRED','UNAVAILABLE'];
+ reply={v:1,ok:false,error:{code:index(codes,code)>=0?code:'UNAVAILABLE'}};
+}
+printf('%.J\n',reply);

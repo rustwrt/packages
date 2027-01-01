@@ -25,7 +25,7 @@ try{for(const width of [320,390,1024]){
   const app=api.createGlobalProfiles(client,{confirm:()=>true});document.querySelector('main').append(app.root);await app.refresh();
   const q=s=>document.querySelector(s),buttons=(root)=>[...root.querySelectorAll('button')],btn=(root,t)=>buttons(root).find(x=>x.textContent.trim()===t),tick=()=>new Promise(r=>setTimeout(r,35)),check=(x,m)=>{if(!x)throw Error(m);};
   check(app.root.previousElementSibling.id==='tvs','profiles list below TVs');check(app.root.querySelectorAll('.sbtv-profile-list-row').length===3,'three reused starter profiles');check(app.root.querySelector('button[aria-label="Delete profile: Balanced"]').disabled,'in-use delete blocked');
-  btn(app.root,'Add').click();await tick();let modal=q('.modal');check(modal&&modal.textContent.includes('Start with a template'),'explicit add editor');btn(modal,'Aggressive').click();await tick();
+  btn(app.root,'Add').click();await tick();let modal=q('.modal');check(modal&&!modal.querySelector('.sbtv-profile-templates')&&!modal.textContent.includes('Start with a template'),'add editor has no template panel');
   check(modal.querySelector('.sbtv-profile-identity input')&&modal.querySelector('.sbtv-profile-name-help'),'grouped name/scope');
   const idBox=modal.querySelector('.sbtv-profile-identity'),nameBox=idBox.querySelector('input'),hint=idBox.querySelector('.sbtv-profile-name-help'),rect=n=>n.getBoundingClientRect();
   check(rect(hint).top-rect(nameBox).bottom>=6&&rect(hint).top-rect(nameBox).bottom<=9,'input/help separation 6–8px');
@@ -37,7 +37,7 @@ try{for(const width of [320,390,1024]){
   check(modal.querySelector('.sbtv-policy-controller fieldset[aria-label="Controller mode"]'),'separate controller group');
   check(modal.querySelector('.sbtv-policy-playback input[aria-label="Skip native ads"]')&&modal.querySelector('.sbtv-policy-playback input[aria-label="Autoplay"]'),'grouped playback');
   check(modal.querySelector('.sbtv-profile-segments .sbtv-profile-categories'),'segment group retained');
-  const choice=modal.querySelector('fieldset[aria-label="Auto mute"]');check(choice.querySelector('input:checked').value==='aggressive','template chooses exact behavior');
+  const choice=modal.querySelector('fieldset[aria-label="Auto mute"]');check(choice.querySelector('input:checked').value==='normal','Balanced default');choice.querySelector('input[value=aggressive]').click();await tick();check(choice.querySelector('input:checked').value==='aggressive','manual policy editing retained');
   check(modal.querySelectorAll('input[role=switch]').length===4,'four shared binary switches');check(modal.querySelector('.sbtv-profile-categories')&&!modal.querySelector('.sbtv-profile-categories').open,'category disclosure initially compact');
   const name=modal.querySelector('input[aria-label="Profile name"]');name.value='Study room';name.dispatchEvent(new Event('input',{bubbles:true}));
   modal.querySelector('input[aria-label="Skip native ads"]').click();await tick();check(writes===0,'no partial autosave');

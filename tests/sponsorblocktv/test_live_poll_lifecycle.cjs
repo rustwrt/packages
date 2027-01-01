@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const ordering=source.slice(source.indexOf('function orderedLiveDevices('),source.indexOf('var P4_HEALTH='));
 const listAdd=source.slice(source.indexOf('function listAddButton('),source.indexOf('var globalProfileCategories'));
-const live=ordering+'\n'+listAdd+'\n'+source.slice(source.indexOf('function createLivePlayer('),source.indexOf('var categoryLabels ='));
+const live=source.slice(source.indexOf('// BEGIN shared list pagination'),source.indexOf('// END shared list pagination'))+ordering+'\n'+listAdd+'\n'+source.slice(source.indexOf('function createLivePlayer('),source.indexOf('var categoryLabels ='));
 const performance=source.slice(source.indexOf('function servicePerformanceVisible('),source.indexOf('function createCorePanel('));
 const locking=source.slice(source.indexOf('function setDashboardFooterLocked('),source.indexOf('function checkCoreDeps()'));
 const startup=source.slice(source.indexOf('function startDashboardCheck('),source.indexOf('return view.extend('));

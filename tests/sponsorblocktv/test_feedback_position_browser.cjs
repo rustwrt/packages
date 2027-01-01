@@ -141,12 +141,12 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   check(policyCalls===5,'three confirmed mode saves, two rejected; no extra writes');
   api.showTVDiagnostics(()=>tv,id,'Fixture TV');
   q('.sbtv-diagnostics').scrollTop=9999;btn('Copy diagnostics').scrollIntoView({block:'nearest'});btn('Copy diagnostics').click();await wait(()=>q('.sbtv-debug-copy-feedback').textContent.includes('Diagnostics copied'),'diagnostics copy');
-  check(q('.sbtv-debug-copy-feedback').parentNode===q('.sbtv-diagnostics-actions')&&after(btn('Copy diagnostics'),q('.sbtv-debug-copy-feedback'))&&inModal(q('.sbtv-debug-copy-feedback')),'diagnostic feedback footer');
+  check(q('.sbtv-debug-copy-feedback').nextElementSibling===q('.sbtv-diagnostics-actions')&&after(q('.sbtv-debug-copy-feedback'),btn('Copy diagnostics'))&&inModal(q('.sbtv-debug-copy-feedback')),'diagnostic feedback footer');
   q('.sbtv-debug-copy-feedback button[aria-label="Close"]').click();check(!q('.sbtv-debug-copy-feedback').textContent,'diagnostics notice dismiss');
   btn('Download JSON').click();await wait(()=>q('.sbtv-debug-copy-feedback').textContent.includes('Diagnostics download prepared'),'diagnostics download');
   ui.hideModal();api.showDebugEvents(id,'Fixture TV');btn('Capture for 60 seconds').click();await wait(()=>!btn('Copy events').disabled,'debug copy available');
   q('.sbtv-debug-rows').scrollTop=9999;btn('Copy events').scrollIntoView({block:'nearest'});btn('Copy events').click();await wait(()=>q('.sbtv-debug-copy-feedback').textContent.includes('Events copied'),'debug copy');
-  check(q('.sbtv-debug-copy-feedback').parentNode===q('.sbtv-debug-actions')&&after(btn('Copy events'),q('.sbtv-debug-copy-feedback'))&&inModal(q('.sbtv-debug-copy-feedback')),'debug feedback footer');
+  check(q('.sbtv-debug-copy-feedback').nextElementSibling===q('.sbtv-debug-actions')&&after(q('.sbtv-debug-copy-feedback'),btn('Copy events'))&&inModal(q('.sbtv-debug-copy-feedback')),'debug feedback footer');
   check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'no horizontal overflow');
   return {groups:5,commandCalls,policyCalls};
  },{factory,width});

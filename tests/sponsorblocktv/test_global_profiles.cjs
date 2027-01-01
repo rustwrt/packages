@@ -96,8 +96,10 @@ const client={
     const playbackCard=find(modal(),e=>e.attrs.class?.includes('sbtv-policy-playback'));
     const segmentsCard=find(modal(),e=>e.attrs.class?.includes('sbtv-profile-segments'));
     assert(ctl(controllerCard,'controller_mode')&&ctl(playbackCard,'auto_mute_mode')&&ctl(playbackCard,'auto_play')&&ctl(segmentsCard,'skip_sponsorblock'));
-    assert(btn(modal(),'Balanced'));assert(btn(modal(),'Aggressive'));assert(btn(modal(),'Monitor only'));
-    btn(modal(),'Aggressive').click();
+    assert.equal(all(modal(),e=>e.attrs.class?.includes('sbtv-profile-templates')).length,0);
+    assert(!modal().textContent.includes('Start with a template'));
+    assert.equal(ctl(modal(),'auto_mute_mode').input.value,'normal');
+    ctl(modal(),'auto_mute_mode').change('aggressive');
     assert.equal(ctl(modal(),'controller_mode').input.value,'cooperative');
     assert.equal(ctl(modal(),'auto_mute_mode').input.value,'aggressive');
     assert.equal(ctl(modal(),'early_audio_restore').input.value,'0');assert.equal(calls.length,0);
@@ -153,5 +155,5 @@ const client={
         assert.match(modal().textContent,new RegExp(fragment,'i'));
         assert.equal(profiles.find(p=>p.id===p1).policy.controller_mode,'standard');
     }
-    console.log('PASS mock DOM: exact fields, name validation, templates Add-only/local/no assignment, in-use delete, conflict reload, uncertain write no retry.');
+    console.log('PASS mock DOM: exact fields, name validation, Balanced default/local editable/no assignment, in-use delete, conflict reload, uncertain write no retry.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

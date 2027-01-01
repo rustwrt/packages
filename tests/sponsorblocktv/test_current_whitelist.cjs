@@ -3,7 +3,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const src=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
-const code=src.slice(src.indexOf('function functionHelp('),src.indexOf('// A single list action',src.indexOf('function functionHelp(')))+src.slice(src.indexOf('function listActionIcon('),src.indexOf('function decorateNativeTVActions('))+src.slice(src.indexOf('function nameByteLength('),src.indexOf('function namePrefix('))+src.slice(src.indexOf('function globalProfileRevision('),src.indexOf('function globalProfileName('))+src.slice(src.indexOf('function videoWhitelistSupported('),src.indexOf('function validateDeviceField('));
+const code=src.slice(src.indexOf('// BEGIN shared list pagination'),src.indexOf('// END shared list pagination'))+src.slice(src.indexOf('function functionHelp('),src.indexOf('// A single list action',src.indexOf('function functionHelp(')))+src.slice(src.indexOf('function listActionIcon('),src.indexOf('function decorateNativeTVActions('))+src.slice(src.indexOf('function nameByteLength('),src.indexOf('function namePrefix('))+src.slice(src.indexOf('function globalProfileRevision('),src.indexOf('function globalProfileName('))+src.slice(src.indexOf('function videoWhitelistSupported('),src.indexOf('function validateDeviceField('));
 const tv='b'.repeat(32),epoch='a'.repeat(32),context=epoch+':1',cid='UCabcdefghijklmnopqrstuv',vid='abcdefghijk',vid2='zzzzzzzzzzz';
 const readyCore={state:'ready',protocol_api:2,management_active:true,management_ready:true,runtime_owner_schema:1,runtime_snapshot_schema:2};
 class Node {
