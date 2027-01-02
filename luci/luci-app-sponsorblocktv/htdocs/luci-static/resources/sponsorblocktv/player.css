@@ -18,7 +18,7 @@
 .sbtv-live-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:14px; align-items:start; }
 .sbtv-live-grid > .sbtv-live-card { margin:0 !important; padding:16px !important; border-color:var(--sbtv-border) !important; background:var(--sbtv-soft); min-width:0; display:block; text-align:start; white-space:normal; overflow:visible; }
 .sbtv-tv-header { display:flex; justify-content:space-between; align-items:center; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--sbtv-border); margin-bottom:12px; }
-.sbtv-tv-heading { display:flex; align-items:center; gap:10px; min-width:0; }
+.sbtv-tv-heading { display:flex; align-items:center; gap:10px; min-width:0; flex:1 1 0; }
 .sbtv-tv-heading-text { display:flex; flex-direction:column; gap:3px; min-width:0; }
 .sbtv-tv-name { font-size:1.05em; overflow-wrap:anywhere; }
 /* Use native .label geometry: the theme owns radius, foreground follows theme. */
@@ -1864,22 +1864,23 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-overflow-name {
     display:block;min-width:0;width:100%;max-width:100%;overflow:hidden;
     white-space:nowrap!important;overflow-wrap:normal!important;container-type:inline-size;
-    text-overflow:ellipsis;box-sizing:border-box;
+    text-overflow:clip!important;box-sizing:border-box;
 }
-.sbtv-overflow-track {display:inline-block;white-space:nowrap;overflow-wrap:normal;max-width:none;transform:translateX(0);}
+.sbtv-overflow-track {display:inline-block;white-space:nowrap!important;overflow-wrap:normal!important;width:max-content;min-width:0;max-width:none!important;transform:translateX(0);}
 .sbtv-overflow-name:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
-/* A short name has a zero displacement. Only the name track moves, never the row. */
-@supports (width:1cqw) {
-    @keyframes sbtv-overflow-pan {
-        0%,12% {transform:translateX(0);}
-        88%,100% {transform:translateX(min(0px,calc(100cqw - 100%)));}
-    }
-    @media(prefers-reduced-motion:no-preference) {
-        .sbtv-overflow-name:is(:hover,:focus) > .sbtv-overflow-track {animation:sbtv-overflow-pan 7s ease-in-out 1 alternate;animation-fill-mode:both;}
+/* Move only a positively measured overflow track, not the container/row.
+ * Keep a readable first and last frame, and avoid a discontinuous jump. */
+@keyframes sbtv-overflow-pan {
+    0%,15% {transform:translateX(0);}
+    85%,100% {transform:translateX(var(--sbtv-overflow-distance,0px));}
+}
+@media(prefers-reduced-motion:no-preference) {
+    .sbtv-overflow-name[data-overflow=true]:is(:hover,:focus) > .sbtv-overflow-track {
+        animation:sbtv-overflow-pan var(--sbtv-overflow-duration,9s) linear infinite alternate;
     }
 }
 @media(prefers-reduced-motion:reduce) {
-    .sbtv-overflow-name:focus {overflow-x:auto;scrollbar-width:none;}
+    .sbtv-overflow-name[data-overflow=true]:focus {overflow-x:auto;scrollbar-width:none;}
     .sbtv-overflow-name > .sbtv-overflow-track {animation:none!important;transform:none!important;}
 }
 .sbtv-global-profiles .sbtv-profile-name {justify-self:stretch;}
@@ -1905,7 +1906,10 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 /* A stable text track is retained across live polling; only the overflowed
  * title scrolls on interaction, preserving animation and link semantics. */
 .sbtv-tv-table-name.sbtv-overflow-name,.sbtv-tv-table-profile.sbtv-overflow-name {display:block;white-space:nowrap!important;overflow-wrap:normal!important;}
-.sbtv-tv-heading-text {max-width:100%;flex:1 1 auto;}
+.sbtv-tv-heading-text {max-width:100%;flex:1 1 0;min-width:0;}
+.sbtv-media-text {flex:1 1 0;min-width:0;max-width:100%;overflow-wrap:anywhere;}
+.sbtv-media-text > .sbtv-overflow-name,.sbtv-media-text .sbtv-author {width:100%;max-width:100%;min-width:0;}
+.sbtv-media-meta {width:100%;}
 
 @supports (mask-image:url("x")) or (-webkit-mask-image:url("x")) {
 /* Keep native LuCI password behavior; only replace the asterisk glyph. */
@@ -1939,19 +1943,15 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current) > button:last-child {grid-area:remote;}
     .sbtv-live-card .sbtv-volume:has(> .sbtv-whitelist-current) > .sbtv-volume-value {grid-area:value;text-align:center;line-height:1.2;min-width:0;}
 }
-@supports not (width:1cqw) {
-    .sbtv-overflow-name:focus {overflow-x:auto;scrollbar-width:none;}
-}
+
 
 /* Native LuCI's button-row rules should not distribute or add a second gap. */
 #modal_overlay > .modal .sbtv-modal-footer:not(.sbtv-current-whitelist-footer) {justify-content:flex-end;gap:8px;}
 #modal_overlay > .modal .sbtv-modal-footer > button {margin:0!important;}
 
-@supports (width:1cqw) {
-    @media(prefers-reduced-motion:no-preference) {
-        .sbtv-overflow-live-title[data-overflow=true] > .sbtv-overflow-track {animation:sbtv-overflow-pan 9s ease-in-out infinite alternate;}
-        .sbtv-overflow-live-title[data-overflow=true]:is(:hover,:focus) > .sbtv-overflow-track {animation-play-state:paused;}
-    }
+@media(prefers-reduced-motion:no-preference) {
+    :is(.sbtv-overflow-live-title,.sbtv-tv-name)[data-overflow=true] > .sbtv-overflow-track {animation:sbtv-overflow-pan var(--sbtv-overflow-duration,9s) linear infinite alternate;}
+    :is(.sbtv-overflow-live-title,.sbtv-tv-name)[data-overflow=true]:is(:hover,:focus) > .sbtv-overflow-track {animation-play-state:paused;}
 }
 
 /* One SponsorBlockTV modal shell. Theme owns background, border, radius and
@@ -2025,3 +2025,19 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-restore-counts > div {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-block-end:1px solid var(--sbtv-border);}
 .sbtv-restore-counts dt,.sbtv-restore-counts dd {margin:0!important;min-width:0;overflow-wrap:anywhere;}
 .sbtv-restore-counts dd {font-weight:650;font-variant-numeric:tabular-nums;}
+
+/* Keep native TV row nodes / actions, but allocate remaining space to names.
+ * Intrinsic inline-size containment otherwise hides a long name while a short
+ * profile and numeric Offset absorb large unused table tracks. */
+@media(min-width:721px){
+    #cbi-sponsorblocktv-device .cbi-section-table,
+    #cbi-sponsorblocktv-device .cbi-section-table > :is(thead,tbody) {display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;}
+    #cbi-sponsorblocktv-device .cbi-section-table > :is(thead,tbody) > tr:not(.placeholder) {
+        display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,min(24%,13rem)) minmax(5.5rem,7rem) 164px;align-items:center;width:100%;box-sizing:border-box;
+    }
+    #cbi-sponsorblocktv-device .cbi-section-table > :is(thead,tbody) > tr:not(.placeholder) > :is(th,td) {display:block!important;min-width:0!important;width:auto!important;max-width:none!important;margin:0!important;box-sizing:border-box;}
+    #cbi-sponsorblocktv-device .cbi-section-table > :is(thead,tbody) > tr:not(.placeholder) > :is(th,td).cbi-section-actions {width:100%!important;min-width:0!important;justify-self:stretch;text-align:end!important;}
+}
+@media(max-width:720px){
+    #cbi-sponsorblocktv-device .cbi-section-table-row:not(.placeholder) > .td:first-child:not(.cbi-section-actions) {flex:1 1 100%!important;width:auto!important;min-width:0!important;max-width:100%!important;}
+}

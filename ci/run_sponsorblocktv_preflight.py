@@ -74,6 +74,7 @@ test_list_action_geometry_browser.cjs
 test_smooth_reorder_browser.cjs
 test_whitelist_validation_browser.cjs
 test_pagination_browser.cjs
+test_overflow_text_browser.cjs
 test_owned_config_autosave_browser.cjs
 """.split())
 PASS = re.compile(r"(?<![A-Za-z0-9])PASS(?![A-Za-z0-9])")

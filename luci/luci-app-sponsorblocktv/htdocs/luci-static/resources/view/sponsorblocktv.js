@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=397',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=398',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -2485,6 +2485,33 @@ function liveIcon(name, detail) {
 }
 // One page-local observer for variable-length labels. Short names don't add
 // keyboard stops; text remains available via its complete accessible contents.
+function measureOverflowName(node,changed=false){
+    if(!node?.isConnected||!node.querySelector||!(node.clientWidth>0))return;
+    const track=node.querySelector(':scope > .sbtv-overflow-track');
+    if(!track)return;
+    const distance=Math.max(0,track.scrollWidth-node.clientWidth);
+    const overflow=distance>1;
+    if(node.getAttribute('data-overflow')!==String(overflow))node.setAttribute('data-overflow',String(overflow));
+    if(node.tagName!=='A'&&node.tabIndex!==(overflow?0:-1))node.tabIndex=overflow?0:-1;
+    // A real width/text change updates displacement; identical polls do not
+    // touch CSS animation properties or restart the track.
+    if(node._sbtvOverflowDistance!==(overflow?distance:0)){
+        node._sbtvOverflowDistance=overflow?distance:0;
+        if(overflow){
+            node.style.setProperty('--sbtv-overflow-distance',(-distance)+'px');
+            node.style.setProperty('--sbtv-overflow-duration',Math.max(7,Math.min(70,Math.ceil(distance/35)+3))+'s');
+        }else{
+            node.style.removeProperty('--sbtv-overflow-distance');
+            node.style.removeProperty('--sbtv-overflow-duration');
+        }
+    }
+    if(changed){
+        node.scrollLeft=0;
+        // A new title starts at its own readable leading edge. Keep the
+        // running animation untouched for repeated unchanged status updates.
+        if(track.getAnimations)for(const anim of track.getAnimations())if(anim.animationName==='sbtv-overflow-pan')anim.currentTime=0;
+    }
+}
 var disposeOverflowMonitor=null;
 function installOverflowMonitor(root){
     disposeOverflowMonitor?.();
@@ -2492,8 +2519,7 @@ function installOverflowMonitor(root){
     const observed=new Set();let mounted=root.isConnected,disposed=false;
     function check(node){
         if(!root.contains(node)||node.clientWidth<=0)return;
-        const track=node.querySelector(':scope > .sbtv-overflow-track');
-        if(track){const overflow=track.scrollWidth>node.clientWidth+1;node.setAttribute('data-overflow',String(overflow));if(node.tagName!=='A')node.tabIndex=overflow?0:-1;}
+        measureOverflowName(node);
     }
     const observer=new window.ResizeObserver(entries=>{
         if(root.isConnected)mounted=true;
@@ -2525,15 +2551,24 @@ function installOverflowMonitor(root){
         else if(mounted){dispose();return;}
         for(const record of records){for(const n of record.removedNodes)remove(n);for(const n of record.addedNodes)add(n);}
     });
-    function dispose(){if(disposed)return;disposed=true;observer.disconnect();mutations.disconnect();observed.clear();if(disposeOverflowMonitor===dispose)disposeOverflowMonitor=null;}
+    // A completed tap can start the same list marquee as keyboard focus
+    // on touchscreens where tabindex spans do not receive focus by default.
+    function touchName(event){
+        if(event.pointerType!=='touch'&&event.pointerType!=='pen')return;
+        const name=event.target.closest?.('.sbtv-overflow-name[data-overflow=true]');
+        if(!name||!root.contains(name)||name.tagName==='A'||name.matches('.sbtv-overflow-live-title,.sbtv-tv-name'))return;
+        name.focus({preventScroll:true});
+    }
+    function dispose(){if(disposed)return;disposed=true;observer.disconnect();mutations.disconnect();root.removeEventListener('pointerup',touchName);observed.clear();if(disposeOverflowMonitor===dispose)disposeOverflowMonitor=null;}
     disposeOverflowMonitor=dispose;
+    root.addEventListener('pointerup',touchName,{passive:true});
     observer.observe(root);add(root);mutations.observe(root,{childList:true,subtree:true});
 }
 // Interruptible animation: polling never restarts an unchanged transition.
 function stableText(node,value) {
     if(node._sbtvOverflowText){
         var text=node._sbtvOverflowText;
-        if(text.textContent!==value){text.textContent=value;node.setAttribute('title',value);}
+        if(text.textContent!==value){text.textContent=value;node.setAttribute('title',value);measureOverflowName(node,true);}
         return;
     }
     if(node.textContent!==value)node.textContent=value;
@@ -3455,7 +3490,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
             controllerNotice.style.display=controllerNotice.textContent?'':'none';
         }
         var connectedBody = E('div',{'class':'sbtv-live-body','hidden':true,'style':'display:none'},[
-			E('div', { 'class':'sbtv-media','style': 'display:flex;gap:12px;align-items:flex-start' }, [image, E('div', { 'style': 'flex:1;min-width:0;overflow-wrap:anywhere' }, [video, E('div',{'class':'sbtv-media-meta'},[author,mediaQuality])])]),
+			E('div', { 'class':'sbtv-media','style': 'display:flex;gap:12px;align-items:flex-start' }, [image, E('div', { 'class':'sbtv-media-text' }, [video, E('div',{'class':'sbtv-media-meta'},[author,mediaQuality])])]),
 			adBox, feedbackSlots.ad, E('div', { 'class':'sbtv-timeline','style': 'margin-top:10px' }, [seekWrap, E('div', {'class':'sbtv-time-row','style':'display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:1.5em;font-size:.9em'},[time,E('div',{class:'sbtv-undo-actions'},[skipSegment,undoSegment])]),feedbackSlots.timeline,segmentLegend,segmentDetails]),
 			E('div', { 'class':'sbtv-transport','style': 'display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0' }, [previous, back10, playPause, forward10, next]),feedbackSlots.transport,
 			E('div', { 'class':'sbtv-volume','style': 'display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:8px' }, [mute, volume, volText, whitelistChannel, remoteToggle]),feedbackSlots.volume,
@@ -3737,7 +3772,7 @@ async function readComponentVersions(){
 function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
-    if(!versionAtLeast(versions.luci,'0.2.0-r66'))return 'luci';
+    if(!versionAtLeast(versions.luci,'0.2.0-r67'))return 'luci';
     if(!versionAtLeast(versions.backend,'0.2.0-r41'))return 'backend';
     return 'compatible';
 }
@@ -4072,7 +4107,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
         coreAutoSuccessVersion=coreVersion(value);coreAutoSuccessUntil=Date.now()+10000;
     }
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r41 or newer required',luci:'LuCI App 0.2.0-r66 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 0.2.0-r41 or newer required',luci:'LuCI App 0.2.0-r67 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
         coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
@@ -6565,7 +6600,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=c2d788bee9178287'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=c48bdbdb0b183eeb'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             installOverflowMonitor(wrapper);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles,whitelistSection);
