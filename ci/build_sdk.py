@@ -124,7 +124,7 @@ def selected_versions(sdk: Path, names: list[str]) -> dict[str, str]:
 
 def collect_package(sdk: Path, name: str, extension: str, architecture: str,
                     version: str, before: dict[Path, tuple[int, int, int, int]],
-                    tool: Path | None) -> tuple[Path, dict[str, object]]:
+                    tool: Path | None, *, keys_dir: Path | None = None) -> tuple[Path, dict[str, object]]:
     """Select exactly one fresh artifact with the recipe's actual package identity."""
     matches = []
     for path in sdk.glob(f"bin/**/*.{extension}"):
@@ -134,9 +134,9 @@ def collect_package(sdk: Path, name: str, extension: str, architecture: str,
             continue
         detailed = name in SBTV_PACKAGE_NAMES
         if detailed:
-            inspection = inspect_ipk(path, detailed=True) if extension == "ipk" else inspect_apk(path, tool, detailed=True)
+            inspection = inspect_ipk(path, detailed=True) if extension == "ipk" else inspect_apk(path, tool, detailed=True, **({"keys_dir": keys_dir} if keys_dir is not None else {}))
         else:
-            inspection = inspect_ipk(path) if extension == "ipk" else inspect_apk(path, tool)
+            inspection = inspect_ipk(path) if extension == "ipk" else inspect_apk(path, tool, **({"keys_dir": keys_dir} if keys_dir is not None else {}))
         fields = inspection.get("fields", {})
         if fields.get("Package") != name:
             continue  # another legitimate package shares the filename prefix
@@ -309,7 +309,9 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
                    experiment: bool = False, isolated: bool = False,
                    fallback_signature: dict[str, str] | None = None,
                    baseline_diagnostic: bool = False,
-                   fallback_kernel_sha: str | None = None) -> dict[str, object]:
+                   fallback_kernel_sha: str | None = None, lab_signer=None) -> dict[str, object]:
+    if lab_signer is not None and (entry.get("format") != "apk" or experiment or baseline_diagnostic):
+        raise ValueError("lab signing is APK-only and independent of Kmod experiments")
     output.mkdir(parents=True, exist_ok=True)
     packages_output = output / "packages"
     packages_output.mkdir(exist_ok=True)
@@ -319,7 +321,10 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
         sdk = restore_extracted_sdk(expected_sdk_sha, temporary / "extract")
         if sdk is None:
             archive = temporary / "sdk.tar"
-            cached_sdk_download(str(entry["sdk_url"]), archive, expected_sdk_sha, download)
+            if lab_signer is None:
+                cached_sdk_download(str(entry["sdk_url"]), archive, expected_sdk_sha, download)
+            else:
+                lab_signer.copy_sdk(archive, expected_sdk_sha)
             sdk = extract_sdk(archive, temporary / "extract")
             # Only pristine SDK contents are cached, before changing any
             # Kconfig, feed or build files. APK and IPK never share staging.
@@ -434,7 +439,11 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
             before = {path: package_stamp(path) for path in sdk.glob(f"bin/**/*.{extension}")}
             supported_names = [str(package["name"]) for package in supported]
             versions = selected_versions(sdk, supported_names)
-            compile_selected_packages(sdk, supported_names, entry, prebuilt)
+            if lab_signer is None:
+                compile_selected_packages(sdk, supported_names, entry, prebuilt)
+            else:
+                with lab_signer.producer_recipe(sdk):
+                    compile_selected_packages(sdk, supported_names, entry, prebuilt)
             if transaction:
                 transaction.verify("aggregate package build")
             if fallback_kernel_sha is not None and digest(kernel_identity(kernel_directory(sdk))) != fallback_kernel_sha:
@@ -451,6 +460,7 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
                 published_architecture = str(package["published_architecture"])
                 source, inspection = collect_package(
                     sdk, name, extension, published_architecture, versions[name], before, tool,
+                    **({"keys_dir": lab_signer.keys_dir} if lab_signer is not None else {}),
                 )
                 prefix_parts = [
                     safe_id(str(entry["track"])),
@@ -465,7 +475,7 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
                         str(package["fingerprint"])[:12],
                     ))
                 prefix = "--".join(prefix_parts)
-                asset_name = prefix + "--" + source.name
+                asset_name = source.name if lab_signer is not None else prefix + "--" + source.name
                 destination = packages_output / asset_name
                 if destination.exists():
                     raise RuntimeError(f"duplicate SDK output asset: {asset_name}")
@@ -486,6 +496,9 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
                 })
                 if name in SBTV_PACKAGE_NAMES:
                     validate_sbtv_record(built[-1], extension, sbtv_recipe_expectations(root))
+
+            if lab_signer is not None:
+                lab_signer.finish(tool, packages_output, built, unsupported)
 
             if production_info is not None:
                 for record in built + unsupported:
