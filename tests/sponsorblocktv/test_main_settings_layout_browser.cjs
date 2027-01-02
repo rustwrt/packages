@@ -14,11 +14,10 @@ const labels={
  debug:['Debug logging','Enable detailed logs.'],http_tracing:['HTTP tracing','Log HTTP method, status and latency. No credentials or bodies.'],
  data_dir:['Data directory','Config and data storage directory.'],join_name:['Controller name','Name visible to other connected clients.'],
  apikey:['YouTube API key','Optional for whitelist channel lookup; otherwise uses public metadata.'],
- prefetch_video_metadata:['Prefetch video metadata','Fetch video metadata ahead of playback. May use extra data.'],
  skip_count_tracking:['Report skipped segments','Report skipped segments to the SponsorBlock API.'],use_proxy:['Use system proxy','Compatibility only; connections are direct.'],
  sponsorblock_api_url:['SponsorBlock API URL','']};
 const tabs=Object.fromEntries([...source.matchAll(/s\.taboption\('([^']+)',\s*form\.(?:Value|Flag),\s*'([^']+)'/g)].map(m=>[m[2],m[1]]));
-assert.equal(tabs.apikey,'advanced');assert.equal(tabs.skip_count_tracking,'advanced');
+assert.equal(tabs.apikey,'advanced');assert.equal(tabs.skip_count_tracking,'advanced');assert(!Object.hasOwn(tabs,'prefetch_video_metadata'));
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 (async()=>{const browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});
 try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [false,true])for(const width of [320,390,1024])for(const lang of ['en','vi']){
@@ -37,7 +36,7 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  function selectTab(name){for(const k of Object.keys(panes)){panes[k].hidden=k!==name;tabBar.querySelector('[data-tab="'+k+'"]').className=k===name?'cbi-tab':'cbi-tab-disabled';}}
  for(const name of Object.keys(panes))tabBar.append(E('li',{'data-tab':name},[E('a',{click:()=>selectTab(name)},[t(name==='general'?'General':'Advanced')])]));
  container.append(tabBar,panes.general,panes.advanced);
- const switches=new Set(['_core_auto_update','developer_mode','debug','http_tracing','prefetch_video_metadata','skip_count_tracking','use_proxy']);
+ const switches=new Set(['_core_auto_update','developer_mode','debug','http_tracing','skip_count_tracking','use_proxy']);
  const rows=[];let changes=0;
  for(const [name,[rawTitle,rawDescription]] of Object.entries(labels)){
   const title=t(rawTitle),description=t(rawDescription),isFlag=switches.has(name),cbid='cbid.sponsorblocktv.fixture.'+name;
@@ -81,6 +80,7 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  check(!unknown.hasAttribute('data-sbtv-setting')&&unknownDescription.classList.contains('cbi-value-description')&&style(unknownDescription.querySelector('a')).display!=='none','actual interactive help untouched');
  unknown.classList.add('hidden');check(style(unknown).display==='none','undecorated native dependency hidden row');unknown.classList.remove('hidden');check(style(unknown).display!=='none','undecorated native row restored');
  check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'page fits');
+ check(panes.general.querySelectorAll('.cbi-value[data-sbtv-setting]').length===2&&panes.advanced.querySelectorAll('.cbi-value[data-sbtv-setting]').length===8&&!root.textContent.includes('Prefetch video metadata'),'retired row absent and no blank native row');
  const apiRow=rows.find(f=>f.name==='apikey'),reportRow=rows.find(f=>f.name==='skip_count_tracking'),joinRow=rows.find(f=>f.name==='join_name');
  const apiInput=apiRow.input,apiSave=apiRow.widget.querySelector('.sbtv-field-save');
  tabBar.querySelector('[data-tab="general"] a').click();
@@ -101,5 +101,5 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  check(editDesc.querySelectorAll('.sbtv-function-help-icon').length===1&&getComputedStyle(editDesc,'::before').content==='none'&&style(help).display!=='none'&&editDesc.textContent.includes('pairing'),'scoped Edit text and real help stay intact');
  return rows.length;
  },{factory,labels,vi,lang,theme,width,tabs});
- assert.equal(result,11);console.log('PASS real themed native Main Settings layout',theme,dark?'dark':'light',width,lang);await page.close();
+ assert.equal(result,10);console.log('PASS real themed native Main Settings layout',theme,dark?'dark':'light',width,lang);await page.close();
  }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

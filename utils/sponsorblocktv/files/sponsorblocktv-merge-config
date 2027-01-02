@@ -41,7 +41,7 @@ add_default data_dir /etc/sponsorblocktv/data
 add_default join_name SponsorBlockTV
 # Missing API key is equivalent to an empty key; do not synthesize it.
 add_default skip_count_tracking 1
-# Missing prefetch_video_metadata means off. Preserve existing committed bytes.
+# Retired prefetch_video_metadata is intentionally left untouched in older UCI files.
 add_default use_proxy 0
 add_default sponsorblock_api_url https://sponsor.ajay.app/api/
 [ "$added" -gt 0 ] || exit 0

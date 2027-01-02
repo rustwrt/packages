@@ -33,7 +33,7 @@ function E(tag,attrs={},children=[]){
   return n;
 }
 let value={schema:1,state:'ready',version:'0.2.0',revision:1,arch:'mipsel_24kc',protocol_api:1}, checkFail=false, serviceRunning=true, offered=true, updateFail=false, updateOutcome='DONE';
-let packages='luci-app-sponsorblocktv=0.2.0-r69\nsponsorblocktv=0.2.0-r42';
+let packages='luci-app-sponsorblocktv=0.2.0-r71\nsponsorblocktv=0.2.0-r43';
 let calls=[], autoFail=false, coreStartFail=false, coreStartReady=false;
 const transport={exec:async (cmd,args)=>{
   calls.push([cmd,args[0]]);
@@ -109,17 +109,18 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  assert.equal(setting.children[2],setting._sbtvAutoFeedback);
  assert(source.includes("tr('Changes are saved immediately.')"));
  assert.equal(panel.children[0].textContent,'SponsorBlockTV components');
- assert.deepEqual(app.parseComponentVersions(packages),{luci:'0.2.0-r69',backend:'0.2.0-r42'});
+ assert.deepEqual(app.parseComponentVersions(packages),{luci:'0.2.0-r71',backend:'0.2.0-r43'});
  assert.throws(()=>app.parseComponentVersions('bad=value'));
- assert.equal(app.componentCompatibility({luci:'0.2.0-r68',backend:'0.2.0-r42'}),'luci');
- assert.equal(app.componentCompatibility({luci:'0.2.0-r69',backend:'0.2.0-r9'}),'backend');
- assert.equal(app.componentCompatibility({luci:'0.2.0-r69',backend:'0.2.0-r42'}),'compatible');
+ assert.equal(app.componentCompatibility({luci:'0.2.0-r70',backend:'0.2.0-r43'}),'luci');
+ assert.equal(app.componentCompatibility({luci:'0.2.0-r71',backend:'0.2.0-r9'}),'backend');
+ assert.equal(app.componentCompatibility({luci:'0.2.0-r71',backend:'0.2.0-r42'}),'backend');
+ assert.equal(app.componentCompatibility({luci:'0.2.0-r71',backend:'0.2.0-r43'}),'compatible');
  assert(await app.coreReadiness(true));
  const summary=nodes.get('sbtv-core-summary'), feedback=nodes.get('sbtv-core-feedback'), badge=nodes.get('sbtv-core-badge');
  const history=nodes.get('sbtv-core-history-container');
  assert.deepEqual(panel.children.slice(1),[summary,feedback,history]);assert.equal(history.children.length,0);assert(!nodes.has('sbtv-core-performance'));
  assert.equal(badge.textContent,'Ready');assert.equal(summary.attrs['aria-busy'],undefined);assert.equal(badge.attrs['aria-busy'],undefined);
- assert(summary.textContent.includes('LuCI App0.2.0-r69Backend0.2.0-r42Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
+ assert(summary.textContent.includes('LuCI App0.2.0-r71Backend0.2.0-r43Core0.2.0-r1Architecturemipsel_24kcCheck for Core updates'));
  assert(!nodes.has('sbtv-core-update'));
  value={...value,last_checked_at:1798500000,previous_version:'0.2.0',previous_revision:1,revision:2,auto_update:true,
     update_history:[{at:1798499900,action:'install',from:'none',to:'0.2.0-r1'},{at:1798500000,action:'update',from:'0.2.0-r1',to:'0.2.0-r2'},{at:1798500100,action:'rollback',from:'0.2.0-r2',to:'0.2.0-r1'},{at:1798500000,action:'bogus',from:'<bad>',to:'0.2.0-r2'}]};
@@ -189,17 +190,17 @@ const app=new Function('rpc','fs','L','E','document','window',factory)({declare:
  for(const bad of [{download_bytes:-1,download_total:100},{download_bytes:101,download_total:100},{download_bytes:2,download_total:0},{download_bytes:'2',download_total:20},{}])assert.equal(app.coreDownloadBytes(bad),null);
 
  // Actual package version mismatch: keep metadata and block update.
- packages='luci-app-sponsorblocktv=0.2.0-r69\nsponsorblocktv=0.2.0-r9';app.resetVersions();
+ packages='luci-app-sponsorblocktv=0.2.0-r71\nsponsorblocktv=0.2.0-r9';app.resetVersions();
  assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,'Incompatible');
  assert(summary.textContent.includes('0.2.0-r9'));assert(nodes.get('sbtv-core-check').disabled);
- assert(feedback.textContent.includes('Backend 0.2.0-r42 or newer required'));
- packages='luci-app-sponsorblocktv=0.2.0-r69\nsponsorblocktv=0.2.0-r42';app.resetVersions();
+ assert(feedback.textContent.includes('Backend 0.2.0-r43 or newer required'));
+ packages='luci-app-sponsorblocktv=0.2.0-r71\nsponsorblocktv=0.2.0-r43';app.resetVersions();
  // Distinct verified manager states, no fabricated percentages and no actions.
  for(const [state,label] of [['downloading','Downloading'],['verifying','Verifying'],['installing','Installing']]){
    value={schema:1,state,arch:'mipsel_24kc',operation_state:state,operation_kind:'ensure'};
    assert.equal(await app.coreReadiness(true),false);assert.equal(badge.textContent,label);
    assert(feedback.children.some(n=>n.tag==='progress'));assert(nodes.get('sbtv-core-check').disabled);
-   assert(summary.textContent.includes('0.2.0-r69'));
+   assert(summary.textContent.includes('0.2.0-r71'));
    if(state==='downloading'){
      value={...value,download_bytes:1048576,download_total:4194304};
      assert.equal(await app.coreReadiness(true),false);

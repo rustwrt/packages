@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'../../luci/luci-app-sponsorblo
 const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV mutations.'),source.indexOf('// END package-scoped config'));
 assert(block.length>0);
 const rev=(x)=>'sha256:'+x.repeat(64),id=(x)=>x.repeat(32);
-const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',prefetch_video_metadata:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
+const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
 const row=(x,section)=>({id:id(x),config_section:section,screen_id:'screen-'+x+'abcdefgh',name:'TV '+x,name_source:'custom',offset:0});
 let committed={revision:rev('a'),settings:{...settings},devices:[row('a','cfg1'),row('b','cfg2')],data_dir_locked:true};
 let next=structuredClone(committed),calls=[],mode='success';
@@ -21,12 +21,14 @@ const api=new Function('fs','uci','globalProfileId','refreshEnableButton','tr','
  block+'\nreturn {ownConfigSnapshot,readOwnedConfig,ownedMutate,rebindOwnedDevices,ownLocalPending,checkOwnedWriteAccess,get:()=>ownedConfig};'
 )(rpc,uci,v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v),()=>{},v=>v,false,false,true);
 (async()=>{
+ const stale=api.ownConfigSnapshot({...committed,settings:{...settings,prefetch_video_metadata:'1'},capabilities:{prefetch_video_metadata:true},prefetch_video_metadata_active:true});
+ assert.deepEqual(stale.settings,settings);assert(!Object.hasOwn(stale,'capabilities')&&!Object.hasOwn(stale,'prefetch_video_metadata_active'));
  assert(api.ownConfigSnapshot(committed));assert(!api.ownConfigSnapshot({...committed,revision:'fake'}));
  assert(!api.ownConfigSnapshot({...committed,devices:[committed.devices[0],committed.devices[0]]}));
  assert(!api.ownConfigSnapshot({...committed,settings:{...settings,enabled:'false'}}));
  assert(await api.readOwnedConfig());assert.equal((await api.ownedMutate('config-set',['enabled','0'],rev('a'))).error,'PERMISSION_DENIED');
  let probes=[];assert.equal(await api.checkOwnedWriteAccess(async(scope,object,fn)=>{probes.push([scope,object,fn]);return !object.includes('tv-delete');}),false);assert.equal(probes.length,4);assert(probes.every(x=>x[0]==='file'&&x[1].startsWith('/usr/sbin/sponsorblocktv-command ')&&x[2]==='exec'));assert.equal((await api.ownedMutate('config-set',['enabled','0'],rev('a'))).error,'PERMISSION_DENIED');
- assert.equal(await api.checkOwnedWriteAccess(async()=>true),true);assert.deepEqual(uci.state.changes,unrelated);assert.deepEqual(uci.state.values.network,{main:true});
+ assert.equal(await api.checkOwnedWriteAccess(async()=>true),true);assert.equal((await api.ownedMutate('config-set',['prefetch_video_metadata','0'],rev('a'))).error,'UNSUPPORTED');assert.deepEqual(uci.state.changes,unrelated);assert.deepEqual(uci.state.values.network,{main:true});
  assert(!api.ownLocalPending());uci.state.changes.sponsorblocktv={main:{join_name:'draft'}};assert(api.ownLocalPending());
  assert.equal((await api.ownedMutate('config-set',['enabled','0'],rev('a'))).error,'PENDING_CONFIG');delete uci.state.changes.sponsorblocktv;
  next={...structuredClone(committed),revision:rev('b'),devices:[row('b','cfg3'),row('a','cfg4')]};

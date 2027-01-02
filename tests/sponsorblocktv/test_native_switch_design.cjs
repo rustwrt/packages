@@ -28,7 +28,7 @@ function fixture({mixed=false,disabled=false,inside=false,missing=false}={}){
  const no=fixture({missing:true});rocker(no.option);assert.equal(no.option.renderWidget(),no.host);assert.equal(no.children.length,0);
  const asyncWidget=fixture();asyncWidget.option.renderWidget=async()=>asyncWidget.host;rocker(asyncWidget.option);assert.equal(await asyncWidget.option.renderWidget(),asyncWidget.host);
  const flags=[...source.matchAll(/s\.taboption\('[^']+',\s*form\.Flag,\s*'([^']+)'[^;]*;/g)].map(m=>m[1]).sort();
- assert.deepEqual(flags,['_core_auto_update','debug','developer_mode','http_tracing','prefetch_video_metadata','skip_count_tracking','use_proxy'].sort());
+ assert.deepEqual(flags,['_core_auto_update','debug','developer_mode','http_tracing','skip_count_tracking','use_proxy'].sort());
  const blocks=source.split(/\bo\s*=\s*s\.taboption\(/).slice(1);for(const block of blocks){const isFlag=/^'[^']+',\s*form\.Flag,/.test(block);assert.equal(/\bflagRocker\(o\);/.test(block),isFlag,block.slice(0,80));}
  assert(source.includes("if(input._sbtvNativeFlag)input.setAttribute('role',known?'switch':'checkbox')"));
  assert(css.includes('.sbtv-native-flag:has(.sbtv-native-flag-input:indeterminate)'));

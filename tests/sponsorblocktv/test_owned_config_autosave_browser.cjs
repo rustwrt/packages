@@ -13,7 +13,7 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
   const result=await page.evaluate(async ({block,tabs})=>{
    const rev=x=>'sha256:'+x.repeat(64);
    let seq=1,mode='ok',calls=[],feedback=[];
-   const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',prefetch_video_metadata:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'fixture-key',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
+   const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'fixture-key',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
    let committed={revision:rev('1'),settings:{...settings},devices:[],data_dir_locked:true};
    const unrelated={network:{lan:{proto:'static'}}};
    const uci={state:{values:{sponsorblocktv:{},network:{main:true}},creates:{},changes:unrelated,deletes:{},reorder:{}},async callLoad(){return {};}};
@@ -23,11 +23,11 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
      if(mode==='reject')return {code:1,stdout:JSON.stringify({v:1,ok:false,error:'BUSY'})};
      committed={...committed,revision:rev((++seq).toString(16)),settings:{...committed.settings,[args[2]]:args[3]}};
      if(mode==='timeout')throw Error('lost reply');
-     return {code:0,stdout:JSON.stringify({v:1,ok:true,result:{status:'saved',revision:committed.revision,activation:args[2]==='prefetch_video_metadata'?'restart_required':'not_required'}})};
+     return {code:0,stdout:JSON.stringify({v:1,ok:true,result:{status:'saved',revision:committed.revision,activation:'not_required'}})};
    }};
    const E=(tag,attrs={},children=[])=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(typeof v==='function')n.addEventListener(k,v);else n.setAttribute(k,v);}for(const child of children)n.append(child);return n;};
    const api=new Function('fs','uci','globalProfileId','refreshEnableButton','tr','pairCommitBusy','dashboardInitializing','sbtvCoreReady','E','actionFeedback','clearFeedback',
-       block+'\nreturn {readOwnedConfig,installOwnedSetting,checkOwnedWriteAccess,dirty:()=>ownedDirtyFields.size,busy:()=>ownedConfigBusy,get:()=>ownedConfig};')
+       block+'\nreturn {readOwnedConfig,installOwnedSetting,ownedMutate,checkOwnedWriteAccess,dirty:()=>ownedDirtyFields.size,busy:()=>ownedConfigBusy,get:()=>ownedConfig};')
     (rpc,uci,x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x),()=>{},x=>x,false,false,true,E,(n,text,tone)=>{n.textContent=text;feedback.push({text,tone});},n=>{n.textContent='';});
    const check=(cond,msg)=>{if(!cond)throw Error(msg);};
    check(await api.checkOwnedWriteAccess(async()=>true),'typed write access');await api.readOwnedConfig();
@@ -58,14 +58,13 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
    key.type='text';key.type='password';check(calls.length===2,'password visibility never commits');
    mode='timeout';edit(name,'confirmed after lost reply');enter(name);await wait();check(calls.length===3&&name.value===committed.settings.join_name&&name.value==='confirmed after lost reply'&&feedback.at(-1).tone==='error','timeout readback, never replay');
    mode='ok';
-   const prefetch=await widget('prefetch_video_metadata','checkbox');
-   check(prefetch.disabled&&!prefetch.checked,'old Core prefetch disabled and off');prefetch.click();
-   check(calls.length===3,'unsupported switch no mutation');
-   committed={...committed,capabilities:{prefetch_video_metadata:true},prefetch_video_metadata_active:false};await api.readOwnedConfig();
-   check(!prefetch.disabled&&!prefetch.checked,'supported Core starts off');
-   prefetch.click();await wait();check(calls.length===4&&committed.settings.prefetch_video_metadata==='1'&&prefetch.checked&&feedback.at(-1).tone==='warning'&&feedback.at(-1).text.includes('Restart the service'),'save typed prefetch without automatic restart');
-   committed={...committed,capabilities:{prefetch_video_metadata:false},prefetch_video_metadata_active:null};await api.readOwnedConfig();
-   check(prefetch.disabled&&!prefetch.checked&&committed.settings.prefetch_video_metadata==='1','unsupported Core preserves stored preference');
+   check(!Object.hasOwn(tabs,'prefetch_video_metadata'),'retired option is not registered');
+   committed={...committed,settings:{...committed.settings,prefetch_video_metadata:'1'},capabilities:{prefetch_video_metadata:true},prefetch_video_metadata_active:true};await api.readOwnedConfig();
+   check(!Object.hasOwn(api.get().settings,'prefetch_video_metadata')&&!Object.hasOwn(api.get(),'capabilities')&&!Object.hasOwn(api.get(),'prefetch_video_metadata_active'),'old backend fields cannot resurrect the retired setting');
+   check((await api.ownedMutate('config-set',['prefetch_video_metadata','0'],committed.revision)).error==='UNSUPPORTED'&&calls.length===3,'retired key rejected before backend write');
+   const proxy=await widget('use_proxy','checkbox');proxy.click();await wait();check(calls.length===4&&committed.settings.use_proxy==='1'&&proxy.checked,'another supported switch silently auto-saves');
+   const {capabilities,prefetch_video_metadata_active,...newBackend}=committed;const {prefetch_video_metadata,...newSettings}=newBackend.settings;committed={...newBackend,settings:newSettings};await api.readOwnedConfig();
+   check(api.get().settings.use_proxy==='1'&&proxy.checked&&!proxy.disabled,'new backend missing retired field remains compatible');
    edit(name,'finished by Enter');name.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));enter(name,{isComposing:true});
    check(calls.length===4&&document.activeElement===name&&button(name).disabled,'IME Enter does not save');
    name.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));check(!button(name).disabled,'finished composition enables Save');

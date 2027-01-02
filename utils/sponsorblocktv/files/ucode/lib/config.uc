@@ -272,12 +272,11 @@ function build_config(sections) {
 	let minimum=opts.minimum_skip_length;
 	if(minimum==null || minimum=='')minimum=''+DEFAULT_MINIMUM_SKIP_LENGTH;
 	if(!match(''+minimum,/^[0-9]{1,6}$/) || int(minimum)>604800)die('Invalid minimum segment length (0..604800 seconds)');
-	if(main.lists.prefetch_video_metadata!=null)die('Invalid prefetch metadata list');
+	// Retired prefetch key (option or list) remains inert in legacy UCI.
 	let result = {
 		devices: devices,
 		skip_categories: skip_categories,
 		skip_count_tracking: util.to_bool(opts.skip_count_tracking, true),
-		prefetch_video_metadata: util.to_bool(opts.prefetch_video_metadata, false),
 		mute_ads: util.to_bool(opts.mute_ads, true),
 		skip_ads: util.to_bool(opts.skip_ads, true),
 		minimum_skip_length: int(minimum),
@@ -342,7 +341,7 @@ function validate_runtime_config(cfg,allow_empty){
     }
     if(length(cfg.channel_whitelist||[])+length(cfg.video_whitelist||[])>1024)die('Invalid whitelist capacity');
     if(cfg.minimum_skip_length!=null && (type(cfg.minimum_skip_length)!='int' || cfg.minimum_skip_length<0 || cfg.minimum_skip_length>604800))die('Invalid minimum segment length');
-    for(let k in ['mute_ads','skip_ads','auto_play','skip_count_tracking','use_proxy','prefetch_video_metadata'])if(cfg[k]!=null && type(cfg[k])!='bool')die('Invalid boolean setting: '+k);
+    for(let k in ['mute_ads','skip_ads','auto_play','skip_count_tracking','use_proxy'])if(cfg[k]!=null && type(cfg[k])!='bool')die('Invalid boolean setting: '+k);
     if(cfg.early_audio_restore!=null && type(cfg.early_audio_restore)!='bool')die('Invalid early audio restore');
     if(cfg.auto_mute_mode!=null && !valid_policy_value('auto_mute_mode',cfg.auto_mute_mode,false))die('Invalid auto mute mode');
     if(cfg.apikey!=null && (type(cfg.apikey)!='string' || length(cfg.apikey)>512 || match(cfg.apikey,/[[:cntrl:]]/)))die('Invalid API key');

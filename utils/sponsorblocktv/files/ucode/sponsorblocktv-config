@@ -11,7 +11,7 @@ import * as E from '/usr/lib/sponsorblocktv/config_ops.uc';
 import {writer_enter,uci_clean} from '/usr/lib/sponsorblocktv/restore_gate.uc';
 import {validate_data_dir,build_config,validate_runtime_config} from '/usr/lib/sponsorblocktv/config.uc';
 import {parse_raw} from '/usr/lib/sponsorblocktv/restore_codec.uc';
-import {strict_json,strict_health_json} from '/usr/lib/sponsorblocktv/authority_json.uc';
+import {strict_json} from '/usr/lib/sponsorblocktv/authority_json.uc';
 import {opted,capable} from '/usr/lib/sponsorblocktv/managed_entry.uc';
 import * as S from '/usr/lib/sponsorblocktv/management_storage.uc';
 import * as A from '/usr/lib/sponsorblocktv/management_model.uc';
@@ -49,19 +49,6 @@ function stopped(){
  let f=fs.popen("/bin/ubus -S call service list '{\"name\":\"sponsorblocktv\"}'",'r');if(!f)return false;
  let s=f.read(4097),rc=f.close();if(rc!==0||type(s)!='string'||length(s)>4096)return false;
  try{let a=json(s);return type(a)=='object'&&length(keys(a))===0;}catch(_){return false;}
-}
-function prefetch_probe(command,health){
- let f=fs.popen(command,'r');if(!f)return null;
- let s=f.read(16385),rc=f.close();
- if(rc!==0||type(s)!='string'||length(s)>16384)return null;
- try{let a=health===true?strict_health_json(s,16384):strict_json(s,16384);return a?.v===1&&a.ok===true&&type(a.result)=='object'?a.result:null;}catch(_){return null;}
-}
-function prefetch_status(){
- let info=prefetch_probe('timeout 7 /usr/sbin/sponsorblocktvctl --json core-info');
- if(!E.prefetch_capability(info,null,true).capable)return {capable:false,active:null};
- if(stopped())return E.prefetch_capability(info,null,true);
- let health=prefetch_probe('SBTV_SOCKET=/var/run/sponsorblocktv-rust/engine.sock timeout 7 /usr/sbin/sponsorblocktvctl --json health',true);
- return E.prefetch_capability(info,health,false);
 }
 function empty_dir(path){
  // Validate the dedicated path and every existing component, no symlinks.
@@ -117,15 +104,15 @@ function execute(args){
  if(fs.stat('/proc/self')?.uid!==0)die('UNAVAILABLE');
  if(args[0]=='config-read'){
   if(length(args)!=1)die('INVALID_ARGUMENT');let b=capture();
-  b.snap.data_dir_locked=dir_locked(b.snap);let p=prefetch_status();
-  b.snap.capabilities={prefetch_video_metadata:p.capable};b.snap.prefetch_video_metadata_active=p.active;return b.snap;
+  b.snap.data_dir_locked=dir_locked(b.snap);return b.snap;
  }
  if(index(['config-set','tv-edit','tv-delete','tv-reorder'],args[0])<0)die('INVALID_ARGUMENT');
+ // Retired setting: stale clients must not enter the writer gate, probe the
+ // Core, rewrite legacy UCI, or request a service reload.
+ if(args[0]=='config-set'&&args[2]=='prefetch_video_metadata')die('INVALID_ARGUMENT');
  if(!uci_clean())die('PENDING_CONFIG');
- // Query before CONFIG lock: the canonical ctl wrapper obtains lifecycle readiness.
- if(args[0]=='config-set'&&args[2]=='prefetch_video_metadata'&&!prefetch_status().capable)die('UNSUPPORTED');
  let gate;try{gate=writer_enter();}catch(e){if(e.message==='Recovery required')die('RECOVERY_REQUIRED');die('BUSY');}
- let result=null,activation=false,restart_required=false,managed=false;
+ let result=null,activation=false,managed=false;
  function work(){
   if(!uci_clean())die('PENDING_CONFIG');let b=capture();
   let p=E.plan(b.raw,b.rows,args,dir_locked(b.snap),check_destination);
@@ -143,18 +130,11 @@ function execute(args){
   let after=capture();
   if(after.raw===b.raw||!same(E.semantic(after.rows),E.semantic(p.sections))||!uci_clean())die('UNCONFIRMED');
   result={status:'saved',revision:after.snap.revision,activation:'not_required'};
-  activation=p.activation;restart_required=p.restart_required;
+  activation=p.activation;
  }
  let err=null;try{work();}catch(e){err=e;}
  gate.close();if(err)die(err.message??'UNAVAILABLE');
- if(restart_required){
-  result.activation='restart_required';
-  try{
-   if(stopped())result.activation='stopped';
-   else{let p=prefetch_status();if(p.capable&&p.active===(args[3]==='1'))result.activation='not_required';}
-  }catch(_){}
- }
- else if(activation){try{result.activation=activate(managed);}catch(_){result.activation='reload_failed';}}
+ if(activation){try{result.activation=activate(managed);}catch(_){result.activation='reload_failed';}}
  return result;
 }
 let reply;

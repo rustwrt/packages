@@ -2,7 +2,7 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-i18n-sponsorblocktv-vi
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=61
+PKG_RELEASE:=62
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=KhÃ¡ÂºÂ£i Phan
 include $(INCLUDE_DIR)/package.mk
@@ -13,7 +13,7 @@ define Package/luci-i18n-sponsorblocktv-vi
   TITLE:=Vietnamese language for SponsorBlockTV
   CONFLICTS:=luci-i18n-sponsorblock-vi luci-i18n-isponsorblocktv-vi
   DEPENDS:=+luci-app-sponsorblocktv
-  EXTRA_DEPENDS:=luci-app-sponsorblocktv (>=0.2.0-r69)
+  EXTRA_DEPENDS:=luci-app-sponsorblocktv (>=0.2.0-r71)
   PKGARCH:=all
 endef
 define Build/Compile
