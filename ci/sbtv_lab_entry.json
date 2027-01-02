@@ -1,0 +1,42 @@
+{
+  "abi_family": "25.x",
+  "architecture": "mips64_octeonplus",
+  "compatible_firmwares": [
+    "OpenWrt 25.x APK",
+    "ImmortalWrt 25.x APK"
+  ],
+  "firmware": "25.12.6",
+  "format": "apk",
+  "id": "apk-25-25.12.6-mips64_octeonplus-80672030b3",
+  "kmod_policy": "guarded-kmod-v1",
+  "manager": "apk",
+  "packages": [
+    {
+      "fingerprint": "81c5f3a85bc436e954b33bfcd176d03323bca8eaaec82751054e8f7bca46b7ff",
+      "name": "luci-app-sponsorblocktv",
+      "published_architecture": "all",
+      "state_key": "apk-25|25.12.6|apk|all|universal|luci-app-sponsorblocktv"
+    },
+    {
+      "fingerprint": "d11c8c3095c1b409afa87bd4072286e43147d63e6cc7d0ce22ec71fa31d86d35",
+      "name": "luci-i18n-sponsorblocktv-vi",
+      "published_architecture": "all",
+      "state_key": "apk-25|25.12.6|apk|all|universal|luci-i18n-sponsorblocktv-vi"
+    },
+    {
+      "fingerprint": "6e7c14eed1f287e7d6df88e5c42e3892c900b0748b454e6d8d6b80af31a5da89",
+      "name": "sponsorblocktv",
+      "published_architecture": "all",
+      "state_key": "apk-25|25.12.6|apk|all|universal|sponsorblocktv"
+    }
+  ],
+  "sdk_id": "octeon-generic-mips64_octeonplus",
+  "sdk_mode": "standard",
+  "sdk_sha256": "80672030b3ff8ac7f089f9b7309f663ab9387f2cda63896ade5353c36e8d2fa2",
+  "sdk_url": "https://downloads.openwrt.org/releases/25.12.6/targets/octeon/generic/openwrt-sdk-25.12.6-octeon-generic_gcc-14.3.0_musl.Linux-x86_64.tar.zst",
+  "series": "25.12",
+  "subtarget": "generic",
+  "target": "octeon",
+  "track": "apk-25",
+  "vendor": "openwrt"
+}
