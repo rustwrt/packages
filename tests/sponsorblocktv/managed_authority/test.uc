@@ -6,7 +6,7 @@ import * as S from '../../../utils/sponsorblocktv/files/ucode/lib/management_sto
 import {dispatch as backup} from '../../../utils/sponsorblocktv/files/ucode/lib/management_backup.uc';
 import {strict_json} from '../../../utils/sponsorblocktv/files/ucode/lib/authority_json.uc';
 import {name_key} from '../../../utils/sponsorblocktv/files/ucode/lib/profile_name.uc';
-import {md5_hex,json_dumps} from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
+import {md5_hex,json_dumps,public_controller_rows} from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
 import {accept_cmd,whitelist_op} from '../../../utils/sponsorblocktv/files/ucode/lib/managed_entry.uc';
 import * as fs from 'fs';
 const raw="config sponsorblocktv 'main'\n option data_dir '/etc/sponsorblocktv/data'\nconfig device 'tv'\n option screen_id 'FixtureScreen_123'\n option name 'My TV'\nconfig whitelist 'chan'\n option id 'UCAAAAAAAAAAAAAAAAAAAAAA'\n option name 'test'\nconfig whitelist 'vid'\n option kind 'video'\n option id 'A_b-cdE1234'\n option name 'video one'\n";
@@ -22,6 +22,17 @@ check('strict JSON duplicate keys, Unicode lower, u64 exact',()=>{
  assert(''+strict_json('18446744073709551615',32)=='18446744073709551615','u64');
  throws(()=>strict_json('18446744073709551616',32),'INVALID_JSON');
  assert(name_key('TRUYỀN HÌNH')=='truyền hình'&&name_key('ΟΣ')=='ος','localized');
+});
+check('controller class is optional mobile/desktop/web only; raw metadata never projected',()=>{
+ let sample={name:'Example',self:false,client_kind:'mobile',clientName:'SECRET',raw_id:'SECRET',mobile:true};
+ let rows=public_controller_rows([sample,{name:'PC',self:false,client_kind:'desktop'},{name:'Browser',self:false,client_kind:'web'}]);
+ assert(rows[0].client_kind==='mobile'&&rows[0].name==='Example'&&rows[0].self===false&&length(keys(rows[0]))===3,'external mobile only');
+ assert(rows[1].client_kind==='desktop'&&length(keys(rows[1]))===3,'external desktop only');
+ assert(rows[2].client_kind==='web'&&length(keys(rows[2]))===3,'external web only');
+ let invalid=public_controller_rows([{name:'iPhone',self:false},{name:'Android',self:false,client_kind:null},{name:'iPad',self:false,client_kind:false},{name:'Desktop',self:false,client_kind:'Mobile'},{name:'x',self:false,client_kind:{raw:'desktop'}},{name:'x',self:false,client_kind:1},{name:'x',self:true,client_kind:'mobile'},{name:'x',client_kind:'desktop'},null,{name:'iPhone',self:false,client_kind:'ios',clientName:'ios',mobile:true},{name:'PC',self:false,client_kind:'windows'}]);
+ assert(length(invalid)===11&&invalid[8]===null,'cardinality preserved');
+ for(let i=0;i<length(invalid);i++)if(i!==8)assert(!('client_kind' in invalid[i]),'invalid or self omitted');
+ assert(length(keys(invalid[9]))===2&&invalid[0].name==='iPhone'&&invalid[6].self===true&&sample.clientName==='SECRET','no raw field, original rows unchanged');
 });
 check('zero TVs: migration seeds usable profiles without starting or writing to a TV worker',()=>{
  let r="config sponsorblocktv 'main'\n",c=parse_raw(r).cfg,reg=A.seed_registry(c);

@@ -4,4 +4,4 @@ connection.svg and connection-off.svg: locally drawn connection indicators.
 
 pencil.svg: locally drawn edit pencil in matching stroke style.
 
-controller-phone.svg, controller-tablet.svg and controller-remote.svg: locally drawn device icons in matching stroke style.
+controller-phone.svg, controller-remote.svg and controller-globe.svg: locally drawn device icons in matching stroke style.

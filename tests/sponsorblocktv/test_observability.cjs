@@ -39,7 +39,15 @@ const controller=new Function('tr',names+'\nreturn {controllerName,controllerIco
 for(const row of [{},{name:null},{name:'null'},{name:'undefined'},{name:'  '},{name:42},{name:'a'.repeat(129)}]){
  assert.equal(controller.controllerName(row),'Unnamed controller');assert.equal(controller.controllerIcon(row),'controller-remote');
 }
-for(const [row,name,icon] of [[{name:'iPhone null'},'iPhone','controller-phone'],[{name:'iPad undefined'},'iPad','controller-tablet'],[{name:'Android'},'Android','controller-phone'],[{name:'Desktop'},'Desktop','monitor'],[{name:'Keyboard'},'Keyboard','keyboard'],[{name:'Custom iPhone null'},'Custom iPhone null','controller-remote'],[{name:'Null Island'},'Null Island','controller-remote'],[{name:'SponsorBlockTV',self:true},'SponsorBlockTV','settings']]){
+for(const [row,name,icon] of [
+ [{name:'iPhone null',self:false},'iPhone','controller-remote'],[{name:'iPad undefined',self:false},'iPad','controller-remote'],
+ [{name:'Android',self:false},'Android','controller-remote'],[{name:'Desktop',self:false},'Desktop','controller-remote'],[{name:'Keyboard',self:false},'Keyboard','controller-remote'],
+ [{name:'iPhone null',self:false,client_kind:'mobile'},'iPhone','controller-phone'],[{name:'Custom iPhone null',self:false,client_kind:'mobile'},'Custom iPhone null','controller-phone'],
+ [{name:'iPad undefined',self:false,client_kind:'mobile'},'iPad','controller-phone'],[{name:'PC',self:false,client_kind:'desktop'},'PC','monitor'],[{name:'Browser',self:false,client_kind:'web'},'Browser','controller-globe'],
+ ...[false,'Mobile','ios','windows','Web',null,1,{},['mobile']].map(client_kind=>[{name:'iPhone',self:false,client_kind},'iPhone','controller-remote']),
+ [{name:'iPhone',self:false,mobile:true,clientName:'ios'},'iPhone','controller-remote'],
+ [{name:'Null Island',client_kind:'desktop'},'Null Island','controller-remote'],[{name:'SponsorBlockTV',self:true,client_kind:'mobile'},'SponsorBlockTV','settings']
+]){
  assert.equal(controller.controllerName(row),name);assert.equal(controller.controllerIcon(row),icon);
 }
 assert(src.includes("snooze.mode==='video'?' · '+tr('Until video ends'):': '+Math.ceil(snooze.remaining_ms/60000)"));

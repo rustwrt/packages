@@ -258,3 +258,18 @@ export { availability_status, normalize_api_url,
 	urlencode, form_encode, query_encode,
 	uniq, shell_command
 };
+
+// Read-only controller roster projection. Keep row cardinality, never expose
+// raw client metadata or infer a platform from a mutable display name.
+export function public_controller_rows(rows){
+ if(type(rows)!='array')return rows;
+ return map(rows,(row)=>{
+  if(type(row)!='object')return null;
+  let out={};
+  if(type(row.name)=='string'&&length(row.name)<=128)out.name=row.name;
+  else if(row.name==null&&('name' in row))out.name=null;
+  if(type(row.self)=='bool')out.self=row.self;
+  if(row.self===false&&(row.client_kind==='mobile'||row.client_kind==='desktop'||row.client_kind==='web'))out.client_kind=row.client_kind;
+  return out;
+ });
+}

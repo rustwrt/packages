@@ -50,18 +50,21 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  const card=q('.sbtv-live-card');test.cardFits=card.scrollWidth<=card.clientWidth+1;
 
  const unknown=lang==='vi'?vi['Unnamed controller']:'Unnamed controller';
- const controllerCases=[{name:'iPhone null'},{name:'iPad undefined'},{name:'Android NULL'},{name:null},{},{name:'null'},{name:'undefined'},{name:'   '},{name:'Kh\u1ea3i\u2019s iPhone'},{name:'Null Island'},{name:'My iPhone null'},{name:'SponsorBlockTV',self:true},{name:'Desktop'},{name:'Keyboard'},{name:'Remote control'}];
+ const controllerCases=[{name:'iPhone null',self:false,client_kind:'mobile'},{name:'iPad undefined',self:false,client_kind:'mobile'},{name:'Android NULL',self:false,client_kind:'mobile'},{name:null},{},{name:'null'},{name:'undefined'},{name:'   '},{name:'Kh\u1ea3i\u2019s iPhone',self:false},{name:'Null Island',self:false,client_kind:'web'},{name:'My iPhone null',self:false,client_kind:'Mobile'},{name:'SponsorBlockTV',self:true,client_kind:'mobile'},{name:'Desktop',self:false,client_kind:'desktop'},{name:'Keyboard',self:false},{name:'Remote control',self:false,client_kind:1},...['windows','macos','linux'].map(name=>({name,self:false,client_kind:'desktop'})),{name:'iPhone',self:false,client_kind:{raw:'mobile'}},{name:'iPhone',self:false,mobile:true,clientName:'ios'}];
  d.controllers=controllerCases;d.controller_count=controllerCases.length;
  d.controller_changes=[{kind:'joined',name:'iPhone null'},{kind:'left',name:null}];
  await live.refresh();
  const names=[...document.querySelectorAll('.sbtv-controller-row > .sbtv-controller-name')].map(n=>n.textContent);
- test.controllerNames=JSON.stringify(names)===JSON.stringify(['iPhone','iPad','Android',unknown,unknown,unknown,unknown,unknown,'Kh\u1ea3i\u2019s iPhone','Null Island','My iPhone null','SponsorBlockTV','Desktop','Keyboard','Remote control']);
+ test.controllerNames=JSON.stringify(names)===JSON.stringify(['iPhone','iPad','Android',unknown,unknown,unknown,unknown,unknown,'Kh\u1ea3i\u2019s iPhone','Null Island','My iPhone null','SponsorBlockTV','Desktop','Keyboard','Remote control','windows','macos','linux','iPhone','iPhone']);
  test.controllerActivity=q('.sbtv-controller-activity').textContent.includes('iPhone')&&!q('.sbtv-controller-activity').textContent.includes('iPhone null')&&q('.sbtv-controller-activity').textContent.includes(unknown);
  test.controllerSelf=q('.sbtv-controller-self').textContent===(lang==='vi'?vi['This service']:'This service');
  test.controllerCount=q('.sbtv-controller-label').textContent.includes('('+controllerCases.length+')');
  const icons=[...document.querySelectorAll('.sbtv-controller-row > .sbtv-live-icon')].map(n=>n.style.mask.match(/\/([^/]+)\.svg/)[1]);
- test.controllerIcons=JSON.stringify(icons)===JSON.stringify(['controller-phone','controller-tablet','controller-phone','controller-remote','controller-remote','controller-remote','controller-remote','controller-remote','controller-remote','controller-remote','controller-remote','settings','monitor','keyboard','controller-remote']);
+ test.controllerIcons=JSON.stringify(icons)===JSON.stringify(['controller-phone','controller-phone','controller-phone','controller-remote','controller-remote','controller-remote','controller-remote','controller-remote','controller-remote','controller-globe','controller-remote','settings','monitor','controller-remote','controller-remote','monitor','monitor','monitor','controller-remote','controller-remote']);
  test.tvRemoteIconUnchanged=volumeRow.lastElementChild.querySelector('.sbtv-live-icon').style.mask.includes('/keyboard.svg');
+ d.controllers=controllerCases.map((r,i)=>i===0?{...r,client_kind:undefined}:r);await live.refresh();
+ test.controllerClassClears=q('.sbtv-controller-row > .sbtv-live-icon').style.mask.includes('/controller-remote.svg');
+ d.controllers=controllerCases;await live.refresh();test.controllerClassRefresh=q('.sbtv-controller-row > .sbtv-live-icon').style.mask.includes('/controller-phone.svg');
 
  d.controllers=[];d.controller_count=1;d.controller_changes=[];await live.refresh();
  const original={...d},time=q('.sbtv-time'),title=q('.sbtv-media a'),playback=q('.sbtv-tv-playback'),timeline=q('.sbtv-timeline'),transport=[...q('.sbtv-transport').querySelectorAll('button')],seek=q('.sbtv-seek-input');

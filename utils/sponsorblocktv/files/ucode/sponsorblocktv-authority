@@ -4,13 +4,14 @@
 import {entry} from '/usr/lib/sponsorblocktv/managed_entry.uc';
 import * as fs from 'fs';
 import * as S from '/usr/lib/sponsorblocktv/management_storage.uc';
+import {public_controller_rows} from '/usr/lib/sponsorblocktv/util.uc';
 if(ARGV[0]=='annotate'&&length(ARGV)==1){
  // No Core calls, no writes, no flash rewrite, one bounded read per STATUS
  // poll. The producer already validated this private atomic authority file.
  let raw=fs.stdin.read(2097153),s={devices:[]};
  try{if(type(raw)=='string'&&length(raw)<=2097152&&length(raw)>1)s=json(raw);}catch(e){}
  if(type(s)!='object'||type(s.devices)!='array')s={devices:[]};
- for(let d in s.devices){delete d.profile_id;delete d.profile_revision;d.backend_managed=true;}
+ for(let d in s.devices){delete d.profile_id;delete d.profile_revision;d.backend_managed=true;if(type(d.controllers)=='array')d.controllers=public_controller_rows(d.controllers);}
  try{
    let io=S.store();if(io.read(S.MARK)!=S.STAMP||io.read(S.J)!=null)die('RECOVERY_REQUIRED');
    let idx=json(io.read(S.VIEW)),v=idx.revision;if(!match(v,/^[0-9a-f]{32}:[1-9][0-9]{0,19}$/))die('INVALID_AUTHORITY');

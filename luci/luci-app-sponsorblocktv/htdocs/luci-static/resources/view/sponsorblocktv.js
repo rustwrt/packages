@@ -3502,8 +3502,8 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         controllerDetails.setAttribute('data-role','controllers');
         var controllersKey='',controllerPriority=null;
         function controllerName(r){
-            // Core deliberately publishes only a sanitized receiver-reported
-            // controller name and self flag. Some receivers concatenate a
+            // Core publishes a sanitized name/self flag and optional reported
+            // client class, independently of the display name. Some receivers concatenate a
             // missing device suffix into the literal label "iPhone null".
             // Remove that sentinel only from known generic device labels;
             // preserve real custom names, and never infer a type from IDs.
@@ -3516,14 +3516,13 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         }
         function controllerIcon(r){
             if(r?.self===true)return 'settings';
-            // The public roster has no model/type field. Only exact generic
-            // receiver labels identify a device family; custom labels are
-            // not evidence of hardware type.
-            const name=controllerName(r).trim();
-            if(/^(?:iPhone|iPod|Android|Phone|Mobile)$/i.test(name))return 'controller-phone';
-            if(/^(?:iPad|Tablet)$/i.test(name))return 'controller-tablet';
-            if(/^(?:Desktop|PC|Computer|Mac|Windows|Linux)$/i.test(name))return 'monitor';
-            if(/^Keyboard$/i.test(name))return 'keyboard';
+            // Only Core's explicit, positively matched client class is
+            // evidence. Old, missing, malformed and other clients are generic.
+            if(r?.self===false){
+                if(r.client_kind==='mobile')return 'controller-phone';
+                if(r.client_kind==='desktop')return 'monitor';
+                if(r.client_kind==='web')return 'controller-globe';
+            }
             return 'controller-remote';
         }
         function updateControllers(d){
