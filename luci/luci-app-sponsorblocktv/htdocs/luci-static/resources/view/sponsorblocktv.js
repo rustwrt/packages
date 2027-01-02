@@ -2713,6 +2713,39 @@ function seekControlContext(d) {
     const lower=d.seek_start??0,upper=d.seek_end??d.duration;
     return Number.isFinite(lower)&&Number.isFinite(upper)&&lower>=0&&upper>lower?d.video_id:null;
 }
+// Optional receiver observation, never derived from elapsed playback. The
+// known full-duration VOD coordinates must exactly match the seek rail.
+function validBufferedScalar(f){return Number.isFinite(f)&&f>0&&f<=1;}
+function liveBufferedPercent(d,min,max){
+    const f=d?.buffered_fraction,p=d?.position,duration=d?.duration;
+    if(d?.playback!==1||d.ad_active!==false||d.command_pending===true||
+        !seekControlContext(d)||!validBufferedScalar(f)||
+        !Number.isFinite(duration)||duration<=0||p>duration||
+        (d.seek_start!=null&&d.seek_start!==0)||(d.seek_end!=null&&d.seek_end!==duration)||
+        min!==0||max!==duration||f*duration<=p)return null;
+    return 100*f;
+}
+// RPC JSON object identity and wall-clock delivery time cannot establish a
+// fresh receiver sample. After an interruption wait for an absent/invalid
+// scalar outside local/receiver pending work, then a later valid observation.
+function createBufferedLatch(){
+    let waiting=false,previous=null;
+    return {
+        invalidate(){waiting=true;},
+        observe(d,localBusy){
+            const id=activeVideoId(d),position=d?.position,duration=d?.duration;
+            const playing=!!id&&d.playback===1&&d.ad_active===false&&d.position_known===true&&
+                Number.isFinite(position)&&position>=0&&Number.isFinite(duration)&&duration>0&&position<=duration&&
+                (d.seek_start==null||d.seek_start===0)&&(d.seek_end==null||d.seek_end===duration);
+            const pending=d?.command_pending===true||d?.auto_seek_pending===true;
+            if(pending||(previous?.playing&&(previous.id!==id||!playing||
+                position<previous.position||previous.duration!==duration)))waiting=true;
+            if(waiting&&!localBusy&&!pending&&!validBufferedScalar(d?.buffered_fraction))waiting=false;
+            previous={id,playing,position:playing?position:null,duration:playing?duration:null};
+        },
+        hidden(){return waiting;}
+    };
+}
 function liveVolumeKnown(d){return Number.isFinite(d?.volume)&&d.volume>=0&&d.volume<=100;}
 function liveMuteKnown(d){return d?.mute_known===true&&typeof d.muted==='boolean';}
 function createSeekGesture(){
@@ -2813,7 +2846,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
             if(feedback.parentNode!==slot)slot.appendChild(feedback);
         }
 		var current = {}, renderedDevice=null, externalModalTarget=false, busy = false, activeButton = null, seekEditing = false, volumeEditing = false, buttons = [];
-        var seekGesture=createSeekGesture();
+        var seekGesture=createSeekGesture(), bufferGesture=false, bufferLatch=createBufferedLatch();
         var diagnosticBtn=E('button',{type:'button',class:'btn cbi-button sbtv-diagnostic-trigger',title:tr('TV diagnostics'),'aria-label':tr('TV diagnostics'),'aria-haspopup':'dialog',click:function(){externalModalTarget=true;showTVDiagnostics(function(){return node?.isConnected?current:{connection:'disconnected',connection_reason:'unavailable'};},id,(nameState?nameState.forDevice(current):currentTVName(current)).name,nameState?nameState.forDevice:currentTVName);}},[E('span',{'aria-hidden':'true',class:'sbtv-diagnostic-icon'},['i'])]);
 		async function send(action, value, button, payload) {
 			if (busy || controllerModeBusy || current.connection !== 'connected' || current.command_pending || legacySimulationActive(current) || (policyCache||current.policy_overrides||{}).controller_mode==='passive') return;
@@ -2822,6 +2855,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
             if(action==='mute'&&(!liveVolumeKnown(current)||!liveMuteKnown(current)))return;
             if(action==='volume'&&(!liveVolumeKnown(current)||!liveMuteKnown(current)||current.muted))return;
 			busy = true; activeButton = button || null;
+            if(['seek','back10','forward10','skip_segment','undo_segment','previous','next','pause','play'].includes(action))invalidateBuffered();
             var activeControl = button || (action==='seek'?seek:action==='volume'?volume:null);
             feedbackGroup=action==='skip_ad'?'ad':action==='seek'||action==='skip_segment'||action==='undo_segment'?'timeline':
                 action==='volume'||action==='mute'?'volume':action==='dpad'?'remote':'transport';
@@ -2880,9 +2914,10 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         var undoSegment=btn(tr('Undo skipped segment'),'undo_segment',0,'','undo-2');undoSegment.style.display='none';
         skipSegment._sbtvContextLabel=tr('Skip');undoSegment._sbtvContextLabel=tr('Undo');
         var segmentKey=null;
+        var bufferedTrack=E('div',{'class':'sbtv-seek-buffered','aria-hidden':'true',hidden:true});
         var playedTrack=E('div',{'class':'sbtv-seek-played'});
         var segmentBar=E('div',{'class':'sbtv-seek-segments','aria-hidden':'true'});
-        var seekTrack=E('div',{'class':'sbtv-seek-track','aria-hidden':'true'},[playedTrack,segmentBar]);
+        var seekTrack=E('div',{'class':'sbtv-seek-track','aria-hidden':'true'},[bufferedTrack,playedTrack,segmentBar]);
         var seekWrap=E('div',{'class':'sbtv-seek-wrap'},[seekTrack,seek]);
         var markLegend=E('span',{'data-mode':'mark','style':'display:none'},[E('i',{'aria-hidden':'true'}),tr('Mark only')]);
         var segmentLegend=E('div',{'class':'sbtv-segment-legend','style':'display:none'},[
@@ -2892,9 +2927,17 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         var segmentDetails=E('details',{'class':'sbtv-segment-details','style':'display:none'},[
             E('summary',{},[tr('Segment time ranges')]),segmentList
         ]);
+        function invalidateBuffered(){
+            bufferLatch.invalidate();
+            bufferedTrack.hidden=true;
+            bufferedTrack.style.width='0%';
+        }
         function updateSeekFill(){
-            var min=Number(seek.min),span=Number(seek.max)-min;
+            var min=Number(seek.min),max=Number(seek.max),span=max-min;
             playedTrack.style.width=(span>0?Math.max(0,Math.min(100,100*(Number(seek.value)-min)/span)):0)+'%';
+            const width=bufferGesture||seekEditing||busy||bufferLatch.hidden()?null:liveBufferedPercent(current,min,max);
+            bufferedTrack.hidden=width===null;
+            bufferedTrack.style.width=(width??0)+'%';
         }
         function updateSegmentMarkers(d){
             var enabled=String((policyCache||d.policy_overrides||{}).skip_sponsorblock)==='1';
@@ -3434,18 +3477,21 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
             stableText(statValues.total_seconds,savingsDuration(totals.total_seconds==null?(Number(totals.seconds)||0)+(Number(totals.ad_seconds)||0):totals.total_seconds));
         }
 		var mute = btn(tr('Mute'), 'mute', function() { return current.muted ? 0 : 1; }, '', 'volume-x');
-        seek.addEventListener('pointerdown',function(){seekGesture.begin(current);});
-        seek.addEventListener('keydown',function(e){if(!e.repeat&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))seekGesture.begin(current);});
-		seek.addEventListener('input', function() { if(!seekGesture.edit(current))return;seekEditing = true; updateSeekFill(); time.textContent = timestamp(seek.value) + ' / ' + durationTimestamp(current.duration); });
+        seek.addEventListener('pointerdown',function(){seekGesture.begin(current);bufferGesture=true;invalidateBuffered();});
+        seek.addEventListener('keydown',function(e){if(!e.repeat&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key)){seekGesture.begin(current);bufferGesture=true;invalidateBuffered();}});
+		seek.addEventListener('input', function() { if(!seekGesture.edit(current))return;seekEditing = true; bufferGesture=true;invalidateBuffered();updateSeekFill(); time.textContent = timestamp(seek.value) + ' / ' + durationTimestamp(current.duration); });
 		seek.addEventListener('change', function() {
-            seekEditing=false;
+            seekEditing=false;bufferGesture=false;invalidateBuffered();
             if(!seekGesture.commit(current)||seek.disabled){
                 seek.value=Number.isFinite(current.position)?current.position:0;updateSeekFill();
                 time.textContent=videoTime(current);return;
             }
             return send('seek', Number(seek.value));
         });
-		seek.addEventListener('blur', function() { seekEditing = false;seekGesture.blur(); });
+		seek.addEventListener('blur', function() { seekEditing = false;bufferGesture=false;seekGesture.blur(); });
+        seek.addEventListener('pointercancel',function(){bufferGesture=false;invalidateBuffered();});
+        seek.addEventListener('pointerup',function(){bufferGesture=false;});
+        seek.addEventListener('keyup',function(){bufferGesture=false;});
 		volume.addEventListener('input', function() { volumeEditing = true; volText.textContent = volume.value + '%'; });
 		volume.addEventListener('change', function() { volumeEditing = false; return send('volume', Number(volume.value)); });
 		volume.addEventListener('blur', function() { volumeEditing = false; });
@@ -3561,7 +3607,8 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         ]);
         feedbackSlots.fallback.appendChild(feedback);
 		function observe(d) {
-            if(!seekGesture.observe(d))seekEditing=false;
+            if(!seekGesture.observe(d)){seekEditing=false;bufferGesture=false;}
+            bufferLatch.observe(d,busy||bufferGesture||seekEditing);
 			current = d;
             if(externalModalTarget&&!document.body?.classList.contains('modal-overlay-active'))externalModalTarget=false;
             if(sharedProfileClient&&Object.prototype.hasOwnProperty.call(d,"profile_id"))sharedSeen=true;
@@ -3595,7 +3642,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
             connectedBody.hidden=!connected;
             connectedBody.inert=!connected;
             connectedBody.style.display=connected?'':'none';
-            if(!connected){seekEditing=false;volumeEditing=false;}
+            if(!connected){seekEditing=false;bufferGesture=false;volumeEditing=false;}
 
 			stableText(video,vid ? (d.title || vid) : tr(confirmedAd?'Advertisement':'No video playing'));
             node.setAttribute('data-has-video',vid?'true':'false');
@@ -6720,7 +6767,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=927d8d415be4168a'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=bc807d2863879cc1'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             installOverflowMonitor(wrapper);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles,whitelistSection);

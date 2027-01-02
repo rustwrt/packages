@@ -273,3 +273,17 @@ export function public_controller_rows(rows){
   return out;
  });
 }
+
+// Optional, already same-session validated receiver observation. The Backend
+// projects only the bounded numeric fraction; it never synthesizes a value.
+export function public_buffered_fraction(d){
+ if(type(d)!='object'||d.connection!=='connected'||d.playback!==1||
+    d.ad_active!==false||d.position_known!==true||d.command_pending===true||
+    d.auto_seek_pending===true||type(d.video_id)!='string'||!match(d.video_id,/^[A-Za-z0-9_-]{11}$/))return null;
+ let p=d.position,dur=d.duration,f=d.buffered_fraction;
+ for(let v in [p,dur,f])if(index(['int','double'],type(v))<0||v-v!=0)return null;
+ if(dur<=0||p<0||p>dur||f<=0||f>1||f*dur<=p||
+    (d.seek_start!=null&&(index(['int','double'],type(d.seek_start))<0||d.seek_start!=0))||
+    (d.seek_end!=null&&(index(['int','double'],type(d.seek_end))<0||d.seek_end!=dur)))return null;
+ return f;
+}

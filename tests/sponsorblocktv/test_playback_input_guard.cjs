@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const source=fs.readFileSync(path.resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const a=source.indexOf('function activeVideoId('),b=source.indexOf('function createLivePlayer(',a);
 assert(a>=0&&b>a);
-const {activeVideoId,seekControlContext,createSeekGesture,liveVolumeKnown,liveMuteKnown}=new Function(source.slice(a,b)+';return {activeVideoId,seekControlContext,createSeekGesture,liveVolumeKnown,liveMuteKnown};')();
+const {activeVideoId,seekControlContext,createSeekGesture,liveVolumeKnown,liveMuteKnown,liveBufferedPercent,createBufferedLatch}=new Function(source.slice(a,b)+';return {activeVideoId,seekControlContext,createSeekGesture,liveVolumeKnown,liveMuteKnown,liveBufferedPercent,createBufferedLatch};')();
 const tv={connection:'connected',playback:1,video_id:'abcdefghijk',position_known:true,position:5,duration:100,volume:40,mute_known:true,muted:false};
 assert.equal(seekControlContext(tv),tv.video_id);
 for(const playback of [0,1,2,3,5,'0','1','2','3','5'])assert.equal(activeVideoId({...tv,playback}),tv.video_id);for(const playback of [-2,-1,null,false,[],{},1081,'1081'])assert.equal(activeVideoId({...tv,playback}),'');
@@ -17,6 +17,36 @@ for(const changed of [{video_id:'newvideo123'},{playback:-2},{ad_active:true},{c
  assert(!g.observe(tv),'return to old video/state cannot resurrect cancelled gesture');
  assert(!g.commit(tv));g.begin(tv);assert(g.edit(tv));assert(g.commit(tv));
 }
+const ready={...tv,ad_active:false,buffered_fraction:0.6,position:25};
+assert.equal(liveBufferedPercent(ready,0,100),60);
+assert.equal(liveBufferedPercent({...ready,position:35,seek_start:20,seek_end:80},20,80),null);
+assert.equal(liveBufferedPercent({...ready,seek_start:0,seek_end:100},0,100),60);
+assert.equal(liveBufferedPercent({...ready,buffered_fraction:1},0,100),100);
+for(const broken of [{buffered_fraction:undefined},{buffered_fraction:null},{buffered_fraction:0},{buffered_fraction:-0.2},{buffered_fraction:1.1},{buffered_fraction:'0.6'},{buffered_fraction:NaN},{buffered_fraction:Infinity},{buffered_fraction:0.25},{ad_active:true},{ad_active:undefined},{position_known:false},{position:101},{position:-1},{duration:0},{duration:Infinity},{duration:'100'},{playback:0},{playback:2},{playback:'1'},{connection:'disconnected'},{video_id:'bad'},{command_pending:true},{auto_seek_pending:true}])assert.equal(liveBufferedPercent({...ready,...broken},0,100),null);
+assert.equal(liveBufferedPercent(ready,40,100),null);assert.equal(liveBufferedPercent(ready,0,20),null);assert.equal(liveBufferedPercent(ready,0,Infinity),null);
+const latch=createBufferedLatch();
+latch.observe(ready,false);assert(!latch.hidden());
+latch.invalidate();latch.observe({...ready},true);assert(latch.hidden());
+latch.observe({...ready},false);assert(latch.hidden(),'cloned RPC cannot release local seek');
+latch.observe({...ready,command_pending:true},false);assert(latch.hidden());
+latch.observe({...ready,command_pending:false},false);assert(latch.hidden(),'pending cleared but old scalar not proof');
+latch.observe({...ready,buffered_fraction:undefined},true);assert(latch.hidden(),'ignore transient invalid during local gesture');
+latch.observe({...ready,buffered_fraction:undefined},false);assert(!latch.hidden());
+latch.observe({...ready,buffered_fraction:.7},false);assert(!latch.hidden(),'later valid after absence');
+latch.observe({...ready,position:2},false);assert(latch.hidden(),'same-ID reset');
+latch.observe({...ready,position:2},false);assert(latch.hidden());
+latch.observe({...ready,position:2,buffered_fraction:null},false);assert(!latch.hidden());
+latch.observe({...ready,position:3},false);assert(!latch.hidden());
+for(const interruption of [{ad_active:true},{playback:3},{connection:'disconnected'},{video_id:'lmnopqrstuv'},{auto_seek_pending:true}]){
+ const fresh=createBufferedLatch();fresh.observe(ready,false);fresh.observe({...ready,...interruption},false);assert(fresh.hidden());
+ fresh.observe({...ready},false);assert(fresh.hidden(),'old sample after discontinuity remains hidden');
+ fresh.observe({...ready,buffered_fraction:null},false);assert(!fresh.hidden());fresh.observe({...ready},false);assert(!fresh.hidden());
+}
+const disconnected=createBufferedLatch();disconnected.observe(ready,false);
+disconnected.observe({...ready,connection:'disconnected',buffered_fraction:undefined},false);
+assert(!disconnected.hidden());disconnected.observe({...ready,video_id:'lmnopqrstuv'},false);assert(!disconnected.hidden(),'absence while disconnected permits later valid new session');
+const starting=createBufferedLatch();starting.observe({...ready,playback:3,buffered_fraction:undefined},false);
+starting.observe(ready,false);assert(!starting.hidden(),'initial absent Starting baseline');
 const g=createSeekGesture();assert(g.edit(tv));assert(g.observe({...tv,position:9}));assert(g.commit(tv));assert(g.commit(tv),'single native change remains usable');
 g.begin(tv);g.blur();assert(!g.commit(tv),'blur before release cancels gesture');g.begin(tv);assert(g.commit(tv));
 console.log('PASS seek gesture identity and unknown seek/audio evidence');

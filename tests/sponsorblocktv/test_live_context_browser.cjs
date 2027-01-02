@@ -68,6 +68,35 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
 
  d.controllers=[];d.controller_count=1;d.controller_changes=[];await live.refresh();
  const original={...d},time=q('.sbtv-time'),title=q('.sbtv-media a'),playback=q('.sbtv-tv-playback'),timeline=q('.sbtv-timeline'),transport=[...q('.sbtv-transport').querySelectorAll('button')],seek=q('.sbtv-seek-input');
+ const buffered=q('.sbtv-seek-buffered'),played=q('.sbtv-seek-played'),rail=q('.sbtv-seek-track'),segmentRail=q('.sbtv-seek-segments');
+ const hiddenBuffer=()=>buffered.hidden&&getComputedStyle(buffered).display==='none'&&buffered.style.width==='0%';
+ test.bufferMissing=hiddenBuffer();
+ d.position=45;d.duration=180;d.buffered_fraction=undefined;await live.refresh();d.buffered_fraction=0.65;d.segments=[{start:70,end:85,mode:'mark'}];await live.refresh();
+ const br=buffered.getBoundingClientRect(),pr=played.getBoundingClientRect(),rrr=rail.getBoundingClientRect();
+ test.bufferValid=!buffered.hidden&&Math.abs(br.width/rrr.width-.65)<.01&&Math.abs(pr.width/rrr.width-.25)<.01&&br.left===pr.left&&br.height===pr.height;
+ test.bufferLayers=rail.firstElementChild===buffered&&buffered.nextElementSibling===played&&played.nextElementSibling===segmentRail&&segmentRail.querySelector('.sbtv-segment-marker')!==null&&getComputedStyle(buffered).pointerEvents==='none'&&getComputedStyle(rail).pointerEvents==='none'&&getComputedStyle(seek).zIndex==='1';
+ test.bufferVisual=getComputedStyle(buffered).backgroundColor!==getComputedStyle(played).backgroundColor&&getComputedStyle(buffered).backgroundColor!==getComputedStyle(rail).backgroundColor&&getComputedStyle(buffered).transitionDuration==='0s'&&buffered.getAttribute('aria-hidden')==='true'&&document.documentElement.scrollWidth<=document.documentElement.clientWidth+1;
+ for(const invalid of [undefined,null,0,-.1,1.1,'0.8',NaN,Infinity,.25]){d.buffered_fraction=invalid;await live.refresh();test.bufferInvalid=(test.bufferInvalid??true)&&hiddenBuffer();}
+ d.buffered_fraction=.65;
+ for(const invalid of [{position_known:false},{duration:0},{position:181},{ad_active:true},{playback:0},{playback:2},{playback:3},{playback:-2},{command_pending:true},{auto_seek_pending:true},{connection:'disconnected'}]){
+   const before={...d};Object.assign(d,invalid);await live.refresh();test.bufferContextInvalid=(test.bufferContextInvalid??true)&&hiddenBuffer();for(const key of Object.keys(invalid))if(!(key in before))delete d[key];Object.assign(d,before);
+   d.buffered_fraction=undefined;await live.refresh();d.buffered_fraction=.65;await live.refresh();
+ }
+ d.seek_start=20;d.seek_end=140;await live.refresh();test.bufferDvrUnknown=hiddenBuffer();delete d.seek_start;delete d.seek_end;
+ d.buffered_fraction=undefined;await live.refresh();d.buffered_fraction=.65;await live.refresh();
+ seek.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));test.bufferSeekImmediate=hiddenBuffer();
+ seek.value=60;seek.dispatchEvent(new Event('input',{bubbles:true}));await live.refresh();test.bufferSeekHeld=hiddenBuffer();
+ seek.dispatchEvent(new Event('blur'));await live.refresh();test.bufferSeekClonedAfterBlur=hiddenBuffer();
+ d.command_pending=true;await live.refresh();d.command_pending=false;await live.refresh();test.bufferSeekPendingClearedReplay=hiddenBuffer();
+ d.buffered_fraction=undefined;await live.refresh();test.bufferSeekNoStale=hiddenBuffer();d.buffered_fraction=.65;await live.refresh();test.bufferFreshAfterSeek=!buffered.hidden;
+ d.position=2;await live.refresh();test.bufferSameIdResetOldScalar=hiddenBuffer();await live.refresh();test.bufferSameIdResetClone=hiddenBuffer();
+ d.buffered_fraction=undefined;await live.refresh();d.buffered_fraction=.65;await live.refresh();test.bufferResetNewBaseline=!buffered.hidden;
+ d.video_id='lmnopqrstuv';await live.refresh();test.bufferNewVideoOldScalar=hiddenBuffer();
+ d.video_id='abcdefghijk';d.playback=3;await live.refresh();test.bufferReplayOldScalar=hiddenBuffer();
+ d.playback=1;await live.refresh();test.bufferReplayStillHidden=hiddenBuffer();
+ d.buffered_fraction=undefined;await live.refresh();d.buffered_fraction=.5;await live.refresh();test.bufferFreshAfterReset=!buffered.hidden&&Math.abs(parseFloat(buffered.style.width)-50)<.01;
+ Object.assign(d,original);delete d.buffered_fraction;await live.refresh();
+
  d.position=135.046683241;d.duration=2611.001;d.position_known=true;await live.refresh();test.actualNumericTime=time.textContent==='2:15 / 43:31'&&visible(timeline)&&playback.textContent===(lang==='vi'?vi.Playing:'Playing');
  d.position_known=false;await live.refresh();test.unknownPositionOnly=time.textContent==='--:-- / 43:31'&&visible(timeline)&&!transport[2].disabled;
  d.position_known=true;

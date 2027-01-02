@@ -6,7 +6,7 @@ import * as S from '../../../utils/sponsorblocktv/files/ucode/lib/management_sto
 import {dispatch as backup} from '../../../utils/sponsorblocktv/files/ucode/lib/management_backup.uc';
 import {strict_json} from '../../../utils/sponsorblocktv/files/ucode/lib/authority_json.uc';
 import {name_key} from '../../../utils/sponsorblocktv/files/ucode/lib/profile_name.uc';
-import {md5_hex,json_dumps,public_controller_rows} from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
+import {md5_hex,json_dumps,public_controller_rows,public_buffered_fraction} from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
 import {accept_cmd,whitelist_op} from '../../../utils/sponsorblocktv/files/ucode/lib/managed_entry.uc';
 import * as fs from 'fs';
 const raw="config sponsorblocktv 'main'\n option data_dir '/etc/sponsorblocktv/data'\nconfig device 'tv'\n option screen_id 'FixtureScreen_123'\n option name 'My TV'\nconfig whitelist 'chan'\n option id 'UCAAAAAAAAAAAAAAAAAAAAAA'\n option name 'test'\nconfig whitelist 'vid'\n option kind 'video'\n option id 'A_b-cdE1234'\n option name 'video one'\n";
@@ -33,6 +33,15 @@ check('controller class is optional mobile/desktop/web only; raw metadata never 
  assert(length(invalid)===11&&invalid[8]===null,'cardinality preserved');
  for(let i=0;i<length(invalid);i++)if(i!==8)assert(!('client_kind' in invalid[i]),'invalid or self omitted');
  assert(length(keys(invalid[9]))===2&&invalid[0].name==='iPhone'&&invalid[6].self===true&&sample.clientName==='SECRET','no raw field, original rows unchanged');
+});
+check('optional buffered fraction only for valid current Playing observation',()=>{
+ let d={connection:'connected',playback:1,ad_active:false,position_known:true,video_id:'abcdefghijk',position:25.5,duration:100.0,buffered_fraction:0.6};
+ assert(public_buffered_fraction(d)==0.6,'valid fractional observation');
+ assert(public_buffered_fraction({...d,buffered_fraction:1})===1,'full buffer');
+ assert(public_buffered_fraction({...d,seek_start:0,seek_end:100})==0.6,'exact numeric full VOD bounds');
+ for(let bad in [{buffered_fraction:null},{buffered_fraction:0},{buffered_fraction:-0.1},{buffered_fraction:1.01},{buffered_fraction:'0.6'},{buffered_fraction:0.25},{duration:0},{duration:null},{position:100.1},{position:-1},{position_known:false},{playback:0},{playback:2},{playback:3},{playback:-1},{playback:'1'},{ad_active:true},{ad_active:null},{connection:'disconnected'},{video_id:'x'},{auto_seek_pending:true},{command_pending:true},{seek_start:20,seek_end:100.0},{seek_end:98.0},{seek_start:'0'},{seek_end:'100'}])
+   assert(public_buffered_fraction({...d,...bad})===null,'invalid observation omitted');
+ let old={...d};delete old.buffered_fraction;assert(public_buffered_fraction(old)===null,'legacy omitted');
 });
 check('zero TVs: migration seeds usable profiles without starting or writing to a TV worker',()=>{
  let r="config sponsorblocktv 'main'\n",c=parse_raw(r).cfg,reg=A.seed_registry(c);

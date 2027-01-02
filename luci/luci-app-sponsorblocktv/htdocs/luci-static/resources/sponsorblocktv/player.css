@@ -238,6 +238,8 @@
 /* One seek rail: align segment ranges to the native slider thumb's travel. */
 .sbtv-seek-wrap { position:relative; height:28px; display:flex; align-items:center; --sbtv-skip:#16a34a; }
 .sbtv-seek-track { position:absolute; left:8px; right:8px; top:50%; transform:translateY(-50%); height:8px; background:rgba(128,128,128,.35); overflow:hidden; pointer-events:none; }
+.sbtv-seek-buffered { position:absolute; inset:0 auto 0 0; width:0; background:var(--sbtv-buffered,rgba(148,163,184,.8)); pointer-events:none; }
+.sbtv-seek-buffered[hidden] { display:none!important; }
 .sbtv-seek-played { position:absolute; inset:0 auto 0 0; width:0; background:#64748b; }
 .sbtv-seek-segments { position:absolute; inset:0; }
 .sbtv-segment-marker { position:absolute; top:0; bottom:0; }
