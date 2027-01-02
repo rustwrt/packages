@@ -9,7 +9,7 @@ const readyCore={state:'ready',protocol_api:2,management_active:true,management_
 class Node {
  constructor(tag,attrs={},children=[]){this.tag=tag;this.attrs={...attrs};this.children=[...(children||[])].flat(Infinity).filter(x=>x!=null);this.disabled=false;this.hidden=false;this.isConnected=true;this.id=attrs.id||'';this.events={};this.style={display:''};this.value=tag==='select'?(this.children[0]?.attrs?.value||''):(attrs.value||'')}
  setAttribute(k,v){this.attrs[k]=v}getAttribute(k){return this.attrs[k]??null}removeAttribute(k){delete this.attrs[k]}
- replaceChildren(...xs){this.children=xs.flat(Infinity).filter(x=>x!=null)}appendChild(x){this.children.push(x)}
+ replaceChildren(...xs){this.children=xs.flat(Infinity).filter(x=>x!=null)}appendChild(x){this.children.push(x)}append(...xs){xs.forEach(x=>this.appendChild(x))}insertBefore(x,y){const i=this.children.indexOf(y);if(i<0)throw Error("Missing fixture sibling");this.children.splice(i,0,x)}
  detach(){this.isConnected=false;this.children.forEach(x=>x.detach?.())}
  addEventListener(k,fn){this.events[k]=fn}getClientRects(){return this.isConnected?[{}]:[]}
  focus(){} click(){if(!this.disabled)return this.attrs.click?.({target:this,preventDefault(){},stopPropagation(){}})}

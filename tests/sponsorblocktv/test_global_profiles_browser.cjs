@@ -17,7 +17,7 @@ try{for(const width of [320,390,1024]){
   const E=(tag,attrs={},children=[])=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')n.addEventListener(k,v);else n.setAttribute(k,v);}const add=x=>{if(Array.isArray(x))x.forEach(add);else if(x!=null)n.append(x instanceof Node?x:String(x));};add(children);return n;};
   const ui={showModal(title,parts){document.querySelector('#modal_overlay').replaceChildren(E('div',{class:'modal'},[E('h4',{},[title]),parts]));},hideModal(){document.querySelector('#modal_overlay').replaceChildren();}};
   const stableText=(n,t)=>{if(n.textContent!==t)n.textContent=t;};
-  const api=new Function('E','tr','ui','stableText',helper)(E,x=>x,ui,stableText);
+  const api=new Function('E','tr','ui','stableText','liveIcon',helper)(E,x=>x,ui,stableText,()=>E('span',{class:'sbtv-live-icon','aria-hidden':'true'}));
   const tpl=api.globalProfileTemplates(),id=n=>n.toString(16).padStart(32,'0'),epoch='a'.repeat(32);
   let revision=0,writes=0,rows=tpl.map((t,i)=>({id:id(i+1),name:t.label,policy:t.policy,attached_count:i===0?1:0}));
   const rev=()=>epoch+':'+revision;
@@ -38,7 +38,7 @@ try{for(const width of [320,390,1024]){
   check(modal.querySelector('.sbtv-policy-playback input[aria-label="Skip native ads"]')&&modal.querySelector('.sbtv-policy-playback input[aria-label="Autoplay"]'),'grouped playback');
   check(modal.querySelector('.sbtv-profile-segments .sbtv-profile-categories'),'segment group retained');
   const choice=modal.querySelector('fieldset[aria-label="Auto mute"]');check(choice.querySelector('input:checked').value==='normal','Balanced default');choice.querySelector('input[value=aggressive]').click();await tick();check(choice.querySelector('input:checked').value==='aggressive','manual policy editing retained');
-  check(modal.querySelectorAll('input[role=switch]').length===4,'four shared binary switches');check(modal.querySelector('.sbtv-profile-categories')&&!modal.querySelector('.sbtv-profile-categories').open,'category disclosure initially compact');
+  check(modal.querySelectorAll('input[role=switch]').length===4,'four shared binary switches');const cat=modal.querySelector('.sbtv-profile-categories');check(cat.querySelectorAll('select[data-category]').length>0&&cat.querySelectorAll('input[type=radio]').length===0,'compact TV-equivalent category choices');check(modal.querySelector('.sbtv-profile-categories')&&!modal.querySelector('.sbtv-profile-categories').open,'category disclosure initially compact');
   const name=modal.querySelector('input[aria-label="Profile name"]');name.value='Study room';name.dispatchEvent(new Event('input',{bubbles:true}));
   modal.querySelector('input[aria-label="Skip native ads"]').click();await tick();check(writes===0,'no partial autosave');
   check(modal.scrollWidth<=modal.clientWidth+1,'modal no overflow');check([...modal.querySelectorAll('.sbtv-mode-button')].filter(e=>e.getBoundingClientRect().height>0).every(e=>e.getBoundingClientRect().height>=44&&e.scrollWidth<=e.clientWidth+1),'44px segmented targets/no overflow');

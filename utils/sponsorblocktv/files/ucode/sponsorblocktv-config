@@ -11,7 +11,7 @@ import * as E from '/usr/lib/sponsorblocktv/config_ops.uc';
 import {writer_enter,uci_clean} from '/usr/lib/sponsorblocktv/restore_gate.uc';
 import {validate_data_dir,build_config,validate_runtime_config} from '/usr/lib/sponsorblocktv/config.uc';
 import {parse_raw} from '/usr/lib/sponsorblocktv/restore_codec.uc';
-import {strict_json} from '/usr/lib/sponsorblocktv/authority_json.uc';
+import {strict_json,strict_health_json} from '/usr/lib/sponsorblocktv/authority_json.uc';
 import {opted,capable} from '/usr/lib/sponsorblocktv/managed_entry.uc';
 import * as S from '/usr/lib/sponsorblocktv/management_storage.uc';
 import * as A from '/usr/lib/sponsorblocktv/management_model.uc';
@@ -50,17 +50,17 @@ function stopped(){
  let s=f.read(4097),rc=f.close();if(rc!==0||type(s)!='string'||length(s)>4096)return false;
  try{let a=json(s);return type(a)=='object'&&length(keys(a))===0;}catch(_){return false;}
 }
-function prefetch_probe(command){
+function prefetch_probe(command,health){
  let f=fs.popen(command,'r');if(!f)return null;
  let s=f.read(16385),rc=f.close();
  if(rc!==0||type(s)!='string'||length(s)>16384)return null;
- try{let a=strict_json(s,16384);return a?.v===1&&a.ok===true&&type(a.result)=='object'?a.result:null;}catch(_){return null;}
+ try{let a=health===true?strict_health_json(s,16384):strict_json(s,16384);return a?.v===1&&a.ok===true&&type(a.result)=='object'?a.result:null;}catch(_){return null;}
 }
 function prefetch_status(){
  let info=prefetch_probe('timeout 7 /usr/sbin/sponsorblocktvctl --json core-info');
  if(!E.prefetch_capability(info,null,true).capable)return {capable:false,active:null};
  if(stopped())return E.prefetch_capability(info,null,true);
- let health=prefetch_probe('SBTV_SOCKET=/var/run/sponsorblocktv-rust/engine.sock timeout 7 /usr/sbin/sponsorblocktvctl --json health');
+ let health=prefetch_probe('SBTV_SOCKET=/var/run/sponsorblocktv-rust/engine.sock timeout 7 /usr/sbin/sponsorblocktvctl --json health',true);
  return E.prefetch_capability(info,health,false);
 }
 function empty_dir(path){

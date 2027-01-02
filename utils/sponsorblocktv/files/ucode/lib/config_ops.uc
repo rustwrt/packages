@@ -111,9 +111,15 @@ function plan(raw,before,args,locked,check_dir){
 // Runtime capability is evidence, not inference from a release label.
 function prefetch_capability(info,health,stopped){
  let s={capable:false,active:null};
- if(info?.schema!==1||info.binary!=='sponsorblocktvctl'||info.protocol_api!==2||info.prefetch_video_metadata!==true)return s;
+ if(info?.schema!==1||info.binary!=='sponsorblocktvctl'||info.protocol_api!==2||info.prefetch_video_metadata!==true||
+    type(info.build_revision)!='int'||info.build_revision<1||info.build_revision>999999999||
+    type(info.source_sha)!='string'||!match(info.source_sha,/^[0-9a-f]{40}$/)||
+    type(info.build_id)!='string'||!match(info.build_id,/^[0-9a-f]{64}$/))return s;
  if(stopped===true){s.capable=true;return s;}
- if(health?.core?.prefetch_video_metadata===true&&type(health.prefetch_video_metadata_active)=='bool'){
+ let live=health?.core;
+ if(health?.service==='running'&&live?.schema===1&&live.binary==='sponsorblocktv-engine'&&live.protocol_api===2&&
+    live.build_revision===info.build_revision&&live.source_sha===info.source_sha&&live.build_id===info.build_id&&
+    live.prefetch_video_metadata===true&&type(health.prefetch_video_metadata_active)=='bool'){
   s.capable=true;s.active=health.prefetch_video_metadata_active;
  }
  return s;

@@ -18,7 +18,7 @@ const tr=s=>s;
 let currentModal=null;
 const ui={showModal:(title,children)=>currentModal={title,node:E('modal',{},children)},hideModal:()=>currentModal=null};
 const generic=(key,label,detail,initial,onChange)=>{const input={value:initial,disabled:false},row=E('control',{'data-key':key},[label]);row.input=input;row.change=v=>{if(!input.disabled){input.value=v;onChange(input);}};return {input,row};};
-const create=new Function('E','tr','ui','policyChoiceSegment','policyToggleControl',source+';return {createGlobalProfiles,globalProfileId,globalProfileRevision,globalProfileListSnapshot,globalProfileName,globalProfilePolicy,globalProfileTemplates,globalProfileFields};')(E,tr,ui,generic,generic);
+const create=new Function('E','tr','ui','policyChoiceSegment','policyToggleControl','liveIcon',source+';return {createGlobalProfiles,globalProfileId,globalProfileRevision,globalProfileListSnapshot,globalProfileName,globalProfilePolicy,globalProfileTemplates,globalProfileFields};')(E,tr,ui,generic,generic,()=>E('span'));
 const clone=x=>JSON.parse(JSON.stringify(x));
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function all(node,p){if(!(node instanceof El))return [];return [...(p(node)?[node]:[]),...node.children.flatMap(c=>all(c,p))];}
@@ -110,7 +110,7 @@ const client={
     named(modal()).type('Living room');
     ctl(modal(),'auto_mute_mode').change('off');assert.equal(ctl(modal(),'early_audio_restore').input.disabled,true);
     ctl(modal(),'auto_mute_mode').change('normal');assert.equal(ctl(modal(),'early_audio_restore').input.disabled,false);
-    ctl(modal(),'category-intro').change('mark');assert.equal(calls.length,0);
+    const intro=find(modal(),e=>e.attrs?.['data-category']==='intro');intro.value='mark';intro.attrs.change();assert.equal(calls.length,0);
     btn(modal(),'Save').click();await flush();await flush();
     assert.equal(calls.length,1);assert.equal(calls[0].action,'create');assert.equal(calls[0].expected,EPOCH+':1');
     assert.match(calls[0].args.policy.segment_category_modes,/intro:mark/);
