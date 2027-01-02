@@ -28,9 +28,11 @@ const ctl=(node,key)=>find(node,e=>e.attrs['data-key']===key);
 const named=node=>find(node,e=>e.tag==='input'&&e.attrs['aria-label']==='Profile name');
 const modal=()=>{assert(currentModal);return currentModal.node;};
 const template=create.globalProfileTemplates();
+assert.deepEqual(template.map(t=>t.label),['Balanced','Aggressive']);
+assert.equal(create.globalProfilePolicy({...template[0].policy,controller_mode:'passive'}).controller_mode,'passive');
 const makeId=n=>n.toString(16).padStart(32,'0'), EPOCH='a'.repeat(32), revision=()=>EPOCH+':'+String(rev);
 const p1=makeId(1),p2=makeId(2);
-let rev=1, calls=[],profiles=[{id:p1,name:'Daily',attached_count:2,policy:clone(template[0].policy)},{id:p2,name:'Spare',attached_count:0,policy:clone(template[2].policy)}];
+let rev=1, calls=[],profiles=[{id:p1,name:'Daily',attached_count:2,policy:clone(template[0].policy)},{id:p2,name:'Spare',attached_count:0,policy:{...clone(template[0].policy),controller_mode:'passive'}}];
 let fail=null;
 const client={
     list:async()=>({revision:revision(),profiles:profiles.map(({id,name,attached_count})=>({id,name,attached_count}))}),

@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'../../luci/luci-app-sponsorblo
 const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV mutations.'),source.indexOf('// END package-scoped config'));
 assert(block.length>0);
 const rev=(x)=>'sha256:'+x.repeat(64),id=(x)=>x.repeat(32);
-const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
+const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',prefetch_video_metadata:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
 const row=(x,section)=>({id:id(x),config_section:section,screen_id:'screen-'+x+'abcdefgh',name:'TV '+x,name_source:'custom',offset:0});
 let committed={revision:rev('a'),settings:{...settings},devices:[row('a','cfg1'),row('b','cfg2')],data_dir_locked:true};
 let next=structuredClone(committed),calls=[],mode='success';

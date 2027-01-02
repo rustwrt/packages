@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-import {sections,snapshot,semantic,plan} from '../../../utils/sponsorblocktv/files/ucode/lib/config_ops.uc';
+import {sections,snapshot,semantic,plan,prefetch_capability} from '../../../utils/sponsorblocktv/files/ucode/lib/config_ops.uc';
+import {build_config,validate_runtime_config} from '../../../utils/sponsorblocktv/files/ucode/lib/config.uc';
 import {same} from '../../../utils/sponsorblocktv/files/ucode/lib/portable_authority.uc';
 import * as util from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
 function assert(v,m){if(!v)die(m);}
@@ -11,6 +12,20 @@ let rows={'main':{'.name':'main','.type':'sponsorblocktv','.index':0,'.anonymous
  'cfg002':{'.name':'cfg002','.type':'device','.index':3,'.anonymous':true,screen_id:'AnotherScreen_456',name:'Second TV',offset:'0'}};
 let base=sections(rows),raw='fixture raw',snap=snapshot(raw,base,true),rev=snap.revision,a=snap.devices[0],b=snap.devices[1];
 assert(length(snap.devices)==2&&snap.settings.enabled=='0'&&snap.settings.apikey=='private_fixture','snapshot');
+let identity={schema:1,binary:'sponsorblocktvctl',protocol_api:2,prefetch_video_metadata:true};
+assert(!prefetch_capability({ ...identity,prefetch_video_metadata:'true' },null,true).capable,'nonboolean capability denied');
+assert(!prefetch_capability(identity,null,false).capable,'no live health denied');
+assert(prefetch_capability(identity,null,true).capable&&prefetch_capability(identity,null,true).active===null,'stopped native identity');
+let hc={core:{prefetch_video_metadata:true},prefetch_video_metadata_active:false};
+assert(prefetch_capability(identity,hc,false).capable&&prefetch_capability(identity,hc,false).active===false,'live active false evidence');
+assert(!prefetch_capability(identity,{...hc,prefetch_video_metadata_active:0},false).capable,'invalid active denied');
+assert(snap.settings.prefetch_video_metadata==='0'&&build_config(base).prefetch_video_metadata===false,'missing defaults off');
+let preoff=plan(raw,base,['config-set',rev,'prefetch_video_metadata','0'],true,()=>null);
+assert(length(preoff.actions)===0&&base[0].options.prefetch_video_metadata==null,'off default never materializes');
+let preon=plan(raw,base,['config-set',rev,'prefetch_video_metadata','1'],true,()=>null);
+assert(length(preon.actions)===1&&preon.actions[0].key==='prefetch_video_metadata'&&!preon.activation&&preon.restart_required&&build_config(preon.sections).prefetch_video_metadata===true,'typed save deferred restart');
+throws(()=>plan(raw,base,['config-set',rev,'prefetch_video_metadata','yes'],true,()=>null),'INVALID_ARGUMENT');
+let wrong=build_config(base);wrong.prefetch_video_metadata='yes';throws(()=>validate_runtime_config(wrong,true),'Invalid boolean setting: prefetch_video_metadata');
 let p=plan(raw,base,['config-set',rev,'developer_mode','1'],true,()=>die('Unexpected data_dir'));
 assert(length(p.actions)==1&&p.actions[0].section=='main'&&!p.activation&&p.sections[0].options.apikey=='private_fixture','scoped setting');
 assert(base[0].options.developer_mode==null,'no original mutation');

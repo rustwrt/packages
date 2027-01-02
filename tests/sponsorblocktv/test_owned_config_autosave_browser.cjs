@@ -11,7 +11,7 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
   const result=await page.evaluate(async block=>{
    const rev=x=>'sha256:'+x.repeat(64);
    let seq=1,mode='ok',calls=[],feedback=[];
-   const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'fixture-key',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
+   const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',prefetch_video_metadata:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'fixture-key',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
    let committed={revision:rev('1'),settings:{...settings},devices:[],data_dir_locked:true};
    const unrelated={network:{lan:{proto:'static'}}};
    const uci={state:{values:{sponsorblocktv:{},network:{main:true}},creates:{},changes:unrelated,deletes:{},reorder:{}},async callLoad(){return {};}};
@@ -19,7 +19,7 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
      calls.push({action:args[0],revision:args[1],key:args[2]});if(args[0]!=='config-set'||args[1]!==committed.revision)return {code:1,stdout:JSON.stringify({v:1,ok:false,error:'CONFLICT'})};
      await new Promise(r=>setTimeout(r,20));committed={...committed,revision:rev(String(++seq)),settings:{...committed.settings,[args[2]]:args[3]}};
      if(mode==='timeout')throw Error('lost reply');
-     return {code:0,stdout:JSON.stringify({v:1,ok:true,result:{status:'saved',revision:committed.revision,activation:'not_required'}})};
+     return {code:0,stdout:JSON.stringify({v:1,ok:true,result:{status:'saved',revision:committed.revision,activation:args[2]==='prefetch_video_metadata'?'restart_required':'not_required'}})};
    }};
    const E=(tag,attrs={},children=[])=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(typeof v==='function')n.addEventListener(k,v);else n.setAttribute(k,v);}for(const child of children)n.append(child);return n;};
    const api=new Function('fs','uci','globalProfileId','refreshEnableButton','tr','pairCommitBusy','dashboardInitializing','sbtvCoreReady','E','actionFeedback','clearFeedback',
@@ -45,9 +45,18 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
    name.focus();name.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(name.value==='external'&&api.dirty()===0,'Escape discards invalid draft');
    key.type='text';key.type='password';check(calls.length===2,'password visibility never commits');
    mode='timeout';edit(name,'confirmed after lost reply');blur(name);await wait();check(calls.length===3&&name.value===committed.settings.join_name&&name.value==='confirmed after lost reply'&&feedback.at(-1).tone==='error','timeout readback, never replay');
+   mode='ok';
+   const prefetch=await widget('prefetch_video_metadata','checkbox');
+   check(prefetch.disabled&&!prefetch.checked,'old Core prefetch disabled and off');prefetch.click();
+   check(calls.length===3,'unsupported switch no mutation');
+   committed={...committed,capabilities:{prefetch_video_metadata:true},prefetch_video_metadata_active:false};await api.readOwnedConfig();
+   check(!prefetch.disabled&&!prefetch.checked,'supported Core starts off');
+   prefetch.click();await wait();check(calls.length===4&&committed.settings.prefetch_video_metadata==='1'&&prefetch.checked&&feedback.at(-1).text.includes('Restart the service'),'save typed prefetch without automatic restart');
+   committed={...committed,capabilities:{prefetch_video_metadata:false},prefetch_video_metadata_active:null};await api.readOwnedConfig();
+   check(prefetch.disabled&&!prefetch.checked&&committed.settings.prefetch_video_metadata==='1','unsupported Core preserves stored preference');
    check(uci.state.changes.network===unrelated.network&&uci.state.values.network.main,'unrelated cache untouched');
-   return {requests:calls.length,dirty:api.dirty(),cases:8};
+   return {requests:calls.length,dirty:api.dirty(),cases:12};
   },block);
-  assert.deepEqual(result,{requests:3,dirty:0,cases:8});console.log('PASS real browser own settings: toggle, blur, typing, stale conflict, invalid, Escape, password visibility, timeout readback');
+  assert.deepEqual(result,{requests:4,dirty:0,cases:12});console.log('PASS real browser own settings: toggle, blur, typing, stale conflict, invalid, Escape, password visibility, timeout readback');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

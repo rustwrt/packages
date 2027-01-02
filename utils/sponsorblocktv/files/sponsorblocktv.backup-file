@@ -1,0 +1,22 @@
+#!/usr/bin/env ucode
+// SPDX-License-Identifier: GPL-3.0-or-later
+'use strict';
+import * as fs from 'fs';
+import {strict_json} from '/usr/lib/sponsorblocktv/authority_json.uc';
+import {entry,opted} from '/usr/lib/sponsorblocktv/managed_entry.uc';
+import {exact} from '/usr/lib/sponsorblocktv/backup_file_transfer.uc';
+const methods={export_file:{},read_chunk:{token:'',offset:0},begin_import:{size:0},write_chunk:{token:'',offset:0,chunk:''},preview:{token:''},restore:{token:'',proof:''},cancel:{token:''}};
+const operations={export_file:'export',read_chunk:'read',begin_import:'begin',write_chunk:'write',preview:'preview',restore:'restore',cancel:'cancel'};
+function main(){
+ if(ARGV[0]=='list'&&length(ARGV)==1){printf('%.J\n',methods);return;}
+ if(ARGV[0]!='call'||length(ARGV)!=2||!(ARGV[1] in methods))die('INVALID_ARGUMENT');
+ let req=strict_json(fs.stdin.read(32769),32768);
+ if(type(req)!='object'||'op' in req)die('INVALID_ARGUMENT');
+ // rpcd may include the upstream session field; only upstream ACL authorizes
+ // this object. Never use a caller-supplied session string as an authority.
+ if('ubus_rpc_session' in req){if(type(req.ubus_rpc_session)!='string'||!match(req.ubus_rpc_session,/^[0-9a-f]{32}$/))die('INVALID_ARGUMENT');delete req.ubus_rpc_session;}
+ exact(req,keys(methods[ARGV[1]]));
+ if(!opted('/etc/sponsorblocktv/data'))die('UNAVAILABLE');
+ printf('%.J\n',entry(['backup-file'],{...req,op:operations[ARGV[1]]}));
+}
+try{main();}catch(e){let code=e.message??'',status=index(['CONFIG_CHANGED','WHITELIST_UCI_CHANGED'],code)>=0?'config-changed':code=='TRANSFER_BUSY'?'transfer-busy':code=='INVALID_TRANSFER'?'transfer-expired':code=='CAPACITY_LIMIT'?'capacity-limit':code=='INSUFFICIENT_SPACE'?'insufficient-space':code=='RECOVERY_REQUIRED'?'recovery-required':code=='PRIVATE_BACKUP_CONTENT'?'private-content':index(['STOP_REQUIRED','UNAVAILABLE','TV service changed; reopen settings'],code)>=0?'unavailable':'rejected';printf('%.J\n',{status});}

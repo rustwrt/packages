@@ -21,37 +21,105 @@ def recipe_hook(name):
 
 @unittest.skipUnless(SH, "requires POSIX shell")
 class ProcdStartFixture(unittest.TestCase):
-    def invoke(self, *, running, upgrade):
-        # Same open/call/close ordering as the actual OpenWrt rc.common.
-        # A set with zero instances would remove a previously running engine.
-        init = INIT.read_text(encoding="utf-8").replace(
-            "/usr/sbin/sponsorblocktv-core ready", "fixture_core_ready"
-        )
-        script = init + """
+    def invoke(self, *, running=0, upgrade=0, registration='{}',
+               ordinary_registration='{"sponsorblocktv":{}}', device=1, core=1,
+               load_rc=0, write_rc=0, check_rc=0, close_instance_rc=0,
+               journal=False, transaction=False):
+        # Match actual rc.common outer start and rc_procd ordering. In
+        # particular, start masks rc_procd status if service_started is absent.
+        with tempfile.TemporaryDirectory(prefix="sbtv-empty-start-fixture-") as tmp:
+            path = Path(tmp)
+            state = path / "state"
+            state.write_text(registration, encoding="utf-8")
+            calls = path / "calls"
+            calls.write_text("", encoding="utf-8")
+            if journal:
+                (path / "journal").touch()
+            if transaction:
+                (path / "transaction").touch()
+            init = INIT.read_text(encoding="utf-8")
+            for before, after in (
+                ("/usr/sbin/sponsorblocktv-core ready", "fixture_core_ready"),
+                ('[ -x "$APP_RUN" ] && ! /usr/bin/ucode "$APP_RUN" --data "$data_dir" --check',
+                 '! fixture_check'),
+                ("/etc/sponsorblocktv/restore/journal.json", (path / "journal").as_posix()),
+                ("/etc/sponsorblocktv/data/management-v2.transaction", (path / "transaction").as_posix()),
+            ):
+                self.assertIn(before, init)
+                init = init.replace(before, after)
+            script = init + r"""
 running() { [ "$FIXTURE_RUNNING" = 1 ]; }
-config_load() { :; }
-config_foreach() { has_device=1; }
+config_load() { return "$FIXTURE_LOAD_RC"; }
+config_foreach() { has_device="$FIXTURE_DEVICE"; }
 config_get() { eval "$1=fixture"; }
-fixture_core_ready() { return 0; }
-fixture_write() { return 0; }
+fixture_core_ready() { [ "$FIXTURE_CORE" = 1 ]; }
+fixture_check() { return "$FIXTURE_CHECK_RC"; }
+fixture_write() {
+    printf 'WRITE\n' >> "$FIXTURE_CALLS"
+    [ "$(cat "$FIXTURE_STATE")" = '{}' ] || return 1
+    return "$FIXTURE_WRITE_RC"
+}
+logger() { :; }
+ubus() {
+    [ "$PROCD_LOCKED" = 1 ] && [ "$1 $2 $3 $4" = '-S call service list' ] || return 9
+    case "$5" in
+      '{"name":"sponsorblocktv","verbose":true}')
+        printf 'VERBOSE_LIST\n' >> "$FIXTURE_CALLS"
+        [ "$(cat "$FIXTURE_STATE")" != QUERY_ERROR ] || return 8
+        cat "$FIXTURE_STATE";;
+      '{"name":"sponsorblocktv"}')
+        printf 'NONVERBOSE_LIST\n' >> "$FIXTURE_CALLS"
+        printf '%s' "$FIXTURE_ORDINARY";;
+      *) return 9;;
+    esac
+}
+procd_kill() {
+    printf 'UNEXPECTED_DELETE\n' >> "$FIXTURE_CALLS"
+    return 9
+}
 WRITE_CONFIG=fixture_write
 APP_RUN=/nonexistent-sbtv-fixture
-procd_open_service() { instances=0; }
-procd_open_instance() { instances=1; }
+procd_open_service() { instances=0; builder=opened; }
+procd_open_instance() {
+    [ "$builder" = opened ] || { echo 'JSON builder corrupted' >&2; exit 77; }
+    instances=1
+}
 procd_set_param() { :; }
-procd_close_instance() { :; }
-procd_close_service() { printf 'SET:%s\\n' "$instances"; }
+procd_close_instance() { return "$FIXTURE_CLOSE_INSTANCE_RC"; }
+procd_close_service() {
+    printf 'SET:%s\n' "$instances"
+    if [ "$instances" = 0 ]; then
+        printf '%s' '{"sponsorblocktv":{}}' > "$FIXTURE_STATE"
+    else
+        printf '%s' '{"sponsorblocktv":{"instances":{"instance1":{"pid":12}}}}' > "$FIXTURE_STATE"
+    fi
+}
 rc_procd() {
+    local method=set
+    [ -z "$2" ] || method=add
+    PROCD_LOCKED=1
     procd_open_service sponsorblocktv fixture
     "$@"
-    procd_close_service set
+    procd_close_service "$method"
 }
-rc_procd start_service
+start() {
+    rc_procd start_service "$@"
+    if eval "type service_started" 2>/dev/null >/dev/null; then service_started; fi
+}
+start
 """
-        return subprocess.run(
-            [SH, "-s"], input=script, text=True, capture_output=True, timeout=15,
-            env=dict(os.environ, PKG_UPGRADE=str(upgrade), FIXTURE_RUNNING=str(running)),
-        )
+            result = subprocess.run(
+                [SH, "-s"], input=script, text=True, capture_output=True, timeout=15,
+                env=dict(os.environ, PKG_UPGRADE=str(upgrade), FIXTURE_RUNNING=str(running),
+                         FIXTURE_STATE=state.as_posix(), FIXTURE_CALLS=calls.as_posix(),
+                         FIXTURE_ORDINARY=ordinary_registration,
+                         FIXTURE_DEVICE=str(device), FIXTURE_CORE=str(core),
+                         FIXTURE_LOAD_RC=str(load_rc), FIXTURE_WRITE_RC=str(write_rc),
+                         FIXTURE_CHECK_RC=str(check_rc), FIXTURE_CLOSE_INSTANCE_RC=str(close_instance_rc)),
+            )
+            result.registration = state.read_text(encoding="utf-8")
+            result.calls = calls.read_text(encoding="utf-8").splitlines()
+            return result
 
     def test_already_running_explicit_start_does_not_submit_empty_set(self):
         r = self.invoke(running=1, upgrade=0)
@@ -72,6 +140,54 @@ rc_procd start_service
         r = self.invoke(running=0, upgrade=0)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout, "SET:1\n")
+        self.assertEqual(r.calls, ["VERBOSE_LIST", "WRITE"])
+        self.assertIn('"pid":12', r.registration)
+
+
+    def test_pre_instance_failure_never_submits_empty_or_reports_success(self):
+        for kwargs in (dict(journal=True), dict(transaction=True), dict(load_rc=4),
+                       dict(core=0), dict(write_rc=7), dict(check_rc=8), dict(close_instance_rc=9)):
+            with self.subTest(**kwargs):
+                r = self.invoke(**kwargs)
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertEqual(r.stdout, "")
+                self.assertEqual(r.registration, "{}")
+                self.assertNotIn("UNEXPECTED_DELETE", r.calls)
+
+    def test_zero_device_never_submits_empty(self):
+        r = self.invoke(device=0)
+        self.assertEqual((r.returncode, r.stdout, r.registration), (0, "", "{}"))
+        self.assertEqual(r.calls, [])
+
+    def test_legacy_empty_registration_requires_explicit_stop(self):
+        r = self.invoke(registration='{"sponsorblocktv":{}}')
+        self.assertEqual((r.returncode, r.stdout, r.registration),
+                         (1, "", '{"sponsorblocktv":{}}'))
+        self.assertEqual(r.calls, ["VERBOSE_LIST"])
+        self.assertIn("Stop then Start", r.stderr)
+
+    def test_unknown_nonempty_registration_never_deleted_or_submitted(self):
+        for state in ('QUERY_ERROR', '', 'malformed', '{"sponsorblocktv":{"instances":{}}}',
+                      '{"sponsorblocktv":{"instances":{"instance1":{"running":true,"pid":12}}}}',
+                      '{"sponsorblocktv":{"triggers":[]}}', '{"sponsorblocktv":{"pid":12}}',
+                      '{"sponsorblocktv":{},"other":{}}', '{"sponsorblock tv":{}}',
+                      '{"sponsorblocktv":{},"sponsorblocktv":{}}',
+                      '{"sponsorblocktv":{}} trailing', ' {"sponsorblocktv":{}}'):
+            with self.subTest(state=state):
+                r = self.invoke(registration=state)
+                self.assertEqual((r.returncode, r.stdout, r.registration), (1, "", state))
+                self.assertEqual(r.calls, ["VERBOSE_LIST"])
+                self.assertIn("Stop then Start", r.stderr)
+
+    def test_nonverbose_empty_must_not_hide_trigger_or_validator(self):
+        # Normal list hides triggers/validators in actual procd. The mock
+        # supplies an innocent ordinary list while verbose reveals them.
+        for state in ('{"sponsorblocktv":{"triggers":[["config.change",["run_script","foreign"]]]}}',
+                      '{"sponsorblocktv":{"validate":[{"package":"foreign"}]}}'):
+            with self.subTest(state=state):
+                r = self.invoke(registration=state, ordinary_registration='{"sponsorblocktv":{}}')
+                self.assertEqual((r.returncode, r.stdout, r.registration), (1, "", state))
+                self.assertEqual(r.calls, ["VERBOSE_LIST"])
 
 
 @unittest.skipUnless(SH, "requires POSIX shell")

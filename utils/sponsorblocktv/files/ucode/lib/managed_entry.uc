@@ -5,6 +5,7 @@ import * as S from './management_storage.uc';
 import * as A from './management_model.uc';
 import {strict_json} from './authority_json.uc';
 import {dispatch as backup} from './management_backup.uc';
+import {file_dispatch} from './backup_file_transfer.uc';
 import {valid_args} from './backup_command.uc';
 import {parse_raw} from './restore_codec.uc';
 import {managed_live_enter,stopped_policy_enter,production_gate,uci_clean} from './restore_gate.uc';
@@ -147,11 +148,11 @@ function whitelist_op(io,ctx,state,cfgx,args,stop,checker,clean){
  if(plan.changed&&plan.result.active)plan.result.status='applied';
  return plan.result;
 }
-function entry(args){
+function entry(args,file_request){
  let op=args[0],stop=false,g=null,wl=index(['whitelist-list','whitelist-add','whitelist-update','whitelist-delete','whitelist-replace','whitelist-current'],op)>=0;
  function go(){
   if(wl&&!uci_clean())die('PENDING_CONFIG');
-  if(op=='migrate'||op=='backup'||op=='recover'||op=='sync-stopped'){g=stopped_policy_enter();stop=true;}
+  if(op=='migrate'||op=='backup'||op=='backup-file'||op=='recover'||op=='sync-stopped'){g=stopped_policy_enter();stop=true;}
   else {
    // A live caller may keep running; never infer stopped from a timeout.
    try{g=stopped_policy_enter();stop=true;}catch(e){if(wl&&!uci_clean())die('PENDING_CONFIG');g=managed_live_enter();}
@@ -197,6 +198,7 @@ function entry(args){
   // Backup already owns the exclusive stopped/lifecycle/config gate.
   // Reconcile committed inventory first, preserving retained registry rows
   // and stats, so its config fingerprint and authority are one generation.
+  if(op=='backup-file'){if(length(args)!=1||!stop||reconciled.changed||ctx.config()!==raw)die('CONFIG_CHANGED');return file_dispatch(io,ctx,state,mgmt,raw,file_request,random_id);}
   if(op=='backup'){let ba=slice(args,1);if(!valid_args(ba))die('INVALID_ARGUMENT');return backup(io,ctx,ba[0],slice(ba,1),random_id);}
   if(op=='reload-plan'){
    if(ctx.config()!==raw)die('CONFIG_CHANGED');let obs=ctx.status();

@@ -24,7 +24,7 @@ try{for(const width of [320,390,1024]){
   const client={list:async()=>({revision:rev(),profiles:rows.map(({id,name,attached_count})=>({id,name,attached_count}))}),get:async i=>({revision:rev(),profile:rows.find(r=>r.id===i)}),mutate:async(action,args,expected)=>{if(expected!==rev())return {status:'CONFLICT'};writes++;revision++;if(action==='create')rows.push({id:id(10),name:args.name,policy:args.policy,attached_count:0});return {status:action==='create'?'created':'updated',revision:rev()};}};
   const app=api.createGlobalProfiles(client,{confirm:()=>true});document.querySelector('main').append(app.root);await app.refresh();
   const q=s=>document.querySelector(s),buttons=(root)=>[...root.querySelectorAll('button')],btn=(root,t)=>buttons(root).find(x=>x.textContent.trim()===t),tick=()=>new Promise(r=>setTimeout(r,35)),check=(x,m)=>{if(!x)throw Error(m);};
-  check(app.root.previousElementSibling.id==='tvs','profiles list below TVs');check(app.root.querySelectorAll('.sbtv-profile-list-row').length===3,'three reused starter profiles');check(app.root.querySelector('button[aria-label="Delete profile: Balanced"]').disabled,'in-use delete blocked');
+  check(app.root.previousElementSibling.id==='tvs','profiles list below TVs');check(app.root.querySelectorAll('.sbtv-profile-list-row').length===2,'two reused starter profiles');check(app.root.querySelector('button[aria-label="Delete profile: Balanced"]').disabled,'in-use delete blocked');
   btn(app.root,'Add').click();await tick();let modal=q('.modal');check(modal&&!modal.querySelector('.sbtv-profile-templates')&&!modal.textContent.includes('Start with a template'),'add editor has no template panel');
   check(modal.querySelector('.sbtv-profile-identity input')&&modal.querySelector('.sbtv-profile-name-help'),'grouped name/scope');
   const idBox=modal.querySelector('.sbtv-profile-identity'),nameBox=idBox.querySelector('input'),hint=idBox.querySelector('.sbtv-profile-name-help'),rect=n=>n.getBoundingClientRect();
@@ -59,7 +59,7 @@ try{for(const width of [320,390,1024]){
   check(modal.scrollWidth<=modal.clientWidth+1,'selector no overflow');selection.dispose();ui.hideModal();
   return {writes,list:rows.length,assigns};
  },{helper});
- assert.deepEqual(out,{writes:1,list:4,assigns:2});console.log('PASS actual global Profiles render/create and per-TV selector helper, Cốc Cốc',width);
+ assert.deepEqual(out,{writes:1,list:3,assigns:2});console.log('PASS actual global Profiles render/create and per-TV selector helper, Cốc Cốc',width);
  await page.close();
 }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

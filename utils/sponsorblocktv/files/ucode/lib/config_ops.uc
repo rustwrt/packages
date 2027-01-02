@@ -7,7 +7,7 @@ import {strict_json} from './authority_json.uc';
 import {same} from './portable_authority.uc';
 import * as util from './util.uc';
 const DATA='/etc/sponsorblocktv/data';
-const FLAGS={enabled:false,developer_mode:false,debug:false,http_tracing:false,skip_count_tracking:true,use_proxy:false};
+const FLAGS={enabled:false,developer_mode:false,debug:false,http_tracing:false,skip_count_tracking:true,use_proxy:false,prefetch_video_metadata:false};
 const TEXT=['data_dir','join_name','apikey','sponsorblock_api_url'];
 const SOURCES=['youtube','generic','default','custom','discovered','unknown'];
 function ident(v){return type(v)=='string'&&!!match(v,/^[A-Za-z0-9_]{1,128}$/);}
@@ -62,7 +62,7 @@ function snapshot(raw,s,locked){
 // reorder or edits; compare exact options/lists/type and named identities.
 function semantic(s){return map(s,(r)=>({type:r.type,name:r.anonymous?null:r.name,options:r.options,lists:r.lists}));}
 function plan(raw,before,args,locked,check_dir){
- let snap=snapshot(raw,before,locked),op=args[0],next=json(util.json_dumps(before)),actions=[],activation=true;
+ let snap=snapshot(raw,before,locked),op=args[0],next=json(util.json_dumps(before)),actions=[],activation=true,restart_required=false;
  if(args[1]!==snap.revision)die('CONFLICT');
  function set(r,k,v){if(v==null){
   if(!(k in r.options))return;delete r.options[k];push(actions,{op:'unset',section:r.name,key:k});
@@ -75,7 +75,8 @@ function plan(raw,before,args,locked,check_dir){
   if(length(args)!=4)die('INVALID_ARGUMENT');let key=args[2],v=args[3],r=main_of(next);
   if(key in FLAGS){
    if(index(['0','1'],v)<0)die('INVALID_ARGUMENT');if(snap.settings[key]!==v)set(r,key,v);
-   activation=index(['enabled','developer_mode','use_proxy'],key)<0;
+   activation=index(['enabled','developer_mode','use_proxy','prefetch_video_metadata'],key)<0;
+   restart_required=key==='prefetch_video_metadata';
   }else if(index(TEXT,key)>=0){
    if(!string_ok(v,key=='apikey'?512:key=='sponsorblock_api_url'?2048:key=='data_dir'?1024:200))die('INVALID_ARGUMENT');
    v=util.trim(v);
@@ -105,6 +106,16 @@ function plan(raw,before,args,locked,check_dir){
  }else die('INVALID_ARGUMENT');
  // Check the entire projected UCI graph before writing any native file.
  snapshot(raw,next,locked);
- return {actions,sections:next,activation};
+ return {actions,sections:next,activation,restart_required};
 }
-export {sections,snapshot,semantic,plan,revision,DATA};
+// Runtime capability is evidence, not inference from a release label.
+function prefetch_capability(info,health,stopped){
+ let s={capable:false,active:null};
+ if(info?.schema!==1||info.binary!=='sponsorblocktvctl'||info.protocol_api!==2||info.prefetch_video_metadata!==true)return s;
+ if(stopped===true){s.capable=true;return s;}
+ if(health?.core?.prefetch_video_metadata===true&&type(health.prefetch_video_metadata_active)=='bool'){
+  s.capable=true;s.active=health.prefetch_video_metadata_active;
+ }
+ return s;
+}
+export {sections,snapshot,semantic,plan,revision,DATA,prefetch_capability};

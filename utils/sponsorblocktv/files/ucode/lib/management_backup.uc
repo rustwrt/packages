@@ -33,6 +33,11 @@ function dispatch(io,ctx,op,args,uuid){
  if(!stored)return {status:'no-backup',revision:'absent'};let b=validate_bundle(strict_json(stored,max(BAK)));
  if(op=='status')return {status:'available',revision,devices:length(b.state.authority.devices),created_at:b.created_at};
  if(op!='preview'&&op!='restore')die('INVALID_ARGUMENT');
+ return restore_candidate(io,ctx,op,args,uuid,s,raw,conf,b,revision);
+}
+function restore_candidate(io,ctx,op,args,uuid,s,raw,conf,b,revision){
+ if(!ctx.stopped()||io.read(J)!=null||ctx.config()!==conf||io.read(M)!==raw||io.read(R)!==bytes(project(s)))die('CONFIG_CHANGED');
+ b=validate_bundle(b);
  if(b.config_digest!==hash(conf))return {status:'config-changed'};
  // Never resurrect a missing row or drop newer retained TV state as a side
  // effect of a snapshot restore. Different paired inventory needs a future,
@@ -56,4 +61,4 @@ function dispatch(io,ctx,op,args,uuid){
  push(entries,entry(io,R,bytes(next.snapshot)),entry(io,M,bytes(t)));
  transact(io,'restore',entries,ctx,[]);return {status:'restored',devices:count};
 }
-export {dispatch};
+export {dispatch,restore_candidate,validate_bundle};

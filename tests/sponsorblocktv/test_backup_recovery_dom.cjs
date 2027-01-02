@@ -5,64 +5,40 @@ const start=src.indexOf('backup.renderWidget=function(){'),end=src.indexOf('\n  
 const factory=src.slice(start+'backup.renderWidget='.length,end)+'\n        }';
 const dismissHelper=src.slice(src.indexOf('function bindSafeModalDismiss('),src.indexOf('function showTVDiagnostics('))+src.slice(src.indexOf('function functionHelp('),src.indexOf('// A single list action',src.indexOf('function functionHelp(')));
 class El{
- constructor(tag,a={},c=[]){this.tag=tag;this.attrs=a;this.children=[];this.hidden=false;this.disabled=false;this.dataset={};this.parentNode=null;this._text='';const append=x=>Array.isArray(x)?x.forEach(append):x!=null&&this.appendChild(x);append(c);}
+ constructor(tag,a={},c=[]){this.tag=tag;this.attrs=a;this.children=[];this.hidden=false;this.disabled=false;this.dataset={};this.parentNode=null;this._text='';this.events={};this.files=[];const append=x=>Array.isArray(x)?x.forEach(append):x!=null&&this.appendChild(x);append(c);}
  set textContent(v){this._text=v;this.children=[];}get textContent(){return this._text+this.children.map(x=>x instanceof El?x.textContent:String(x)).join('');}
  appendChild(x){if(x instanceof El){x.remove();x.parentNode=this;}this.children.push(x);return x;}
  remove(){if(this.parentNode){this.parentNode.children=this.parentNode.children.filter(x=>x!==this);this.parentNode=null;}}
  setAttribute(k,v){this.attrs[k]=v;} focus(){}
- click(){if(!this.disabled&&!this.hidden)return this.attrs.click?.();}
+ addEventListener(k,v){this.events[k]=v;}
+ click(){if(this.tag==='a')downloaded++;if(!this.disabled)return this.attrs.click?.();}
 }
 const E=(...args)=>new El(...args),tr=x=>x;
-let retainedModal=null,active=false,handlers=new Set(),observers=new Set();
+let retainedModal=null,active=false,handlers=new Set(),observers=new Set(),downloaded=0,service='stopped';
 const childOf=(root,node)=>root===node||root instanceof El&&root.children.some(x=>childOf(x,node));
 const overlay={contains:owner=>childOf(retainedModal,owner),addEventListener:(k,fn)=>handlers.add(fn),removeEventListener:(k,fn)=>handlers.delete(fn)};
-const document={body:{classList:{contains:key=>active}},getElementById:id=>id==='modal_overlay'?overlay:({getAttribute:()=> 'stopped'})};
+const body=new El('body');body.classList={contains:key=>active};const document={body,getElementById:id=>id==='modal_overlay'?overlay:({getAttribute:()=>service})};
 const window={MutationObserver:class{constructor(fn){this.fn=fn;}observe(){observers.add(this);}disconnect(){observers.delete(this);}}};
 const flush=()=>[...observers].forEach(o=>o.fn());
-const escape=()=>{let prevented=false,stopped=false;for(const fn of [...handlers])fn({key:'Escape',preventDefault(){prevented=true},stopImmediatePropagation(){stopped=true}});assert(prevented&&stopped);};
-let state='recovery-required',calls=[],writes=[],preview=null,modal=null;
-const fsMock={exec:async(_,args)=>{calls.push(args[0]);if(args[0]==='restore')writes.push(args);
- const result=args[0]==='preview'&&preview?preview:{status:args[0]==='recover'?'no-journal':args[0]==='restore'?'restored':state};
- return {code:0,stdout:JSON.stringify(result)};}};
+const escape=()=>{for(const fn of [...handlers])fn({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});};
+let calls=[],writes=[],modal=null,state='ready',preview={status:'preview',token:'b'.repeat(64),matched:2,missing:0,labels:0,managed:true,retained:3};const token='a'.repeat(32),data=Uint8Array.from([123,125]);
+const rpc={declare:({method})=>async(...args)=>{calls.push([method,...args]);if(method==='export_file')return state==='ready'?{status:'ready',token,size:2,chunk:16384}:{status:state};if(method==='read_chunk')return {status:'chunk',offset:args[1],chunk:'e30='};if(method==='begin_import')return {status:'ready',token,size:args[0],chunk:16384};if(method==='write_chunk')return {status:'received',offset:args[1]+atob(args[2]).length};if(method==='preview')return preview;if(method==='restore'){writes.push(args);return {status:'restored'};}return {status:'cancelled'}}};
+const fsMock={exec:async(_,args)=>{calls.push(args);return {code:0,stdout:'{"status":"no-journal"}'};}};
 const ui={showModal(title,children){assert(!modal);modal=retainedModal=E('modal',{},[title,children]);active=true;flush();},hideModal(){modal=null;active=false;flush();}};
-const render=new Function('E','tr','document','window','fs','ui',dismissHelper+'\nreturn '+factory)(E,tr,document,window,fsMock,ui);
+const render=new Function('E','tr','document','window','fs','ui','rpc','URL',dismissHelper+'\nreturn '+factory)(E,tr,document,window,fsMock,ui,rpc,{createObjectURL:()=>'blob:fixture',revokeObjectURL(){}});
 const panel=render.call({readonly:false,map:{}});
-const buttons=node=>node.children.flatMap(x=>x instanceof El?[...(x.tag==='button'?[x]:[]),...buttons(x)]:[]);
-const find=name=>buttons(panel).find(b=>b.textContent===name);
+const elements=(node,tag)=>node.children.flatMap(x=>x instanceof El?[...(x.tag===tag?[x]:[]),...elements(x,tag)]:[]),buttons=node=>elements(node,'button'),find=name=>buttons(panel).find(b=>b.textContent===name);
+const tick=()=>new Promise(r=>setTimeout(r,10)),picker=elements(panel,'input')[0];
+async function select(size=2){await find('Restore').click();picker.files=[{size,arrayBuffer:async()=>data.buffer}];picker.events.change();await tick();}
 (async()=>{
  assert.deepEqual(buttons(panel).map(b=>b.textContent),['Backup','Restore']);assert.equal(calls.length,0);
- await find('Backup').click();assert.deepEqual(buttons(panel).map(b=>b.textContent),['Backup','Restore','Recover interrupted restore']);
- assert.equal(find('Recover interrupted restore').attrs['data-recovery'],'true');
- await find('Recover interrupted restore').click();assert.deepEqual(buttons(panel).map(b=>b.textContent),['Backup','Restore']);
- assert.deepEqual(calls,['status','recover']);
- const token='c'.repeat(64),valid={status:'preview',token,matched:2,missing:0,labels:0,managed:true,retained:3};
- const modalBtn=name=>{assert(modal);return buttons(modal).find(b=>b.textContent===name);};
- preview=valid;await find('Restore').click();
- assert(modal.textContent.includes('Restore private backup'));
- assert(modal.textContent.includes('Paired TVs to restore: 2'));
- assert(modal.textContent.includes('Retained inactive TVs to restore: 3'));
- assert(modal.textContent.includes('shared profiles and their order, the global Channel/Video whitelist, and statistics'));
- assert(modal.textContent.includes('Router configuration, TV names, pairing and offsets remain unchanged.'));
- assert(!modal.textContent.includes('Other TVs'));assert.equal(writes.length,0);
- const oldConfirm=modalBtn('Restore');escape();assert.equal(modal,null);assert.equal(writes.length,0);assert(!find('Restore').disabled);
- await oldConfirm.click();assert.equal(writes.length,0);
- // Native hideModal keeps the original content but removes active body class.
- preview=valid;await find('Restore').click();const stale=modalBtn('Restore');ui.hideModal();assert(!find('Restore').disabled);
- await stale.click();assert.equal(writes.length,0);
- // Even no active paired TV can restore global definitions and retained rows.
- preview={...valid,matched:0,retained:1};await find('Restore').click();
- assert(modal.textContent.includes('Paired TVs to restore: 0'));
- assert(modal.textContent.includes('shared profiles and their order'));
- await modalBtn('Restore').click();assert.equal(modal,null);assert.deepEqual(writes,[['restore',token]]);
- // Zero retained rows do not add an unnecessary line.
- preview={...valid,retained:0};await find('Restore').click();assert(!modal.textContent.includes('Retained inactive TVs to restore'));await modalBtn('Cancel').click();
- // Malformed/missing managed count or inconsistent schema cannot open a confirm modal.
- for(const bad of [{retained:undefined},{retained:'3'},{retained:1.5},{retained:-1},{retained:65},{matched:62,retained:3},{managed:'true'},{managed:false,retained:0},{labels:1}]){
-  preview={...valid,...bad};await find('Restore').click();assert.equal(modal,null);assert.equal(writes.length,1);assert(panel.textContent.includes('Backup data or storage validation failed.'));
- }
- preview={status:'preview',token,matched:1,missing:0,labels:1};await find('Restore').click();
- assert(modal.textContent.includes('Restore paired TVs'));assert(modal.textContent.includes('Other TVs and router settings remain unchanged.'));
- assert(modal.textContent.includes('TVs with different names or offsets: 1'));assert(!modal.textContent.includes('Retained inactive TVs'));
- await modalBtn('Cancel').click();assert.equal(writes.length,1);
- console.log('PASS exact Backup widget: recovery only when needed, managed full scope + inactive count + shared profile order, token confirmation, invalid preview rejection and legacy copy.');
+ await find('Backup').click();assert.equal(downloaded,1);assert.deepEqual(calls.map(c=>c[0]),['export_file','read_chunk','cancel']);
+ state='recovery-required';await find('Backup').click();assert(find('Recover interrupted restore'));await find('Recover interrupted restore').click();assert(!find('Recover interrupted restore'));state='ready';
+ await select();assert(modal&&modal.textContent.includes('Restore backup file')&&modal.textContent.includes('Retained inactive TVs to restore: 3'));
+ const confirm=buttons(modal).find(b=>b.textContent==='Restore');escape();await tick();await confirm.click();assert.equal(writes.length,0);assert.equal(calls.at(-1)[0],'cancel');
+ await select();const stale=buttons(modal).find(b=>b.textContent==='Restore');ui.hideModal();await tick();await stale.click();assert.equal(writes.length,0);
+ await select();await buttons(modal).find(b=>b.textContent==='Restore').click();await tick();assert.deepEqual(writes,[[token,preview.token]]);
+ for(const bad of [{managed:false},{retained:65},{labels:1},{missing:1},{token:'path'}]){preview={status:'preview',token:'b'.repeat(64),matched:2,missing:0,labels:0,managed:true,retained:3,...bad};await select();assert(!modal);}
+ let before=calls.length;await select(8388609);assert.equal(calls.length,before);service='running';await find('Backup').click();assert.equal(calls.length,before);
+ console.log('PASS file-only Backup download, upload/preview/cancel/stale confirmation, recovery and capacity/stop gates');
 })().catch(e=>{console.error(e);process.exitCode=1;});

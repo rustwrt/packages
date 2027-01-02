@@ -7,7 +7,7 @@ const app=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resour
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const iconRoot=path.join(app,'sponsorblocktv/icons');
 const icons=Object.fromEntries(fs.readdirSync(iconRoot).filter(n=>n.endsWith('.svg')).map(n=>['sponsorblocktv/icons/'+n,'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(fs.readFileSync(path.join(iconRoot,n),'utf8'))]));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,createGlobalProfiles,globalProfileTemplates,createScreenIdCopyField};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,createGlobalProfiles,globalProfileTemplates,createScreenIdCopyField,functionHelp};';
 const pp=require('puppeteer-core'),themeDir=process.env.THEME_FIXTURES_DIR;assert(themeDir);
 const sha=require('node:crypto').createHash('sha256').update(css).digest('hex');
 const version=source.match(/L\.resource\('sponsorblocktv\/player\.css'\)\+'\?v=([^']+)'/)?.[1];
@@ -89,10 +89,11 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   function nativeEditFixture(kind){
     const screen='a'.repeat(64),name=E('input',{type:'text',class:'cbi-input-text',id:'fixture-edit-name',value:'Fixture name'});
     const identity=E('input',{type:'text',class:'cbi-input-text',id:'fixture-edit-id',readonly:'',value:kind==='tv'?screen:'UCabcdefghijklmnopqrstuv'});
-    const row=(label,id,node)=>E('div',{class:'cbi-value'},[E('label',{class:'cbi-value-title',for:id},[label]),E('div',{class:'cbi-value-field'},[node])]);
+    const row=(label,id,node)=>E('div',{class:'cbi-value'+(kind==='tv'?' sbtv-policy-row':'')},[E('label',{class:'cbi-value-title',for:id},[label]),E('div',{class:'cbi-value-field'},[node,runtime.functionHelp('div',{class:kind==='tv'?'sbtv-policy-help':'sbtv-native-edit-description'},['A useful explanation of the field.'])])]);
     const fields=[row('Name','fixture-edit-name',kind==='whitelist'?E('div',{class:'sbtv-whitelist-edit-field'},[name]):name),
       row('ID','fixture-edit-id',kind==='tv'?runtime.createScreenIdCopyField(identity,screen):identity)];
-    if(kind==='tv')fields.push(row('Offset (ms)','fixture-edit-offset',E('input',{type:'text',class:'cbi-input-text',id:'fixture-edit-offset',value:'0'})));
+    if(kind==='tv')fields.push(row('Offset (ms)','fixture-edit-offset',E('input',{type:'number',class:'cbi-input-text',id:'fixture-edit-offset',value:'0'})));
+    else fields.push(row('Type','fixture-type',E('select',{class:'cbi-input-select',id:'fixture-type'},[E('option',{value:'channel'},['Channel'])])));
     ui.showModal('Fixture native Edit',[E('div',{class:'cbi-map'},fields),E('div',{class:'button-row cbi-page-actions'},[
       E('button',{class:'btn cbi-button',type:'button'},['Dismiss']),E('button',{class:'btn cbi-button cbi-button-positive',type:'button'},['Save'])])]);
   }
@@ -130,7 +131,7 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
    const radios=[...group.querySelectorAll('input[type=radio]')],checked=radios.filter(r=>r.checked);
    assert(radios.every(r=>rect(r).width<=2&&rect(r).height<=2)&&checked.length===1,label+' native radio visually hidden, one checked');
    assert(getComputedStyle(checked[0].nextElementSibling).backgroundColor==='rgb(23, 105, 176)',label+' selected visible blue');
-   assert(rect(row.querySelector('.sbtv-mode-description')).top>=rs[0].bottom-1,label+' description below buttons');
+   assert(rect(row.querySelector('.sbtv-mode-description')).top>=rect(group).bottom+5.5,label+' description spaced below segmented buttons');
    if(row.previousElementSibling)assert(rect(row.querySelector('legend')).top-rect(row.previousElementSibling).bottom>=8,label+' has at least 8px separation from previous group');
 
   }
@@ -141,6 +142,7 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   for(const row of document.querySelectorAll('#modal_overlay .sbtv-policy-row[data-control=switch]')){
    const title=rect(row.querySelector('.sbtv-policy-label')),detail=rect(row.querySelector('.sbtv-policy-help')),slot=rect(row.querySelector('.sbtv-policy-toggle-slot')),track=rect(row.querySelector('input[type=checkbox]'));
    assert(slot.left>=Math.max(title.right,detail.right)-1,'toggle on right of title AND detail');
+   assert(detail.top>=title.bottom+5.5,'toggle help is spaced from label');
    assert(near(track.width,44,.05)&&near(track.height,24,.05)&&slot.height>=43.99&&parseFloat(getComputedStyle(row.querySelector('.sbtv-policy-toggle-slot')).minHeight)>=44,'toggle native track and target '+JSON.stringify({track:track.toJSON(),slot:slot.toJSON()}));
    assert(near((track.top+track.bottom)/2,(title.top+detail.bottom)/2,6),'toggle centered over both text rows');
   }
@@ -200,7 +202,13 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
    if(animations.length)await Promise.race([Promise.allSettled(animations.map(a=>a.finished)),new Promise(r=>setTimeout(r,700))]);
    await tick();
    const rows=[...modal.querySelectorAll('.cbi-value')];
-   assert(rows.length===(kind==='tv'?3:2),'native Edit fields');
+   assert(rows.length===3,'native Edit fields');
+   for(const [index,row] of rows.entries()){
+    const field=row.querySelector('.cbi-value-field'),control=field.firstElementChild,help=field.querySelector('.sbtv-function-help'),cr=rect(control),hr=rect(help),ir=rect(help.querySelector('.sbtv-function-help-icon')),tr=rect(help.querySelector('.sbtv-function-help-text'));
+    assert(hr.top-cr.bottom>=5.5,'field help below control with 6px gap '+JSON.stringify({kind,index,gap:hr.top-cr.bottom}));
+    assert(ir.top>=tr.top&&ir.bottom<=tr.top+parseFloat(getComputedStyle(help).lineHeight)+1,'help icon inside first line');
+    if(index)assert(rect(row.querySelector('.cbi-value-title')).top-rect(rows[index-1].querySelector('.sbtv-function-help')).bottom>=12-1,'group gap after help');
+   }
    const describeInput=n=>{const cs=getComputedStyle(n),ms=getComputedStyle(modal),r=rect(n);return {id:n.id,w:r.width,h:r.height,offsetHeight:n.offsetHeight,computedHeight:cs.height,minHeight:cs.minHeight,boxSizing:cs.boxSizing,display:cs.display,modalTransform:ms.transform,modalAnimation:ms.animationName,modalAnimationState:ms.animationPlayState};};
    const badInputs=[...modal.querySelectorAll('.cbi-value-field input')].filter(n=>rect(n).height<44||rect(n).width<=0);
    assert(!badInputs.length,'native input heights '+JSON.stringify({kind,width:innerWidth,bad:badInputs.map(describeInput)}));

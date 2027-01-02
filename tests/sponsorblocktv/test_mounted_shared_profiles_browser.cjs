@@ -7,7 +7,7 @@ const app=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resour
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const iconRoot=path.join(app,'sponsorblocktv/icons');
 const icons=Object.fromEntries(fs.readdirSync(iconRoot).filter(n=>n.endsWith('.svg')).map(n=>['sponsorblocktv/icons/'+n,'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(fs.readFileSync(path.join(iconRoot,n),'utf8'))]));
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,createGlobalProfiles,globalProfileTemplates};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,createGlobalProfiles,globalProfileTemplates,setOwnedConfigForFixture:v=>ownedConfig=v};';
 const pp=require('puppeteer-core'),themeDir=process.env.THEME_FIXTURES_DIR;assert(themeDir);
 const theme=fs.readFileSync(path.join(themeDir,'bootstrap/cascade.css'),'utf8');
 (async()=>{const browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});
@@ -17,12 +17,12 @@ try{for(const width of [320,390,1024]){
  await page.evaluate(({factory,icons})=>{
   const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
   const id='a'.repeat(32),epoch='b'.repeat(32),pid='c'.repeat(32);
-  let registryRev=0,settingsRev=0,profile=null,custom=null,shared=null,localStats='1',undoState=null,delayPolicy=false,delayAssign=false,releasePolicy=null,releaseAssign=null;
+  let connection='disconnected',registryRev=0,settingsRev=0,profile=null,custom=null,shared=null,localStats='1',undoState=null,delayPolicy=false,delayAssign=false,releasePolicy=null,releaseAssign=null;
   const calls=[],windows={enabled:false,windows:[]};
   const snapshot=o=>JSON.parse(JSON.stringify(o));
   const rev=()=>epoch+':'+registryRev,settingRev=()=>epoch+':'+settingsRev;
   const saved=()=>({...snapshot(profile?shared:custom),statistics:localStats,mute_ads:(profile?shared:custom).auto_mute_mode==='off'?'0':'1',skip_categories:'sponsor'});
-  const state=()=>({devices:[{id,config_section:'tv0',name:'Living room TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Fixture title',author:'Fixture channel',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,policy_ready:true,policy_overrides:saved(),category_edit_epoch:epoch,profile_id:profile,profile_revision:rev(),controllers:[],controller_count:1,schedule:{enabled:windows.enabled,valid:true,paused:false},snooze:{mode:'off',active:false},segments:[],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}}]});
+  const state=()=>({devices:[{id,config_section:'tv0',name:'Living room TV',connection,playback:connection==='connected'?1:-2,video_id:connection==='connected'?'abcdefghijk':'',title:'Fixture title',author:'Fixture channel',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,policy_ready:true,policy_overrides:saved(),category_edit_epoch:epoch,profile_id:profile,profile_revision:rev(),controllers:[],controller_count:1,schedule:{enabled:windows.enabled,valid:true,paused:false},snooze:{mode:'off',active:false},segments:[],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}}]});
   const result=o=>({code:0,stdout:JSON.stringify({v:1,ok:true,result:o})});
   const prior=()=>({custom:snapshot(custom),statistics:localStats,schedule:snapshot(windows)});
   const settings=()=>({profiles:[],schedule:snapshot(windows),schedule_status:{enabled:windows.enabled,valid:true,paused:null},undo_available:undoState!==null&&(!profile||JSON.stringify(undoState.custom)===JSON.stringify(custom)),revision:settingRev()});
@@ -59,8 +59,10 @@ try{for(const width of [320,390,1024]){
   const runtime=new Function('rpc','uci','ui','L','E','fs',factory)(rpc,uci,ui,L,E,{exec});
   const tpl=runtime.globalProfileTemplates();
   custom=snapshot(tpl[0].policy);shared=snapshot(tpl[1].policy);shared.early_audio_restore='1';
+  // Native r64 always loads ownedConfig, so renderDevices rebinds the live rows.
+  runtime.setOwnedConfigForFixture({devices:[{id,config_section:'tv0',name:'Living room TV',screen_id:'fixture-screen'}]});
   const client={
-    list:async()=>({revision:rev(),profiles:[{id:pid,name:'Shared TV',attached_count:profile?1:0}]}),
+    list:async()=>({revision:rev(),profiles:[{id:pid,name:'Shared TV',attached_count:profile?1:0}],bindings:[{id,config_section:'tv0',screen_id:'fixture-screen',profile_id:profile}]}),
     get:async()=>({revision:rev(),profile:{id:pid,name:'Shared TV',policy:snapshot(shared)}}),
     mutate:async()=>{throw Error('central edit not part of mounted regression');},
     assign:async(tv,wanted,expected)=>{
@@ -72,7 +74,7 @@ try{for(const width of [320,390,1024]){
   };
   const central=runtime.createGlobalProfiles(client),live=runtime.createLivePlayer(()=>{},null,null,client,()=>central.refresh(true));
   const body=E('div',{class:'sbtv-page'},[E('div',{class:'cbi-map','data-sbtv-page':'true'},[live.panel,central.root])]);document.querySelector('#view').append(body);
-  window.audit={id,pid,live,central,calls,state,pausePolicy:()=>delayPolicy=true,releasePolicy:()=>{if(!releasePolicy)throw Error('policy not pending');releasePolicy();releasePolicy=null;},pauseAssign:()=>delayAssign=true,releaseAssign:()=>{if(!releaseAssign)throw Error('assignment not pending');releaseAssign();releaseAssign=null;},outsideAssign:()=>{profile=pid;undoState=null;settingsRev++;registryRev++;}};
+  window.audit={id,pid,live,central,calls,state,setConnection:v=>connection=v,pausePolicy:()=>delayPolicy=true,releasePolicy:()=>{if(!releasePolicy)throw Error('policy not pending');releasePolicy();releasePolicy=null;},pauseAssign:()=>delayAssign=true,releaseAssign:()=>{if(!releaseAssign)throw Error('assignment not pending');releaseAssign();releaseAssign=null;},outsideAssign:()=>{profile=pid;undoState=null;settingsRev++;registryRev++;}};
  },{factory,icons});
  const result=await page.evaluate(async()=>{
   const a=window.audit,q=s=>document.querySelector('#modal_overlay '+s),btn=txt=>[...document.querySelectorAll('#modal_overlay button')].find(n=>n.textContent===txt);
@@ -82,7 +84,9 @@ try{for(const width of [320,390,1024]){
   const choose=v=>{const e=select();e.value=v;e.dispatchEvent(new Event('change'));};
   const inherited=()=>[...document.querySelectorAll('#modal_overlay fieldset[aria-label="Controller mode"] input,#modal_overlay fieldset[aria-label="Auto mute"] input,#modal_overlay input[aria-label="Skip native ads"],#modal_overlay input[aria-label="Autoplay"],#modal_overlay input[aria-label="Video segments"],#modal_overlay input[aria-label="Restore audio early"],#modal_overlay input[aria-label="Minimum segment length"]')];
   await a.central.refresh();await a.live.refresh();document.querySelector('button[aria-label="TV settings"]').click();await tick();
-  assert(select()&&!select().disabled&&select().value==='custom','initial confirmed Custom');
+  assert(select()&&!select().disabled&&select().value==='custom','initial confirmed Custom on offline paired TV with ownedConfig rebind');
+  await a.live.refresh();await tick();assert(!select().disabled&&select().value==='custom','stable offline same binding remains editable after poll');
+  a.setConnection('connected');await a.live.refresh();await tick();assert(!select().disabled&&select().value==='custom','same binding after reconnect remains confirmed');
   assert(!q('input[aria-label="Skip native ads"]').disabled,'Custom policy editable');
   assert(!btn('Edit profile')&&!btn('Add profile'),'TV modal never has central profile Edit/Add');
   assert(document.querySelectorAll('.sbtv-global-profiles button[aria-label^="Edit profile:"]').length===1,'single central Edit');

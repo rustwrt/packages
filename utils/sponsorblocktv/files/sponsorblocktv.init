@@ -59,40 +59,85 @@ stop_service() {
     }
 }
 
-start_service() {
-    # rc.common opens an instance set before calling this hook, and always
-    # submits it afterwards. Returning early alone sends an empty service set,
-    # which deletes an existing running instance. Upgrade default hooks also
-    # run before the package-specific config merge on APK. Leave the procd
-    # service untouched; the package postinst restores a stopped prior-running
-    # service after its config is ready.
-    if [ "${PKG_UPGRADE:-0}" = 1 ] || running; then
+# rc.common calls procd_close_service even if start_service returns a
+# failure. Never publish a zero-instance set on a no-op or failed preflight.
+# rc.common's outer start ignores rc_procd status when service_started is
+# absent, so preserve the preflight result until that hook. This is not
+# evidence that the newly submitted engine has finished starting.
+sbtv_start_rc=1
+start_without_submit() {
+    sbtv_start_rc="$1"
+    if [ "$1" = 0 ]; then
         procd_close_service() { return 0; }
         return 0
     fi
-    [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] || return 1
-    [ ! -e /etc/sponsorblocktv/data/management-v2.transaction ] && [ ! -L /etc/sponsorblocktv/data/management-v2.transaction ] || return 1
-    config_load sponsorblocktv
+    procd_close_service() { return 1; }
+    return 1
+}
+service_started() {
+    return "$sbtv_start_rc"
+}
 
-	local has_device=0
+# A successful verbose named list must prove actual absence. A nonverbose
+# empty object may hide triggers/validators. Do not delete a registration
+# from the start path: the supported Stop action can remove a legacy empty
+# set, while a failed or uncertain procd lock/delete remains fail-closed.
+# The existing stopped-policy/lifecycle/activation/config gates are unchanged.
+start_registration_absent() {
+    local listed
+    listed=$(ubus -S call service list '{"name":"sponsorblocktv","verbose":true}' 2>/dev/null) || return 1
+    [ "$listed" = '{}' ]
+}
+
+start_service() {
+    sbtv_start_rc=1
+    # Upgrade default hooks run before the package-specific APK config merge.
+    # Leave the procd service untouched; postinst resumes only a previously
+    # running service after its config is ready.
+    if [ "${PKG_UPGRADE:-0}" = 1 ] || running; then
+        start_without_submit 0
+        return 0
+    fi
+    if ! { [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] &&
+        [ ! -e /etc/sponsorblocktv/data/management-v2.transaction ] && [ ! -L /etc/sponsorblocktv/data/management-v2.transaction ]; }; then
+        start_without_submit 1
+        return 1
+    fi
+    if ! config_load sponsorblocktv; then
+        start_without_submit 1
+        return 1
+    fi
+
+	local has_device=0 data_dir
 	config_foreach has_valid_device device
-	[ "$has_device" = "1" ] || return 0
+	if [ "$has_device" != "1" ]; then
+		start_without_submit 0
+		return 0
+	fi
 	if ! /usr/sbin/sponsorblocktv-core ready; then
 		logger -t sponsorblocktv "SponsorBlockTV Core unavailable; waiting for verified Core installation"
+		start_without_submit 1
 		return 1
 	fi
 
-	local data_dir
+	# The typed stopped-policy writer independently rechecks absence.
+	if ! start_registration_absent; then
+		logger -t sponsorblocktv "refusing to start: service registration is not absent"
+		printf '%s\n' 'SponsorBlockTV: cannot confirm service is stopped. Check Service control; if stopped, use Stop then Start.' >&2
+		start_without_submit 1
+		return 1
+	fi
 	config_get data_dir main data_dir /etc/sponsorblocktv/data
-
 
 	write_runtime_config "$data_dir" || {
 		logger -t sponsorblocktv "refusing to start: could not write config"
+		start_without_submit 1
 		return 1
 	}
 
 	if [ -x "$APP_RUN" ] && ! /usr/bin/ucode "$APP_RUN" --data "$data_dir" --check; then
 		logger -t sponsorblocktv "refusing to start: invalid configuration"
+		start_without_submit 1
 		return 1
 	fi
 	procd_open_instance instance1
@@ -104,7 +149,12 @@ start_service() {
 	procd_set_param file /etc/config/sponsorblocktv
 	procd_set_param limits core="0"
 	procd_set_param term_timeout 6
-	procd_close_instance
+	procd_close_instance || {
+		start_without_submit 1
+		return 1
+	}
+	sbtv_start_rc=0
+	return 0
 }
 
 reload_service() {

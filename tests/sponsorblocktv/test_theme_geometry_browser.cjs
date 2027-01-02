@@ -67,7 +67,14 @@ const read=(theme,file)=>fs.readFileSync(path.join(dir,theme,file),'utf8');
      const computed={}, equal={};for(const[k,n]of Object.entries(elements)){computed[k]=radius(n);equal[k]=computed[k]===radius(refs[k==='add'?'button':k]);}
      Object.entries(refs).forEach(([k,n])=>{if(k!=='ad')n.remove();});
      const layout={panel:panel.getBoundingClientRect().width,card:card.getBoundingClientRect().width,button:button.getBoundingClientRect().height,overflow:card.scrollWidth-card.clientWidth,bodyOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,connectionRadius:radius(q('.sbtv-tv-status')),labelRadius:radius(elements.label)};
-     state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1 && longLabel.getBoundingClientRect().width<=card.clientWidth;
+     const qualityGeometry=[];const qualityAfterAuthor=()=>{const an=q('.sbtv-author'),bn=q('.sbtv-media-quality'),a=an.getBoundingClientRect(),b=bn.getBoundingClientRect(),m=getComputedStyle(an.parentNode),bc=getComputedStyle(bn);qualityGeometry.push({a:a.toJSON(),b:b.toJSON(),flex:m.flexDirection,align:m.alignItems,gap:m.gap,margin:bc.margin});return b.height>0&&b.top>=a.bottom+3&&Math.abs(a.left-b.left)<=1&&b.right<=a.right+1;};
+     const qualityChecks=[qualityAfterAuthor(),elements.label.textContent==='1080p'];
+     state.devices=[{...tv,author:'Long fixture author '.repeat(20),quality:'hd720'}];await player.refresh();
+     const longAuthor=q('.sbtv-author'),track=longAuthor.querySelector('.sbtv-overflow-track');
+     qualityChecks.push(qualityAfterAuthor(),elements.label.textContent==='720p',track.getBoundingClientRect().width>longAuthor.clientWidth&&longAuthor.scrollWidth>longAuthor.clientWidth,card.scrollWidth-card.clientWidth<=1);
+     state.devices=[{...tv,quality:'long-quality-'.repeat(20)}];await player.refresh(); const longLabel=q('.sbtv-media-quality'), longContained=card.scrollWidth-card.clientWidth<=1&&getComputedStyle(longLabel).display==='none';
+     for(const d of [{...tv,quality:'unknown'},{...tv,quality:null},{...tv,video_id:''},{...tv,ad_active:true},{...tv,connection:'disconnected'}]){state.devices=[d];await player.refresh();qualityChecks.push(getComputedStyle(longLabel).display==='none'&&longLabel.textContent==='');}
+     state.devices=[{...tv,quality:'1080P'}];await player.refresh();qualityChecks.push(qualityAfterAuthor(),elements.label.textContent==='1080p');
      state.devices=[{...tv,ad_active:true,ad_can_skip:true,ad_position:10,ad_duration:20,ad_skip_at:12}];await player.refresh(); const ad=q('.sbtv-ad-box');computed.ad=radius(ad);equal.ad=computed.ad===radius(refs.ad);equal.adColors=JSON.stringify(colorPair(ad))===JSON.stringify(colorPair(refs.ad));refs.ad.remove();const adVisible=getComputedStyle(ad).display!=='none',preserved=card===q('.sbtv-live-card');
      state.devices=[tv];await player.refresh();q('.sbtv-tv-header-actions > button:last-child').click();const modalPresent=!!document.querySelector('#modal_overlay .sbtv-policy-modal');
      const auto=document.querySelector('fieldset[aria-label="Auto mute"]');
@@ -171,10 +178,10 @@ document.querySelector('#modal_overlay .sbtv-modal-footer button:last-child')?.c
       document.documentElement.style.setProperty('--r-lg','19px');document.documentElement.style.setProperty('--r','11px');
       tokenCheck=radius(panel)==='19px'&&radius(q('.sbtv-live-card'))==='19px'&&radius(q('.sbtv-transport > button'))==='11px';
      }
-     return {policyGeometry,computed,equal,layout,adVisible,preserved,modalPresent,modalClosed:!document.querySelector('#modal_overlay .sbtv-policy-modal'),commands,tokenCheck,longContained,phaseChecks};
+     return {policyGeometry,computed,equal,layout,adVisible,preserved,modalPresent,modalClosed:!document.querySelector('#modal_overlay .sbtv-policy-modal'),commands,tokenCheck,longContained,phaseChecks,qualityChecks,qualityGeometry};
     },{factory,vi});
     assert(r.policyGeometry.textFits&&r.policyGeometry.fullHelp&&r.policyGeometry.policyFits, JSON.stringify(r.policyGeometry));
-    assert(r.phaseChecks.every(Boolean) && Object.values(r.equal).every(Boolean) && r.tokenCheck,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
+    assert(r.qualityChecks.every(Boolean) && r.phaseChecks.every(Boolean) && Object.values(r.equal).every(Boolean) && r.tokenCheck,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
     assert(r.layout.button>=44 && r.layout.card<=r.layout.panel && r.layout.overflow<=1,`${theme} ${dark} ${width} ${JSON.stringify(r)}`);
     assert.equal(r.layout.connectionRadius,r.layout.labelRadius); assert(r.longContained&&r.adVisible&&r.preserved&&r.modalPresent&&r.modalClosed&&r.commands===0,JSON.stringify(r));
     console.log('PASS',theme,dark?'dark':'light',width,JSON.stringify(r.computed),'overflow',r.layout.overflow,'bodyOverflow',r.layout.bodyOverflow); count++;

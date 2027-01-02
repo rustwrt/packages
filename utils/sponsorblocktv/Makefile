@@ -15,7 +15,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=39
+PKG_RELEASE:=40
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
@@ -100,13 +100,14 @@ define Package/sponsorblocktv/install
 	$(INSTALL_DATA) ./files/core/core-release.pub $(1)/usr/share/sponsorblocktv/core-release.pub
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) ./files/sponsorblocktv.live $(1)/usr/libexec/rpcd/sponsorblocktv.live
+	$(INSTALL_BIN) ./files/sponsorblocktv.backup-file $(1)/usr/libexec/rpcd/sponsorblocktv.backup-file
 
 	$(CP) ./files/sponsorblocktv-categories.json $(1)/usr/share/sponsorblocktv/categories.json
 
 	# Normalize archive permissions even when source comes from a Windows mount.
 	find $(1) -type d -exec chmod 0755 {} +
 	find $(1) -type f -exec chmod 0644 {} +
-	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/etc/init.d/sponsorblocktv-auto $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/sbin/sponsorblocktvctl $(1)/usr/libexec/rpcd/sponsorblocktv.live
+	chmod 0755 $(1)/etc/init.d/sponsorblocktv $(1)/etc/init.d/sponsorblocktv-auto $(1)/usr/sbin/sponsorblocktv-* $(1)/usr/sbin/sponsorblocktvctl $(1)/usr/libexec/rpcd/sponsorblocktv.live $(1)/usr/libexec/rpcd/sponsorblocktv.backup-file
 	python3 "$(SPONSORBLOCKTV_PACKAGE_DIR)/check-portable-payload.py" "$(1)"
 endef
 

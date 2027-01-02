@@ -25,12 +25,34 @@ check('strict JSON duplicate keys, Unicode lower, u64 exact',()=>{
 check('zero TVs: migration seeds usable profiles without starting or writing to a TV worker',()=>{
  let r="config sponsorblocktv 'main'\n",c=parse_raw(r).cfg,reg=A.seed_registry(c);
  let v=A.migrate({uci_raw:r,registry_raw:reg,legacy_marker:null,policy_rows:[],authority_raw:null,cutover_marker:null},fresh),st=v.state;
- let list=A.run(st,['profiles-list'],c,null);assert(length(list.result.profiles)==3&&length(list.result.bindings)==0&&length(v.snapshot.devices)==0,'empty bootstrap');
+ let list=A.run(st,['profiles-list'],c,null);assert(length(list.result.profiles)==2&&list.result.profiles[0].name=='Balanced'&&list.result.profiles[1].name=='Aggressive'&&length(list.result.bindings)==0&&length(v.snapshot.devices)==0,'two factory defaults only');
 });
 check('seed/migrate, read list while stopped, private ID binding, typed projection',()=>{
  let res=act(['profiles-list']).result;
- assert(res.bindings[0].config_section=='tv'&&res.bindings[0].screen_id=='FixtureScreen_123'&&res.bindings[0].profile_id==null&&length(res.profiles)==3,'bindings');
+ assert(res.bindings[0].config_section=='tv'&&res.bindings[0].screen_id=='FixtureScreen_123'&&res.bindings[0].profile_id==null&&length(res.profiles)==2&&res.profiles[0].name=='Balanced'&&res.profiles[1].name=='Aggressive','bindings');
  assert(A.project(s).video_whitelist[0]=='A_b-cdE1234','typed');assert(index(S.bytes(A.project(s)),'My TV')<0,'privacy');
+});
+check('remove factory Monitor only seed without deleting existing legacy or user profiles',()=>{
+ let oldid=sprintf('%032x',3),otherid='33333333333333333333333333333333',p=json(A.seed_registry(cfg)).profiles[0].policy;
+ let passive={...p,controller_mode:'passive',skip_ads:'0',auto_play:'0',skip_sponsorblock:'0',auto_mute_mode:'off'};
+ for(let row in [
+   {id:oldid,name:'Monitor only',policy:passive,bound:false},
+   {id:oldid,name:'Monitor only',policy:passive,bound:true},
+   {id:oldid,name:'My monitoring',policy:{...passive,minimum_skip_length:'7'},bound:false},
+   {id:otherid,name:'Monitor only',policy:passive,bound:false}
+ ]){
+  let reg=json(A.seed_registry(cfg));push(reg.profiles,{id:row.id,name:row.name,policy:row.policy});
+  if(row.bound)reg.tvs[0].selected=row.id;
+  let m=A.migrate({uci_raw:raw,registry_raw:json_dumps(reg),policy_rows:[{id,raw:null}],legacy_marker:null,authority_raw:null,cutover_marker:null},epoch).state;
+  let list=A.run(m,['profiles-list'],cfg,null).result;
+  assert(length(list.profiles)==3&&list.profiles[2].id==row.id&&list.profiles[2].name==row.name&&list.profiles[2].attached_count==(row.bound?1:0),'prior profile retained');
+  assert(S.bytes(A.run(m,['profiles-get',row.id],cfg,null).result.profile.policy)===S.bytes(row.policy),'exact policy retained');
+  assert(list.bindings[0].profile_id==(row.bound?row.id:null),'binding retained');
+  if(row.bound){assert(A.project(m).devices[0].policy.controller_mode=='passive','Passive retained');throws(()=>A.run(m,['profiles-delete',ver(m),row.id],cfg,null),'PROFILE_IN_USE');}
+  let rr=A.reconcile(m,cfg,parse_raw(raw).sections,()=>null);
+  assert(length(A.run(rr.state,['profiles-list'],cfg,null).result.profiles)==3,'managed reconcile does not prune');
+ }
+ throws(()=>A.run(s,['profiles-create',ver(s),'Reserved ID',json_dumps(p)],cfg,oldid),'ID_CONFLICT');
 });
 check('reorder full permutation CAS; rename drag adds no worker/config write',()=>{
  let initial=ver(s),ids=reverse([...s.order]);let rr=act(['profiles-reorder',initial,json_dumps(ids)]);assert(rr.changed&&rr.snapshot==null&&rr.result.status=='reordered','reorder');s=rr.state;

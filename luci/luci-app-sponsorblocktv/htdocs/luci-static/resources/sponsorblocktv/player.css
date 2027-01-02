@@ -82,7 +82,7 @@
 .sbtv-tv-header button { flex:none; }
 .sbtv-media { min-height:42px; }
 .sbtv-media a { display:block; font-size:1.02em; font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
-.sbtv-media .sbtv-author { margin-top:0; min-width:0; flex:1 1 0; width:auto; }
+.sbtv-media .sbtv-author { margin-top:0; min-width:0; width:100%; max-width:100%; }
 .sbtv-timeline input { margin:4px 0 !important; }
 .sbtv-live-card .sbtv-transport { gap:6px !important; margin:8px 0 !important; }
 
@@ -165,8 +165,8 @@
 .sbtv-live-card .sbtv-tool-panel > input,.sbtv-live-card .sbtv-tool-panel > select { min-width:0; max-width:100%; box-sizing:border-box; margin:0 !important; }
 .sbtv-section-header > button { height:44px; min-height:44px; box-sizing:border-box; padding:0 10px !important; font-size:.9em; }
 .sbtv-section-header > button .sbtv-live-icon { width:18px !important; height:18px !important; }
-.sbtv-media-meta { display:flex; align-items:center; flex-wrap:wrap; gap:3px 8px; margin-top:4px; font-size:.9em; }
-.sbtv-media-quality { font-size:.86em; font-variant-numeric:tabular-nums; padding:1px 5px; border:1px solid rgba(128,128,128,.22); line-height:1.4; min-width:0; max-width:100%; height:auto; white-space:normal; overflow-wrap:anywhere; }
+.sbtv-media-meta { display:flex; flex-direction:column; align-items:flex-start; gap:4px; min-width:0; margin-top:4px; font-size:.9em; }
+.sbtv-media-quality { align-self:flex-start; margin:0!important; font-size:.86em; font-variant-numeric:tabular-nums; padding:1px 5px; border:1px solid rgba(128,128,128,.22); line-height:1.4; min-width:0; max-width:100%; height:auto; white-space:normal; overflow-wrap:anywhere; }
 .sbtv-volume-value { text-align:right; font-size:.85em; min-width:3ch; font-variant-numeric:tabular-nums; }
 .sbtv-time { font-size:.95em; opacity:.85; }
 .sbtv-service-panel #sbtv-action-feedback:empty { display:none; }
@@ -650,7 +650,7 @@
 .sbtv-policy-modal .sbtv-policy-row {
     display:grid; grid-template-columns:minmax(0,1fr) minmax(130px,170px);
     grid-template-areas:"label control" "detail control";
-    align-items:center; gap:4px 12px; min-width:0;
+    align-items:center; gap:6px 12px; min-width:0;
 }
 .sbtv-policy-modal .sbtv-policy-row[data-control=number] { grid-template-areas:"label control"; }
 .sbtv-policy-label { grid-area:label; min-width:0; overflow-wrap:anywhere; }
@@ -662,7 +662,7 @@
 @media(max-width:600px) {
     .sbtv-policy-modal .sbtv-policy-row {
         grid-template-columns:minmax(0,1fr) minmax(100px,112px);
-        grid-template-areas:"label control" "detail detail"; gap:4px 8px;
+        grid-template-areas:"label control" "detail detail"; gap:6px 8px;
     }
     .sbtv-policy-modal .sbtv-policy-row[data-control=choice] {
         grid-template-columns:minmax(0,1fr); grid-template-areas:"label" "detail" "control"; gap:6px;
@@ -1156,12 +1156,12 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 }
 .sbtv-policy-modal .sbtv-mode-segment>input[type=radio]:focus-visible+.sbtv-mode-button{outline:2px solid currentColor;outline-offset:2px;}
 .sbtv-policy-modal .sbtv-mode-segment>input[type=radio]:disabled+.sbtv-mode-button{opacity:.55;cursor:not-allowed;}
-.sbtv-mode-description{margin-block-start:2px;}
+.sbtv-mode-description{margin-block-start:0;}
 /* A binary switch always stays at the right of its label/description pair. */
 .sbtv-policy-modal .sbtv-policy-row[data-control=switch]{
     display:grid!important;grid-template-columns:minmax(0,1fr) 56px;
     grid-template-areas:"label control" "detail control";align-items:center;
-    gap:4px 10px;min-width:0;
+    gap:6px 10px;min-width:0;
 }
 .sbtv-policy-modal .sbtv-policy-toggle-slot{
     grid-area:control;display:flex!important;justify-content:flex-end;align-items:center;
@@ -1582,7 +1582,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     background:var(--sbtv-info-surface);gap:4px;
 }
 :is(.sbtv-profile-editor,.sbtv-tv-policy-settings) .sbtv-mode-description {
-    line-height:1.4;opacity:.9;margin-block-start:2px;
+    line-height:1.5;opacity:.9;margin-block-start:0;
 }
 .sbtv-profile-editor .sbtv-profile-audio-group {
     margin-block-start:12px;padding-block-start:4px;
@@ -1638,7 +1638,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
  * Keep native DOM, input bindings, tab dependencies and validation intact. */
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-sbtv-setting]:not(.hidden):not([hidden]) {
     display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,min(44%,320px));
-    grid-template-areas:"label control" "detail control";align-items:center;gap:4px 12px;min-width:0;
+    grid-template-areas:"label control" "detail control";align-items:center;gap:6px 12px;min-width:0;
     width:100%;box-sizing:border-box;
 }
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-sbtv-setting=switch]:not(.hidden):not([hidden]) {grid-template-columns:minmax(0,1fr) 56px;}
@@ -1702,7 +1702,8 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-page #cbi-sponsorblocktv-whitelist .sbtv-whitelist-empty {
     border:1px solid var(--sbtv-border);background:var(--sbtv-soft);padding:14px;line-height:1.45;
 }
-.sbtv-whitelist-empty p,.sbtv-whitelist-type-help {margin:5px 0 0!important;line-height:1.45;}
+.sbtv-whitelist-empty p {margin:5px 0 0!important;line-height:1.45;}
+.sbtv-whitelist-type-help {margin:8px 0 0!important;line-height:1.5;}
 .sbtv-whitelist-modal .sbtv-whitelist-type-help {padding:8px 10px;border-inline-start:3px solid var(--sbtv-action-solid,#1769b0);background:var(--sbtv-info-surface,rgba(69,121,184,.09));}
 .sbtv-whitelist-modal .cbi-value-field > select,.sbtv-whitelist-modal .cbi-value-field > input {width:100%!important;min-height:44px!important;}
 @media(max-width:520px){
@@ -1866,8 +1867,8 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-whitelist-content > button {min-height:44px;}
 
 /* Explicit explanatory function text has one decorative noninteractive glyph. */
-.sbtv-function-help:not([hidden]) {display:grid;grid-template-columns:14px minmax(0,1fr);column-gap:6px;align-items:start;min-width:0;}
-.sbtv-function-help-icon {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:14px;height:14px;margin-block-start:2px;flex:none;border-radius:50%;border:1.5px solid currentColor;background:transparent;color:var(--sbtv-action-solid,#1769b0);font-size:10px;font-weight:650;line-height:1;pointer-events:none;user-select:none;}
+.sbtv-function-help:not([hidden]) {display:grid;grid-template-columns:14px minmax(0,1fr);column-gap:6px;align-items:start;min-width:0;line-height:1.5;}
+.sbtv-function-help-icon {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:14px;height:14px;margin-block-start:3px;flex:none;border-radius:50%;border:1.5px solid currentColor;background:transparent;color:var(--sbtv-action-solid,#1769b0);font-size:10px;font-weight:650;line-height:1;pointer-events:none;user-select:none;}
 .sbtv-function-help-icon::before {content:"i";}
 .sbtv-function-help-text {min-width:0;overflow-wrap:anywhere;white-space:normal;}
 .sbtv-function-help:has(>.sbtv-function-help-text:empty) > .sbtv-function-help-icon {visibility:hidden;}
@@ -2019,7 +2020,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     border-bottom:1px solid var(--sbtv-border,rgba(128,128,128,.25));line-height:1.35;overflow-wrap:anywhere;
 }
 :is(#modal,.modal):has(:is(.sbtv-copy-screen,.sbtv-whitelist-edit-field)) .cbi-value:not(.hidden):not([hidden]) {
-    display:block!important;padding:10px 0!important;margin:0!important;min-width:0;
+    display:block!important;padding:8px 0!important;margin:0!important;min-width:0;
     border:0!important;box-sizing:border-box;text-align:start!important;
 }
 :is(#modal,.modal):has(:is(.sbtv-copy-screen,.sbtv-whitelist-edit-field)) .cbi-value > :is(.cbi-value-title,.cbi-value-field) {
@@ -2027,7 +2028,13 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     margin:0!important;padding:0!important;text-align:start!important;box-sizing:border-box;
 }
 :is(#modal,.modal):has(:is(.sbtv-copy-screen,.sbtv-whitelist-edit-field)) .cbi-value > .cbi-value-title {margin-block-end:6px!important;}
-:is(#modal,.modal):has(:is(.sbtv-copy-screen,.sbtv-whitelist-edit-field)) .cbi-value > .cbi-value-field > .sbtv-native-edit-description {margin-block-start:6px!important;}
+/* Both native and app-owned fields put explanatory text after their control.
+ * The owned TV editor uses sbtv-policy-help (not sbtv-native-edit-description).
+ * Limit this rule to post-control text; pre-input instructions remain native. */
+:is(#modal,.modal):has(:is(.sbtv-modal-footer,.sbtv-copy-screen,.sbtv-whitelist-edit-field)) .cbi-value > .cbi-value-field > .sbtv-native-edit-description,
+:is(#modal,.modal):has(:is(.sbtv-modal-footer,.sbtv-copy-screen,.sbtv-whitelist-edit-field)) .cbi-value > .cbi-value-field > :is(input:not([type=hidden]),select,textarea,.sbtv-copy-screen,.sbtv-whitelist-edit-field,.control-group) ~ :is(.sbtv-function-help,.cbi-value-description):not([hidden]) {
+    margin-block-start:8px!important;margin-block-end:0!important;line-height:1.5;
+}
 :is(#modal,.modal):has(:is(.sbtv-copy-screen,.sbtv-whitelist-edit-field)) :is(.cbi-page-actions,.button-row),
 :is(#modal,.modal):has(.sbtv-modal-footer) .sbtv-modal-footer {
     justify-content:flex-end!important;align-items:center!important;gap:8px!important;

@@ -14,6 +14,7 @@ const labels={
  debug:['Debug logging','Enable detailed logs.'],http_tracing:['HTTP tracing','Log HTTP method, status and latency. No credentials or bodies.'],
  data_dir:['Data directory','Config and data storage directory.'],join_name:['Controller name','Name visible to other connected clients.'],
  apikey:['Video data API key','Optional for whitelist channel lookup; otherwise uses public metadata.'],
+ prefetch_video_metadata:['Prefetch video metadata','Fetch video metadata ahead of playback. May use extra data.'],
  skip_count_tracking:['Report skipped segments','Report skipped segments to the SponsorBlock API.'],use_proxy:['Use system proxy','Compatibility only; connections are direct.'],
  sponsorblock_api_url:['SponsorBlock API URL','']};
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
@@ -29,7 +30,7 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  const app=new Function('rpc','L','E',factory)({declare:()=>()=>Promise.resolve({})},{resource:s=>s},E);
  const root=E('div',{class:'sbtv-page'},[E('div',{class:'cbi-map','data-sbtv-page':'true'},[E('section',{class:'cbi-section',id:'cbi-sponsorblocktv-sponsorblocktv'},[E('h3',{},['Settings']),E('div',{class:'cbi-tabcontainer'})])])]);
  const container=root.querySelector('.cbi-tabcontainer'),map=root.firstElementChild;
- const switches=new Set(['_core_auto_update','developer_mode','debug','http_tracing','skip_count_tracking','use_proxy']);
+ const switches=new Set(['_core_auto_update','developer_mode','debug','http_tracing','prefetch_video_metadata','skip_count_tracking','use_proxy']);
  const rows=[];let changes=0;
  for(const [name,[rawTitle,rawDescription]] of Object.entries(labels)){
   const title=t(rawTitle),description=t(rawDescription),isFlag=switches.has(name),cbid='cbid.sponsorblocktv.fixture.'+name;
@@ -54,7 +55,7 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
    const {row,label,field,widget,input,detail,isFlag,name}=f,lr=rect(label),control=isFlag?widget.querySelector('.sbtv-native-flag-track'):name==='apikey'?widget.querySelector('.control-group'):input,cr=rect(control),rr=rect(row);
    check(row.getAttribute('data-sbtv-setting')===(isFlag?'switch':'value')&&label.nextElementSibling===field&&field.firstElementChild===widget,'native field identity '+name);
    check(style(row).display==='grid'&&cr.left>=lr.right-1&&cr.right<=rr.right+1&&cr.width>0,'right aligned control '+name+': '+JSON.stringify({label:lr.toJSON(),control:cr.toJSON(),row:rr.toJSON()}));
-   if(detail){const dr=rect(detail);check(!detail.classList.contains('cbi-value-description')&&detail.classList.contains('sbtv-native-setting-description')&&getComputedStyle(detail,'::before').content==='none','plain text without decorative icon '+name);const glyph=detail.querySelector('.sbtv-function-help-icon');check(detail.querySelectorAll('.sbtv-function-help-icon').length===1&&glyph.getAttribute('aria-hidden')==='true'&&style(glyph).pointerEvents==='none'&&match(rect(glyph).width,14,.1)&&getComputedStyle(glyph,'::before').content==='"i"','one decorative help glyph '+name);check(input.getAttribute('aria-describedby').includes(detail.id)&&input.getAttribute('aria-describedby').includes('fixture-existing-'),'accessible description '+name);check(dr.top>=lr.bottom-1&&match(dr.left,lr.left,1)&&cr.left>=dr.right-1&&detail.scrollWidth<=detail.clientWidth+1,'description left, beneath label '+name);if(isFlag)check(match((cr.top+cr.bottom)/2,(lr.top+dr.bottom)/2,7),'switch vertically centered '+name);}
+   if(detail){const dr=rect(detail);check(!detail.classList.contains('cbi-value-description')&&detail.classList.contains('sbtv-native-setting-description')&&getComputedStyle(detail,'::before').content==='none','plain text without decorative icon '+name);const glyph=detail.querySelector('.sbtv-function-help-icon');check(detail.querySelectorAll('.sbtv-function-help-icon').length===1&&glyph.getAttribute('aria-hidden')==='true'&&style(glyph).pointerEvents==='none'&&match(rect(glyph).width,14,.1)&&getComputedStyle(glyph,'::before').content==='"i"','one decorative help glyph '+name);check(input.getAttribute('aria-describedby').includes(detail.id)&&input.getAttribute('aria-describedby').includes('fixture-existing-'),'accessible description '+name);check(dr.top>=lr.bottom+5.5&&match(dr.left,lr.left,1)&&cr.left>=dr.right-1&&detail.scrollWidth<=detail.clientWidth+1,'description left, beneath label '+name);if(isFlag)check(match((cr.top+cr.bottom)/2,(lr.top+dr.bottom)/2,7),'switch vertically centered '+name);}
    if(isFlag){check(match(cr.width,44,.1)&&match(cr.height,24,.1)&&rect(widget.querySelector('.sbtv-native-flag-label')).height>=43.9,'touch rocker '+name);}else{check(cr.height>=43.9,'input height '+name);if(name==='apikey')check(rect(input).width>0&&rect(widget.querySelector('button')).width>=43.9,'password field and reveal button fit');}
  }
  const auto=rows.find(f=>f.name==='_core_auto_update');auto.feedback.style.display='block';auto.feedback.textContent='Could not change automatic Core updates';check(rect(auto.feedback).width>rect(auto.widget.querySelector('.sbtv-native-flag-track')).width&&rect(auto.feedback).right<=rect(auto.row).right+1,'actual error uses full width');auto.feedback.style.display='none';
@@ -75,5 +76,5 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  check(editDesc.querySelectorAll('.sbtv-function-help-icon').length===1&&getComputedStyle(editDesc,'::before').content==='none'&&style(help).display!=='none'&&editDesc.textContent.includes('pairing'),'scoped Edit text and real help stay intact');
  return rows.length;
  },{factory,labels,vi,lang,theme});
- assert.equal(result,10);console.log('PASS real themed native Main Settings layout',theme,dark?'dark':'light',width,lang);await page.close();
+ assert.equal(result,11);console.log('PASS real themed native Main Settings layout',theme,dark?'dark':'light',width,lang);await page.close();
  }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

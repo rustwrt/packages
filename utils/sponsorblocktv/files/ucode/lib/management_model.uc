@@ -127,8 +127,9 @@ function run(input,args,cfg,newid){
 function seed_registry(cfg){
  let cat=join(',',map(VALID_CATEGORIES,(k)=>k+':'+(k=='sponsor'?'auto':'ignore')));
  let p={controller_mode:'cooperative',minimum_skip_length:'1',segment_category_modes:cat,auto_play:'1',skip_ads:'1',skip_sponsorblock:'1',auto_mute_mode:'normal',early_audio_restore:'0'};
- let ps=[{id:sprintf('%032x',1),name:'Balanced',policy:p},{id:sprintf('%032x',2),name:'Aggressive',policy:{...p,auto_mute_mode:'aggressive'}},
-  {id:sprintf('%032x',3),name:'Monitor only',policy:{...p,controller_mode:'passive',skip_ads:'0',auto_play:'0',skip_sponsorblock:'0',auto_mute_mode:'off'}}];
+ // New bootstrap only. Historic ID 3 remains reserved; existing registries
+ // have no per-profile provenance, so never delete a legacy or edited row.
+ let ps=[{id:sprintf('%032x',1),name:'Balanced',policy:p},{id:sprintf('%032x',2),name:'Aggressive',policy:{...p,auto_mute_mode:'aggressive'}}];
  let tvs=map(cfg.devices,(d)=>{let v=initial_policy(cfg,d);return {id:md5_hex(d.screen_id),custom:fields(v),statistics:v.statistics=='1',selected:null};});
  return json_dumps({schema:1,templates_seeded:true,revision:0,profiles:ps,tvs});
 }

@@ -236,6 +236,7 @@
         ]
       },
       "ubus": {
+        "sponsorblocktv.backup-file": ["export_file", "read_chunk", "begin_import", "write_chunk", "preview", "restore", "cancel"],
         "sponsorblocktv.live": [
           "control",
           "policy"
