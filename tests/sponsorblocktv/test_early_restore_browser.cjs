@@ -23,7 +23,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   let state={devices:[tv],resources:{cpu_percent:5.6,memory_rss_bytes:5242880}}, resolveSend,resolveStatus,policyReject,commandCalls=0,policyCalls=0,snoozeCalls=0;
   const response=result=>({code:0,stdout:JSON.stringify({v:1,ok:true,result})});
   const fs={exec:(cmd,args)=>{
-   if(cmd.endsWith('sponsorblocktv-command')&&args[0]==='snooze'){snoozeCalls++;if(args[2]==='video')return Promise.resolve({code:3,stdout:JSON.stringify({v:1,ok:false,error:{code:'CONFLICT'}})});tv.snooze=args[2]==='off'?{mode:'off',active:false,remaining_ms:null}:{mode:args[2],active:true,remaining_ms:900000};return Promise.resolve(response({snooze:tv.snooze}));}
+   if(cmd.endsWith('sponsorblocktv-command')&&args[0]==='snooze'){snoozeCalls++;if(args[2]==='1h')return Promise.resolve({code:3,stdout:JSON.stringify({v:1,ok:false,error:{code:'CONFLICT'}})});tv.snooze=args[2]==='off'?{mode:'off',active:false,remaining_ms:null}:{mode:args[2],active:true,remaining_ms:900000};return Promise.resolve(response({snooze:tv.snooze}));}
    if(cmd.endsWith('sponsorblocktv-command')){commandCalls++;if(args[0]==='send')return new Promise(r=>resolveSend=()=>r(response({accepted:true,command_id:ticket})));return new Promise(r=>resolveStatus=(state='unconfirmed')=>r(response({command_id:ticket,state})));}
    if(cmd.endsWith('sponsorblocktv-debug-events'))return Promise.resolve({code:0,stdout:JSON.stringify({ok:true,result:args[0]==='read'?{active:false,records:[{ordinal:1,event:'adPlaying',fields:[]}]}:{}})});
    throw Error('unexpected fixture call');
@@ -63,9 +63,9 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nretur
   auto.querySelector('input[value="off"]').click();await wait(()=>getComputedStyle(row).display==='none','hidden when Off');
   auto.querySelector('input[value="normal"]').click();await wait(()=>policy.auto_mute_mode==='normal'&&getComputedStyle(row).display!=='none'&&!early.disabled,'visible again');
   check(early.checked&&policyCalls===5,'retained preference; five changes, no extra mutation');
-  const snooze=q('select[aria-label="Pause automation"]');check(snooze&&snooze.value==='off','snooze supported by new Core');snooze.value='15m';snooze.dispatchEvent(new Event('change'));await wait(()=>!snooze.disabled&&tv.snooze.active,'confirmed snooze accepted');await live.refresh();check(!q('.sbtv-snooze-badge').hidden,'active snooze badge');
-  snooze.value='video';snooze.dispatchEvent(new Event('change'));await wait(()=>!snooze.disabled&&snooze.value==='15m','failed video mode rolled back');
-  snooze.value='off';snooze.dispatchEvent(new Event('change'));await wait(()=>!snooze.disabled&&!tv.snooze.active,'explicit resume accepted');await live.refresh();check(q('.sbtv-snooze-badge').hidden&&snoozeCalls===3,'resume hides badge, no retries');
+  const snooze=q('fieldset[aria-label="Pause automation"]');check(snooze&&snooze.querySelector('input:checked')?.value==='off','snooze supported by new Core');snooze.querySelector('input[value="15m"]').click();await wait(()=>!snooze.disabled&&tv.snooze.active,'confirmed snooze accepted');await live.refresh();check(!q('.sbtv-snooze-badge').hidden,'active snooze badge');
+  check(!snooze.querySelector('input[value="video"]'),'video option removed');snooze.querySelector('input[value="1h"]').click();await wait(()=>!snooze.disabled&&snooze.querySelector('input:checked')?.value==='15m','failed timed change rolled back');
+  snooze.querySelector('input[value="off"]').click();await wait(()=>!snooze.disabled&&!tv.snooze.active,'explicit resume accepted');await live.refresh();check(q('.sbtv-snooze-badge').hidden&&snoozeCalls===3,'resume hides badge, no retries');
   ui.hideModal();
   delete tv.snooze;delete tv.category_edit_epoch;delete policy.segment_category_modes;delete policy.early_audio_restore;policy.auto_mute_mode='aggressive';
   // Simulate a fresh older-Core view with no new policy capability.

@@ -78,9 +78,6 @@
         "/usr/sbin/sponsorblocktv-command settings-get *": [
           "exec"
         ],
-        "/usr/sbin/sponsorblocktv-command dry-run-status *": [
-          "exec"
-        ],
         "/usr/sbin/sponsorblocktv-command observe *": [
           "exec"
         ]
@@ -136,12 +133,6 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-debug-events stop *": [
-          "exec"
-        ],
-        "/usr/sbin/sponsorblocktv-command dry-run-start *": [
-          "exec"
-        ],
-        "/usr/sbin/sponsorblocktv-command dry-run-stop *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command send *": [
@@ -205,9 +196,6 @@
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-command settings-profile-delete *": [
-          "exec"
-        ],
-        "/usr/sbin/sponsorblocktv-command settings-schedule *": [
           "exec"
         ],
         "/usr/sbin/sponsorblocktv-core auto-on": [

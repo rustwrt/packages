@@ -68,10 +68,11 @@ check('create Unicode profile, reject folded duplicate, assign, protect data/man
  s=act(['profiles-assign',ver(s),id,'custom']).state;assert(A.project(s).devices[0].policy.controller_mode==policy.controller_mode,'custom');
  s=act(['profiles-delete',ver(s),fresh]).state;
 });
-check('policy/schedule undo and reset retain TV and counters outside authority',()=>{
+check('policy undo and reset retain TV and counters outside authority',()=>{
  let prev=A.project(s).devices[0].policy;let q=act(['policy-set',id,ver(s),'auto_mute_mode','aggressive']);s=q.state;assert(A.project(s).devices[0].policy.auto_mute_mode=='aggressive','mute');
  s=act(['settings-undo',id,ver(s)]).state;assert(A.project(s).devices[0].policy.auto_mute_mode==prev.auto_mute_mode,'undo');
- let sch={enabled:true,windows:[{days:5,start:90,end:190}]};s=act(['settings-schedule',id,ver(s),json_dumps(sch)]).state;
+ throws(()=>act(['settings-schedule',id,ver(s),json_dumps({enabled:true,windows:[{days:5,start:90,end:190}]})]),'UNSUPPORTED');
+ s=act(['policy-set',id,ver(s),'controller_mode','standard']).state;
  s=act(['settings-reset',id,ver(s)]).state;assert(!A.project(s).devices[0].schedule.enabled&&A.project(s).devices[0].id==id,'reset');
 });
 check('admission rejection exit-code + stdout checked (unconfirmed transport stays unknown)',()=>{
@@ -219,13 +220,9 @@ check('Reset uses factory automation defaults, not stale migration UCI; preserve
  assert(after.policy.auto_mute_mode=='normal'&&after.policy.skip_ads=='1'&&after.policy.auto_play=='1'&&after.statistics===true&&after.id===id,'factory reset without losing consent/identity');
  let undo=A.run(q.state,['settings-undo',id,ver(q.state)],c,null);assert(A.project(undo.state).devices[0].policy.auto_mute_mode=='aggressive','Undo restores prior custom behavior');
 });
-check('Undo independent schedule/statistics under named profile without changing profile-owned behavior',()=>{
+check('Undo independent statistics under named profile without changing profile-owned behavior',()=>{
  let a=act(['profiles-assign',ver(s),id,s.order[0]]).state,before=A.project(a).devices[0];
- let q=A.run(a,['settings-schedule',id,ver(a),json_dumps({enabled:true,windows:[{days:1,start:0,end:60}]})],cfg,null);
- assert(q.result.settings.undo_available&&A.project(q.state).devices[0].schedule.enabled,'bound schedule changed');
- let u=A.run(q.state,['settings-undo',id,ver(q.state)],cfg,null),v=A.project(u.state).devices[0];
- assert(!v.schedule.enabled&&S.bytes(v.policy)===S.bytes(before.policy)&&!u.result.settings.undo_available,'undo schedule only');
- let wanted=before.statistics?'0':'1',z=A.run(u.state,['policy-set',id,ver(u.state),'statistics',wanted],cfg,null);
+ let wanted=before.statistics?'0':'1',z=A.run(a,['policy-set',id,ver(a),'statistics',wanted],cfg,null);
  let back=A.run(z.state,['settings-undo',id,ver(z.state)],cfg,null),restored=A.project(back.state).devices[0];
  assert(restored.statistics===before.statistics&&S.bytes(restored.policy)===S.bytes(before.policy),'undo consent only');
  assert(A.run(back.state,['profiles-list'],cfg,null).result.bindings[0].profile_id===s.order[0],'profile binding retained');
@@ -242,6 +239,45 @@ check('Stopped backup refuses stale authority after committed UCI TV addition, t
  assert(backup(x.io,x.context,'create',['absent'],()=>fresh).devices===2,'backup current inventory');
  let saved=json(x.io.read(S.BAK));assert(saved.config_digest===S.hash(newRaw)&&length(keys(saved.stats))===2,'exact new config and both TV rows');
  x.io.save(S.R,'corrupt');throws(()=>backup(x.io,x.context,'preview',[],()=>fresh),'DIGEST_MISMATCH');
+});
+check('legacy Schedule is neutralized only after authenticating original revision; valid Undo survives',()=>{
+ let old=json(S.bytes(s)),row=old.authority.schedules[0],reg=json(old.authority.registry);
+ row.schedule={enabled:true,windows:[{days:127,start:60,end:120}]};delete old.authority.runtime_digest;
+ old.authority=A.model.seal(old.authority).authority;
+ old.undo[id]={custom:{...reg.tvs[0].custom,auto_mute_mode:'off'},statistics:reg.tvs[0].statistics,schedule:'malformed legacy undo schedule'};
+ let before=A.project(old),oldbytes=S.bytes(old);
+ let plan=A.reconcile(old,cfg,parse_raw(raw).sections,()=>null);
+ assert(plan.changed&&plan.snapshot.previous_digest===before.digest&&plan.snapshot.revision===A.inc(before.revision)&&plan.state.version===A.inc(old.version),'new revision and original digest chain');
+ assert(S.bytes(old)===oldbytes&&before.devices[0].schedule.enabled,'old authenticated bytes untouched');
+ assert(!plan.snapshot.devices[0].schedule.enabled&&length(plan.snapshot.devices[0].schedule.windows)===0,'old Core23 receives disabled tombstone');
+ assert(plan.state.authority.registry===old.authority.registry&&S.bytes(plan.snapshot.devices[0].policy)===S.bytes(before.devices[0].policy),'no policy/profile changes');
+ assert(plan.state.undo[id].schedule.enabled===false&&plan.state.undo[id].custom.auto_mute_mode==='off','useful Undo retained');
+ let settings=A.run(plan.state,['settings-get',id],cfg,null).result;
+ assert(!('schedule' in settings)&&!('schedule_status' in settings)&&settings.undo_available,'public API omits removed feature');
+ let undo=A.run(plan.state,['settings-undo',id,ver(plan.state)],cfg,null);
+ assert(!A.project(undo.state).devices[0].schedule.enabled&&A.project(undo.state).devices[0].policy.auto_mute_mode==='off','Undo cannot reactivate');
+ let oldonly=json(oldbytes);oldonly.undo[id]={custom:reg.tvs[0].custom,statistics:reg.tvs[0].statistics,schedule:{enabled:true,windows:[{days:1,start:60,end:120}]}};
+ let clean=A.reconcile(oldonly,cfg,parse_raw(raw).sections,()=>null);
+ assert(clean.state.undo[id]==null,'schedule-only Undo discarded');
+ assert(!A.reconcile(clean.state,cfg,parse_raw(raw).sections,()=>null).changed,'idempotent');
+ let corrupt=json(oldbytes);corrupt.authority.schedules[0].schedule.enabled=false;
+ throws(()=>A.reconcile(corrupt,cfg,parse_raw(raw).sections,()=>null),'DIGEST_MISMATCH');
+});
+check('old private backup authenticated before restore cannot re-enable Schedule or old Undo',()=>{
+ let x=base(),legacy=json(S.bytes(s)),be=A.project(s).devices[0];
+ legacy.authority.schedules[0].schedule={enabled:true,windows:[{days:127,start:60,end:120}]};delete legacy.authority.runtime_digest;
+ legacy.authority=A.model.seal(legacy.authority).authority;
+ let reg=json(legacy.authority.registry);
+ legacy.undo[id]={custom:reg.tvs[0].custom,statistics:!reg.tvs[0].statistics,schedule:{enabled:true,windows:[{days:1,start:60,end:120}]}};
+ let oldBundle={schema:4,mode:'local-private',created_at:1700000000,config_digest:S.hash(raw),state:legacy,stats:{[id]:'{"skips":7,"milliseconds":42,"ad_skips":1,"ad_milliseconds":0,"ad_mutes":1}'}};
+ let bytes=S.bytes(oldBundle);x.io.save(S.BAK,bytes);
+ let preview=backup(x.io,x.context,'preview',[],()=>fresh);
+ assert(preview.status==='preview'&&x.io.read(S.BAK)===bytes,'old backup preview nonmutating');
+ assert(backup(x.io,x.context,'restore',[preview.token],()=>fresh).status==='restored','old backup confirmed restore');
+ let next=json(x.io.read(S.M)),view=A.project(next);
+ assert(!view.devices[0].schedule.enabled&&view.previous_digest===A.project(s).digest&&S.bytes(view.devices[0].policy)===S.bytes(be.policy),'new revision disabled and policy preserved');
+ assert(next.undo[id].schedule.enabled===false&&next.undo[id].statistics===!reg.tvs[0].statistics,'independent statistics Undo restored');
+ assert(x.io.read(S.BAK)===bytes&&x.io.read('tv-stats-'+id+'.json')===oldBundle.stats[id],'old private backup bytes and statistics preserved');
 });
 if(ARGV[0])check('real filesystem 0600 exclusive staging/rename/read-back & refusal for symlinks',()=>{
  let io=S.store_at(ARGV[0],fs.stat('/proc/self').uid,()=>true,false);

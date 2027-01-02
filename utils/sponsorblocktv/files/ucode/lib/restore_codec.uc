@@ -49,9 +49,5 @@ function check_recovery_config(recorded,current,targets){
 }
 function make_codec(read){if(type(read)!='function')die('Missing reader');return {data_dir:DATA,check_recovery_config,render_config:()=>die('UCI write prohibited'),check_config:()=>false,decode_current:function(raw){let p=parse_raw(raw),sources={};for(let s in p.sections)sources[s.name]=s.options.name_source;let now=time();if(now<1577836800||now>=4102444800)now=0;
  let shared=read('profile-registry')!=null;
- function pf(id){let b=read('policy:'+md5_hex(id)),raw=b==null?{}:json(b);if(!shared)return raw;
-    if(type(raw)!='object')die('Invalid local TV schedule');
-    // Canonical registry owns behavior and consent; the legacy sidecar
-    // contributes only the independent per-TV schedule in schema 3.
-    return raw.automation_schedule==null?{}:{automation_schedule:raw.automation_schedule};}function sf(id){let b=read('stats:'+md5_hex(id));return b==null?null:validate_stats(json(b));}return collect_snapshot(p.cfg,sources,pf,sf,now);}};}
+ function pf(id){if(shared)return {};let b=read('policy:'+md5_hex(id));return b==null?{}:json(b);}function sf(id){let b=read('stats:'+md5_hex(id));return b==null?null:validate_stats(json(b));}return collect_snapshot(p.cfg,sources,pf,sf,now);}};}
 export {parse_raw,make_codec};

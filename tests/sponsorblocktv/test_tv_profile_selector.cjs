@@ -51,7 +51,7 @@ function fixture({selected=null,legacy=false}={}){
 (async()=>{
     for(const k of ['controller_mode','skip_ads','mute_ads','auto_mute_mode','early_audio_restore','auto_play','skip_sponsorblock','skip_categories','segment_category_modes','minimum_skip_length'])
         assert(api.tvProfileOwnsField(k),k);
-    for(const k of ['statistics','schedule','snooze','name','offset','screen_id'])assert(!api.tvProfileOwnsField(k),k);
+    for(const k of ['statistics','snooze','name','offset','screen_id'])assert(!api.tvProfileOwnsField(k),k);
     let f=fixture();
     assert.equal(f.select.disabled,true);assert.equal(f.gates.at(-1),true);assert.equal(f.select.value,'unavailable');
     assert.equal(await f.app.refresh(),true);assert.equal(f.select.value,'custom');assert(!f.select.disabled);assert.equal(f.gates.at(-1),false);

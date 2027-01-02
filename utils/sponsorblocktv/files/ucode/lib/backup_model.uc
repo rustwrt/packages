@@ -11,7 +11,7 @@ function exact_fields(obj,fields){
     for(let k in fields)if(index(keys(obj),k)<0)die('Invalid backup fields');
 }
 function validate_full_policy(policy){
-    validate_policy(policy);
+    policy=validate_policy(policy);
     for(let k in POLICY_KEYS)if(!(k in policy))die("Incomplete backup policy");
     let out={};
     for(let k in POLICY_KEYS){
@@ -21,7 +21,7 @@ function validate_full_policy(policy){
     if(out.mute_ads!=(out.auto_mute_mode=='normal'?'1':'0'))die('Inconsistent backup audio mode');
     let canon=sync_category_policy({...out},out,false);
     if(canon.skip_categories!=out.skip_categories||canon.segment_category_modes!=out.segment_category_modes)die('Inconsistent category modes');
-    for(let k in ['automation_schedule','tv_profiles'])if(policy[k]!=null)out[k]=policy[k];
+    if(policy.tv_profiles!=null)out.tv_profiles=policy.tv_profiles;
     validate_policy(out);return out;
 }
 function validate_device(row,mode,i){

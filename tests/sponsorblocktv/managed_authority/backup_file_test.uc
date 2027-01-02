@@ -14,7 +14,11 @@ function rejects(f){let refused=false;try{f();}catch(e){refused=true;}ok(refused
 let stats='{"skips":7,"milliseconds":42,"ad_skips":1,"ad_milliseconds":0,"ad_mutes":1}',st={[id]:stats};
 let saved=encode(s,st,raw,1700000000),b=decode(saved,s,raw);
 ok(index(saved,'FixtureScreen_123')<0&&index(saved,id)<0&&index(saved,'FixtureSecretApiKey')<0&&index(saved,'Fixture private TV')<0,'no identity or raw config');
-ok(json(saved).schema===5&&json(saved).tvs[0].index===0,'schema/ordinal');
+ok(json(saved).schema===6&&json(saved).tvs[0].index===0,'schema/ordinal');
+ok(!('schedule' in json(saved).tvs[0])&&index(saved,'automation_schedule')<0,'new file excludes removed schedule');
+let legacy=json(saved);legacy.schema=5;legacy.tvs[0].schedule='malformed old schedule';legacy.tvs[0].undo={custom:{...legacy.tvs[0].custom,auto_mute_mode:'off'},statistics:legacy.tvs[0].statistics,schedule:{enabled:true,windows:[{days:1,start:60,end:120}]}};
+let oldFile=decode(S.bytes(legacy),s,raw);
+ok(!oldFile.state.authority.schedules[0].schedule.enabled&&oldFile.state.undo[id].schedule.enabled===false&&oldFile.state.undo[id].custom.auto_mute_mode==='off','legacy schedule ignored, useful Undo retained');
 ok(b.state.authority.devices[0].screen_id==='FixtureScreen_123'&&b.stats[id]===stats&&A.project(b.state).digest===A.project(s).digest,'exact rehydrated projection');
 for(let key in ['screen_id','raw_config','api_key','mode','inventory_digest','config_digest']){
  let file=json(saved);file[key]='malformed';rejects(()=>decode(S.bytes(file),s,raw));

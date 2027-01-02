@@ -7,7 +7,7 @@ const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8'),css
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,loadAppLanguage};';
 const pp=require('puppeteer-core');const theme=fs.readFileSync(path.join(process.env.THEME_FIXTURES_DIR,'bootstrap/cascade.css'),'utf8');
-assert(process.env.CHROMIUM_PATH,'Provide Cốc Cốc executable');
+assert(process.env.CHROMIUM_PATH,'Provide Cá»‘c Cá»‘c executable');
 (async()=>{const browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:false,args:['--no-first-run','--disable-sync','--disable-background-networking']});
 try{for(const lang of ['en','vi'])for(const width of [320,390,1024]){
 const page=await browser.newPage();await page.setViewport({width,height:950});await page.setRequestInterception(true);page.on('request',r=>r.abort());
@@ -15,7 +15,7 @@ await page.setContent(`<!doctype html><html lang="${lang}"><meta name="viewport"
 const r=await page.evaluate(async({factory,vi,lang})=>{
  const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
  const id='a'.repeat(32),calls=[];
- const d={id,config_section:'tv0',name:'Fixture living room TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long fixture title intended to exercise narrow responsive layout',author:'Long fixture channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,ad_active:false,duration:180,has_previous:true,has_next:true,policy_ready:true,policy_overrides:{controller_mode:'cooperative',skip_ads:'1',auto_mute_mode:'normal',auto_play:'1',skip_sponsorblock:'1',statistics:'1'},controllers:[],controller_count:1,schedule:{enabled:false,valid:true,paused:false},snooze:{mode:'video',active:true},segments:[],undo_segment_available:true,current_channel_ready:false};
+ const d={id,config_section:'tv0',name:'Fixture living room TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Long fixture title intended to exercise narrow responsive layout',author:'Long fixture channel name',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,ad_active:false,duration:180,has_previous:true,has_next:true,policy_ready:true,policy_overrides:{controller_mode:'cooperative',skip_ads:'1',auto_mute_mode:'normal',auto_play:'1',skip_sponsorblock:'1',statistics:'1'},controllers:[],controller_count:1,snooze:{mode:'video',active:true},segments:[],undo_segment_available:true,current_channel_ready:false};
  const state={devices:[d]};
  const rpc={declare:({method})=>()=>method==='status'?Promise.resolve(state):Promise.reject(Error('unexpected RPC'))};
  const uci={sections:()=>[{'.name':'tv0',screen_id:'fixture-screen',name:'Fixture living room TV'}]};
@@ -51,18 +51,23 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  d.ad_active=true;await live.refresh();test.skipDuringAdHidden=!visible(skip);d.ad_active=false;
  d.position=85;await live.refresh();test.skipAtEndHidden=!visible(skip);
  d.position=65;d.segments=[];await live.refresh();
- d.schedule={enabled:true,valid:true,paused:true};await live.refresh();
+ // Old response fields must be ignored, not shown as a pause.
+ d.schedule={enabled:true,valid:true,paused:true};d.snooze={mode:'video',active:true};await live.refresh();
  q('button[aria-label="'+(lang==='vi'?vi['TV settings']:'TV settings')+'"]').click();
  await new Promise(r=>setTimeout(r,30));
- const select=q('select[aria-label="'+(lang==='vi'?vi['Pause automation']:'Pause automation')+'"]');
- const option=x=>select.querySelector('option[value="'+x+'"]');
- test.playingAvailable=!option('video').disabled;
- d.ad_active=true;await live.refresh();test.adUnavailable=option('video').disabled;
- d.ad_active=false;d.position_known=false;await live.refresh();test.unknownUnavailable=option('video').disabled;
- d.position_known=true;d.playback=2;await live.refresh();test.pausedAvailable=!option('video').disabled;
- d.connection='disconnected';await live.refresh();test.offlineUnavailable=option('video').disabled&&!option('15m').disabled&&!option('1h').disabled;
- test.scheduleRemains=q('#modal_overlay').textContent.includes(lang==='vi'?vi['Scheduled pause remains active.']:'Scheduled pause remains active.');
- test.offClarified=option('off').textContent===(lang==='vi'?vi['No manual pause']:'No manual pause');
+ const group=q('fieldset[aria-label="'+(lang==='vi'?vi['Pause automation']:'Pause automation')+'"]'),selected=()=>group.querySelector('input:checked')?.value;
+ test.timedChoices=[...group.querySelectorAll('input[type=radio]')].map(n=>n.value).join(',')==='off,15m,1h';
+ test.legacyModeHonest=!selected()&&group.textContent.includes(lang==='vi'?vi['Current video pause is active. Choose No manual pause to resume.']:'Current video pause is active. Choose No manual pause to resume.');
+ d.video_id='lmnopqrstuv';d.snooze={mode:'off',active:false};await live.refresh();
+ test.videoModeExpired=selected()==='off'&&!visible(q('.sbtv-snooze-badge'));
+ d.snooze={mode:'15m',active:true,remaining_ms:899000};await live.refresh();
+ test.timedPoll=selected()==='15m'&&visible(q('.sbtv-snooze-badge'));
+ d.video_id='abcdefghijk';await live.refresh();test.timedPersistsVideoChange=selected()==='15m';
+ const offInput=group.querySelector('input[value="off"]');test.offLabel=offInput.closest('label').textContent===(lang==='vi'?vi['No manual pause']:'No manual pause');
+ d.snooze={mode:'off',active:false};await live.refresh();
+ test.timedExpired=selected()==='off'&&!visible(q('.sbtv-snooze-badge'));
+ d.connection='disconnected';await live.refresh();test.timedAvailableOffline=[...group.querySelectorAll('input')].every(n=>!n.disabled);
+ test.scheduleAbsent=!q('#modal_overlay').textContent.includes('Scheduled pause');
  return test;
 },{factory,vi,lang});
 for(const [k,v] of Object.entries(r))assert.equal(v,true,`${lang}/${width}: ${k}`);

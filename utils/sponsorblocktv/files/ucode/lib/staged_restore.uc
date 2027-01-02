@@ -31,13 +31,10 @@ function shared_plan(io,request){
     }
     return r;
 }
-function schedule_image(raw,row){
-    let prior=raw==null?{}:validate_policy(json(raw)),before=json_dumps(prior);
-    let schedule=row.policy.automation_schedule;
-    if(schedule==null)delete prior.automation_schedule;
-    else prior.automation_schedule=schedule;
-    validate_policy(prior);
-    if(json_dumps(prior)==before)return raw;
+function legacy_policy_image(raw){
+    if(raw==null)return null;
+    let before=json(raw),prior=validate_policy(before);
+    if(json_dumps(prior)==json_dumps(before))return raw;
     return length(keys(prior))?json_dumps(prior)+'\n':null;
 }
 function prepare_shared_staged(s,p,io){
@@ -61,7 +58,7 @@ function prepare_shared_staged(s,p,io){
     let entries=[entry('profile-registry',before,next.changed?next.registry:before)];
     for(let row in rows){
         let h=md5_hex(row.screen_id),k='policy:'+h,raw=io.read(k);
-        push(entries,entry(k,raw,schedule_image(raw,row)));
+        push(entries,entry(k,raw,legacy_policy_image(raw)));
         k='stats-local:'+h;push(entries,entry(k,io.read(k),null));
         k='stats:'+h;push(entries,entry(k,io.read(k),stats(row)));
     }

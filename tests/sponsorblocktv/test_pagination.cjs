@@ -17,5 +17,6 @@ count=26;paint();assert(!p.node.hidden);const select=button('Page 3');select.att
 paint(true);const before=changes;button('Previous page').attrs.click();assert.equal(changes,before);
 const other=createPagination(4,()=>{},'Live TV');assert.deepEqual(other.sync(9,false),{start:0,end:4});assert.deepEqual(p.sync(26,false),{start:20,end:26});
 const long=createPagination(10,()=>{},'Whitelist');long.selectIndex(300);assert.deepEqual(long.sync(1024,false),{start:300,end:310});const numbered=long.node.children[1].children.filter(n=>n.tag==='button'&&n.attrs['aria-label']?.startsWith('Page '));assert(numbered.length<=5);assert.equal(numbered.filter(n=>n.attrs['aria-current']==='page').length,1);
-assert(src.includes('pageNodes=devices.filter(d=>d.id&&cards[d.id]).map(d=>cards[d.id].node);syncLiveCardOrder(content,pageNodes);showPage();'));
+assert(src.includes('pageCards=devices.filter(d=>d.id&&cards[d.id]).map(d=>cards[d.id]);pageNodes=pageCards.map(card=>card.node);syncLiveCardOrder(content,pageNodes);showPage();'));
+assert(src.includes('cards[d.id].observe(d);')&&src.includes('if(i>=range.start&&i<range.end||card.needsRender())card.renderLatest();'));
 console.log('PASS pagination range/clamp/independent section/locked page/long-list ellipsis and mounted identity');

@@ -29,23 +29,23 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
   const id='a'.repeat(32),epoch='b'.repeat(32),pid='c'.repeat(32);
   let registryRev=0,settingsRev=0,profile=null,custom=null,shared=null,localStats='1',undoState=null,delayPolicy=false,delayAssign=false,releasePolicy=null,releaseAssign=null;
-  const calls=[],windows={enabled:false,windows:[]};
+  const calls=[];
   const snapshot=o=>JSON.parse(JSON.stringify(o));
   const rev=()=>epoch+':'+registryRev,settingRev=()=>epoch+':'+settingsRev;
   const saved=()=>({...snapshot(profile?shared:custom),statistics:localStats,mute_ads:(profile?shared:custom).auto_mute_mode==='off'?'0':'1',skip_categories:'sponsor'});
-  const state=()=>({devices:[{id,config_section:'tv0',name:'Living room TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Fixture title',author:'Fixture channel',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,policy_ready:true,policy_overrides:saved(),category_edit_epoch:epoch,profile_id:profile,profile_revision:rev(),controllers:[],controller_count:1,schedule:{enabled:windows.enabled,valid:true,paused:false},snooze:{mode:'off',active:false},segments:[],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}}]});
+  const state=()=>({devices:[{id,config_section:'tv0',name:'Living room TV',connection:'connected',playback:1,video_id:'abcdefghijk',title:'Fixture title',author:'Fixture channel',quality:'hd1080',volume:45,muted:false,mute_known:true,position:65,position_known:true,duration:180,has_previous:true,has_next:true,policy_ready:true,policy_overrides:saved(),category_edit_epoch:epoch,profile_id:profile,profile_revision:rev(),controllers:[],controller_count:1,snooze:{mode:'off',active:false},segments:[],lifetime_stats:{ad_skips:1,ad_mutes:2,skips:3,total_seconds:90}}]});
   const result=o=>({code:0,stdout:JSON.stringify({v:1,ok:true,result:o})});
-  const prior=()=>({custom:snapshot(custom),statistics:localStats,schedule:snapshot(windows)});
-  const settings=()=>({profiles:[],schedule:snapshot(windows),schedule_status:{enabled:windows.enabled,valid:true,paused:null},undo_available:undoState!==null&&(!profile||JSON.stringify(undoState.custom)===JSON.stringify(custom)),revision:settingRev()});
+  const prior=()=>({custom:snapshot(custom),statistics:localStats});
+  const settings=()=>({profiles:[],undo_available:undoState!==null&&(!profile||JSON.stringify(undoState.custom)===JSON.stringify(custom)),revision:settingRev()});
   const exec=async(cmd,args)=>{calls.push(['cmd',...args]);const[op,device,revision,arg]=args;
     if(op==='settings-get')return result(settings());
-    if(op==='settings-schedule'||op==='settings-reset'||op==='settings-undo'){
+    if(op==='settings-reset'||op==='settings-undo'){
       if(device!==id||revision!==settingRev())throw Error('stale settings revision');
       if(op==='settings-reset'&&profile)throw Error('managed reset forbidden');
       if(op==='settings-undo'){
         if(!settings().undo_available)throw Error('invalid managed Undo');
-        if(!profile)custom=snapshot(undoState.custom);localStats=undoState.statistics;Object.assign(windows,snapshot(undoState.schedule));undoState=null;
-      }else {undoState=prior();if(op==='settings-schedule')Object.assign(windows,JSON.parse(arg));else Object.assign(windows,{enabled:false,windows:[]});}
+        if(!profile)custom=snapshot(undoState.custom);localStats=undoState.statistics;undoState=null;
+      }else {undoState=prior();custom=snapshot(tpl[0].policy);}
       settingsRev++;return result({changed:true,settings:settings(),policies:saved()});
     }
     if(op==='snooze')return result({snooze:{mode:revision,active:revision!=='off',...(revision==='15m'?{remaining_ms:900000}:{})}});
@@ -138,7 +138,7 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   modes('Controller mode');modes('Auto mute');
   assert(q('.sbtv-policy-controller fieldset[aria-label="Controller mode"]'),'separate controller group matches profile');
   assert(q('.sbtv-policy-playback fieldset[aria-label="Auto mute"]')&&q('.sbtv-policy-playback input[aria-label="Autoplay"]'),'playback controls grouped');
-  assert(q('.sbtv-policy-local input[aria-label="Statistics"]')&&q('.sbtv-policy-local select[aria-label="Pause automation"]'),'local TV controls separate from shared policies');
+  assert(q('.sbtv-policy-local input[aria-label="Statistics"]')&&q('.sbtv-policy-local fieldset[aria-label="Pause automation"]'),'local TV controls separate from shared policies');
   for(const row of document.querySelectorAll('#modal_overlay .sbtv-policy-row[data-control=switch]')){
    const title=rect(row.querySelector('.sbtv-policy-label')),detail=rect(row.querySelector('.sbtv-policy-help')),slot=rect(row.querySelector('.sbtv-policy-toggle-slot')),track=rect(row.querySelector('input[type=checkbox]'));
    assert(slot.left>=Math.max(title.right,detail.right)-1,'toggle on right of title AND detail');
@@ -152,38 +152,36 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   assert(!btn('Edit profile')&&!btn('Add profile'),'TV modal never has central profile Edit/Add');
   assert(document.querySelectorAll('.sbtv-global-profiles button[aria-label^="Edit profile:"]').length===1,'single central Edit');
   a.pausePolicy();q('input[aria-label="Skip native ads"]').click();await tick();
-  assert(count('policy')===1&&select().disabled&&btn('Schedule').disabled,'local mutation locks selector+Schedule');
+  assert(count('policy')===1&&select().disabled&&btn('Settings recovery').disabled,'local mutation locks selector+recovery');
   // Native disabled clicks and a synthetic stale handler cannot navigate or assign.
-  btn('Schedule').dispatchEvent(new Event('click'));choose(a.pid);await tick();
-  assert(select()&&count('assign')===0,'busy Schedule/selector events did not dispose or assign');
+  btn('Settings recovery').dispatchEvent(new Event('click'));choose(a.pid);await tick();
+  assert(select()&&count('assign')===0,'busy recovery/selector events did not dispose or assign');
   a.releasePolicy();await tick();await tick();
   assert(select()&&!select().disabled&&select().value==='custom'&&!q('input[aria-label="Skip native ads"]').checked,'Custom saved and selector recovered');
   a.pauseAssign();choose(a.pid);await tick();
-  assert(count('assign')===1&&select().disabled&&btn('Schedule').disabled,'assignment locks local navigation');
+  assert(count('assign')===1&&select().disabled&&btn('Settings recovery').disabled,'assignment locks local navigation');
   q('input[aria-label="Skip native ads"]').dispatchEvent(new Event('change'));await tick();
   assert(count('policy')===1,'assignment prevents direct owned write');
   a.releaseAssign();await tick();await tick();
   assert(select()&&!select().disabled&&select().value===a.pid,'named profile confirmed');
   assert(q('.sbtv-tv-profile-selector').textContent.includes('Managed by profile'),'managed label');
   assert(inherited().length>=8&&inherited().every(x=>x.disabled),'all displayed inherited fields read-only');
-  assert(!q('input[aria-label="Statistics"]').disabled&&!q('select[aria-label="Pause automation"]').disabled,'local fields still usable under profile');
+  assert(!q('input[aria-label="Statistics"]').disabled&&!q('fieldset[aria-label="Pause automation"]').disabled,'local fields still usable under profile');
   assert(!btn('Edit profile')&&!btn('Save profile'),'no duplicate Edit/Save in TV modal');
-  btn('Schedule').click();await tick();
-  const quiet=()=>q('input[aria-label="Weekly quiet hours"]');
+  assert(!btn('Schedule')&&!q('input[aria-label="Weekly quiet hours"]'),'Schedule UI absent');
   const commandCount=op=>a.calls.filter(c=>c[0]==='cmd'&&c[1]===op).length;
-  assert(quiet()&&!quiet().checked&&!q('select[aria-label="TV profiles"]')&&!btn('Reset settings')&&!btn('Undo settings'),'new binding clears Undo and never exposes legacy profile or Reset');
-  quiet().click();q('button[aria-label="Add window"]').click();assert(!btn('Save schedule').disabled,'independent schedule can be saved under named profile');
-  btn('Save schedule').click();await tick();await tick();
-  assert(commandCount('settings-schedule')===1&&quiet().checked&&btn('Undo settings')&&!btn('Undo settings').hidden&&!btn('Undo settings').disabled&&!btn('Reset settings'),'named profile independent schedule Undo visible, Reset forbidden');
+  q('input[aria-label="Statistics"]').click();await tick();await tick();
+  btn('Settings recovery').click();await tick();
+  assert(!q('select[aria-label="TV profiles"]')&&!btn('Reset settings')&&btn('Undo settings')&&!btn('Undo settings').hidden&&!btn('Undo settings').disabled,'independent statistics Undo, no legacy profile or managed Reset');
   btn('Undo settings').click();await tick();await tick();
-  assert(commandCount('settings-undo')===1&&!quiet().checked&&!btn('Undo settings')&&!btn('Reset settings'),'Undo restored quiet hours and consumed recovery without Reset');
-  assert(a.state().devices[0].profile_id===a.pid,'Undo preserves named profile binding');
+  assert(commandCount('settings-undo')===1&&!btn('Undo settings')&&!btn('Reset settings'),'Undo consumed recovery without Reset');
+  assert(a.state().devices[0].profile_id===a.pid&&a.state().devices[0].policy_overrides.statistics==='1','Undo restores local statistics and preserves named profile');
   btn('Automation').click();await tick();await tick();
   assert(select()&&select().value===a.pid,'back to Automation preserves binding');
   choose('custom');await tick();await tick();
   assert(select()&&select().value==='custom'&&!q('input[aria-label="Skip native ads"]').checked&&!q('input[aria-label="Skip native ads"]').disabled,'Custom restored exactly and unlocked');
   assert(q('input[aria-label="Statistics"]').checked,'per-TV statistics preserved');
-  btn('Schedule').click();await tick();
+  btn('Settings recovery').click();await tick();
   assert(btn('Reset settings')&&btn('Undo settings')?.hidden,'Custom Reset available; no Undo until settings change');
   a.outsideAssign();await a.live.refresh();await tick();
   const before=a.calls.length;btn('Reset settings')?.dispatchEvent(new Event('click'));await tick();
@@ -240,5 +238,5 @@ try{for(const {file,dark,css:theme} of themes)for(const width of [320,390,1024])
   }
   return {policy:count('policy'),assign:count('assign')};
  });
- assert.deepEqual(result,{policy:1,assign:2});console.log('PASS strict linked stylesheet + mounted policy geometry',file,dark?'dark':'light',width);await page.close();
+ assert.deepEqual(result,{policy:2,assign:2});console.log('PASS strict linked stylesheet + mounted policy geometry',file,dark?'dark':'light',width);await page.close();
 }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

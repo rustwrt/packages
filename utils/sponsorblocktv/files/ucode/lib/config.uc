@@ -485,17 +485,6 @@ function exact_policy_keys(obj,fields){
     return type(obj)=='object' && length(keys(obj))==length(fields) &&
         length(filter(fields,(f)=>index(keys(obj),f)>=0))==length(fields);
 }
-function valid_schedule(v){
-    if(!exact_policy_keys(v,['enabled','windows']) || type(v.enabled)!='bool' ||
-       type(v.windows)!='array'||length(v.windows)>16 || (v.enabled && !length(v.windows)))return false;
-    for(let row in v.windows){
-        if(!exact_policy_keys(row,['days','start','end']) ||
-           type(row.days)!='int'||row.days<1||row.days>127 ||
-           type(row.start)!='int'||row.start<0||row.start>=1440 ||
-           type(row.end)!='int'||row.end<0||row.end>=1440 || row.start==row.end)return false;
-    }
-    return true;
-}
 const TV_PROFILE_KEYS=['controller_mode','minimum_skip_length','skip_categories','segment_category_modes','auto_play','skip_ads','skip_sponsorblock','auto_mute_mode','early_audio_restore'];
 function valid_profile_name(name){
     if(type(name)!='string'||!length(name)||length(name)>64||util.trim(name)!=name)return false;
@@ -523,12 +512,16 @@ function valid_tv_profiles(v){
 }
 function validate_policy(policy){
     if(type(policy)!='object')die('Invalid TV policy');
+    let out={};
     for(let key in keys(policy)){
-        if(key=='automation_schedule'){if(!valid_schedule(policy[key]))die('Invalid TV schedule');}
-        else if(key=='tv_profiles'){if(!valid_tv_profiles(policy[key]))die('Invalid TV profiles');}
+        // Legacy standalone schedule fields are deliberately ignored, even
+        // if malformed. Other behavior and profiles remain strictly checked.
+        if(key=='automation_schedule')continue;
+        if(key=='tv_profiles'){if(!valid_tv_profiles(policy[key]))die('Invalid TV profiles');}
         else if(!valid_policy_value(key,policy[key],true))die('Invalid TV policy option');
+        out[key]=policy[key];
     }
-    return policy;
+    return out;
 }
 // Persist only aggregate counters, never video IDs or viewing history.
 function stats_path(data_dir,id){
@@ -620,7 +613,7 @@ function read_policy(data_dir,id){
     return validate_policy(json(text));
 }
 function save_policy(data_dir,id,policy){
-    validate_policy(policy);
+    policy=validate_policy(policy);
     let path=policy_path(data_dir,id);
     // Refuse to replace a malformed or unsafe existing record.
     read_policy(data_dir,id);

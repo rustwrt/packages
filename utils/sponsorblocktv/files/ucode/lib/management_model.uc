@@ -3,7 +3,7 @@
 // bindings, Undo, inventory aliases or UI order; an immutable effective snapshot
 // is emitted only for a change visible to TV workers.
 'use strict';
-import {make_model,behavior,schedule,same,BEHAVIOR} from './portable_authority.uc';
+import {make_model,behavior,same,BEHAVIOR} from './portable_authority.uc';
 import {strict_json} from './authority_json.uc';
 import {name_key} from './profile_name.uc';
 import {json_dumps,md5_hex,sha256_hex} from './util.uc';
@@ -35,19 +35,43 @@ function validate(env){
  let a=model.validate_authority(env.authority),reg=json(a.registry);
  perm(env.order,reg.profiles);
  for(let k in keys(env.undo)){if(!id(k)||!find(reg.tvs,k))die('INVALID_AUTHORITY');let u=env.undo[k];
-  shape(u,['custom','statistics','schedule']);behavior(u.custom);schedule(u.schedule,true);if(type(u.statistics)!='bool')die('INVALID_AUTHORITY');}
+  shape(u,['custom','statistics','schedule']);behavior(u.custom);if(type(u.statistics)!='bool')die('INVALID_AUTHORITY');}
  return reg;
 }
 function generation(a,epoch){let reg=json(a.registry),env={schema:2,version:'1',epoch,authority:a,order:map(reg.profiles,(p)=>p.id),undo:{}};
  validate(env);return env;}
 function project(e){validate(e);return model.project(e.authority);}
+function disabled_schedule(){return {enabled:false,windows:[]};}
+// Call only after the original authority projection/digest was validated.
+// Preserve schema2 wire tombstones and useful Undo, never restore quiet hours.
+function clean_schedule(s){
+ let reg=json(s.authority.registry);
+ for(let row in s.authority.schedules)row.schedule=disabled_schedule();
+ for(let k in keys(s.undo)){
+  let u=s.undo[k],t=find(reg.tvs,k);
+  if(same(u.custom,t.custom)&&u.statistics===t.statistics)delete s.undo[k];
+  else u.schedule=disabled_schedule();
+ }
+ return s;
+}
+function schedule_clean(s,reg){
+ let blank=disabled_schedule();
+ for(let row in s.authority.schedules)if(!same(row.schedule,blank))return false;
+ for(let k in keys(s.undo)){let u=s.undo[k],t=find(reg.tvs,k);
+  if(!same(u.schedule,blank)||(same(u.custom,t.custom)&&u.statistics===t.statistics))return false;
+ }
+ return true;
+}
+
 function migrate(cap,epoch){let p=model.prepare_migration(cap);if(p.status!='ready')die(p.status);return {state:generation(p.authority,epoch),snapshot:p.snapshot,guards:p.guards};}
 function public_policy(r,t){let p=clone(t.selected==null?t.custom:find(r.profiles,t.selected).policy);
  sync_audio_policy(p,p);sync_category_policy(p,p,false);p.statistics=t.statistics?'1':'0';return p;}
 function fields(raw){let o={};for(let k in BEHAVIOR)o[k]=raw[k];return behavior(o);}
-function current(s,reg,t){return {custom:clone(t.custom),statistics:t.statistics,schedule:clone(find(s.authority.schedules,t.id).schedule)};}
+function current(s,reg,t){return {custom:clone(t.custom),statistics:t.statistics,schedule:disabled_schedule()};}
 function run(input,args,cfg,newid){
  let reg=validate(input),s=clone(input),a=s.authority,token=s.epoch+':'+s.version,op=args[0];
+ if(op=='settings-schedule')die('UNSUPPORTED');
+ if(!schedule_clean(input,reg))die('CONFIG_CHANGED');
  reg=clone(reg);let active={};for(let d in a.devices)active[d.id]=d;
  // Resolve UCI-generated anonymous names against the exact persisted identity;
  // hash alone is insufficient. Reject conflicting rows rather than guess.
@@ -56,10 +80,7 @@ function run(input,args,cfg,newid){
  function arity(n){if(length(args)!=n)die('INVALID_ARGUMENT');}
  function cas(r){if(r!==token)die('CONFLICT');}
  function settings(t){
-  let sched=find(a.schedules,t.id).schedule;
-  // schedule_status.paused is a runtime observation; never invent its value.
-  return {revision:s.epoch+':'+s.version,profiles:[],schedule:sched,
-    schedule_status:{enabled:sched.enabled,valid:true,paused:null},undo_available:s.undo[t.id]!=null&&(t.selected==null||same(s.undo[t.id].custom,t.custom))};
+  return {revision:s.epoch+':'+s.version,profiles:[],undo_available:s.undo[t.id]!=null&&(t.selected==null||same(s.undo[t.id].custom,t.custom))};
  }
  function list(){
   let rows=[],bindings=[];
@@ -90,21 +111,20 @@ function run(input,args,cfg,newid){
   reg.profiles=filter(reg.profiles,(v)=>v.id!=k);s.order=filter(s.order,(v)=>v!=k);status='deleted';
  }else if(op=='profiles-assign'){arity(4);cas(args[1]);t=device(args[2]);let k=args[3]=='custom'?null:args[3];
   if(k!=null&&!find(reg.profiles,k))die('NOT_FOUND');if(k!==t.selected){t.selected=k;delete s.undo[t.id];}status='assigned';
- }else if(index(['settings-reset','settings-undo','settings-schedule','policy-set','policy-category'],op)>=0){
-  cas(args[2]);t=device(args[1]);prior=current(s,reg,t);let row=find(a.schedules,t.id);
-  if(op=='settings-schedule'){arity(4);row.schedule=schedule(strict_json(args[3],4096),false);}
-  else if(op=='policy-set'&&args[3]=='statistics'){arity(5);if(index(['0','1'],args[4])<0)die('INVALID_ARGUMENT');t.statistics=args[4]=='1';}
+ }else if(index(['settings-reset','settings-undo','policy-set','policy-category'],op)>=0){
+  cas(args[2]);t=device(args[1]);prior=current(s,reg,t);
+  if(op=='policy-set'&&args[3]=='statistics'){arity(5);if(index(['0','1'],args[4])<0)die('INVALID_ARGUMENT');t.statistics=args[4]=='1';}
   else{
    if(t.selected!=null&&op!='settings-undo')die('PROFILE_MANAGED');
    if(op=='settings-undo'){arity(3);let u=s.undo[t.id];if(!u)die('NOT_FOUND');
     // Profile assignment clears earlier Undo. While a profile is bound,
-    // only independent schedule/statistics changes can be undone.
+    // only independent statistics changes can be undone.
     if(t.selected!=null&&!same(u.custom,t.custom))die('PROFILE_MANAGED');
-    if(t.selected==null)t.custom=u.custom;t.statistics=u.statistics;row.schedule=u.schedule;}
+    if(t.selected==null)t.custom=u.custom;t.statistics=u.statistics;}
    else if(op=='settings-reset'){arity(3);
     // A reset is factory automation defaults, not the original migrated
     // UCI overrides. Preserve independent statistics consent and counters.
-    let baseline=initial_policy({},{});t.custom=fields(baseline);row.schedule={enabled:false,windows:[]};}
+    let baseline=initial_policy({},{});t.custom=fields(baseline);}
    else if(op=='policy-category'){arity(6);let cat=args[3],from=args[4],to=args[5];if(index(VALID_CATEGORIES,cat)<0||index(['auto','ignore','mark'],from)<0||index(['auto','ignore','mark'],to)<0)die('INVALID_ARGUMENT');
     if(t.custom.skip_sponsorblock!='1')die('CONFLICT');let mode=split(t.custom.segment_category_modes,',');let i=index(VALID_CATEGORIES,cat);if(mode[i]!=cat+':'+from&&mode[i]!=cat+':'+to)die('CONFLICT');mode[i]=cat+':'+to;t.custom.segment_category_modes=join(',',mode);}
    else{arity(5);let k=args[3],v=args[4];if(!valid_policy_value(k,v,false))die('INVALID_ARGUMENT');let p=public_policy(reg,t),diff={};diff[k]=v;
@@ -151,7 +171,7 @@ function whitelist_guard(input,sections){
 // UCI owns transport/global configuration/TV inventory; original whitelist
 // rows are a read-only migration source once Backend first writes whitelist.
 function reconcile(input,cfg,sections,check_new){
- let old=project(input),s=clone(input),a=s.authority,r=json(a.registry);
+ let old=project(input),s=clean_schedule(clone(input)),a=s.authority,r=json(a.registry);
  let names={},dev=[],ids={};for(let v in sections)names[v.name]=v.options.name_source;
  for(let d in cfg.devices){
   let k=md5_hex(d.screen_id),prior=find(a.devices,k),src=names[d.config_section];
@@ -164,14 +184,14 @@ function reconcile(input,cfg,sections,check_new){
  let src=whitelist_guard(input,sections);a.devices=dev;
  if(!('whitelist_uci_digest' in input)){a.channel_whitelist=src.channel;a.video_whitelist=src.video;}
  if(!same(r,json(a.registry)))a.registry=json_dumps(r);
- if(same(a,input.authority))return {changed:false,state:input,snapshot:null};
+ if(same(a,input.authority)&&same(s.undo,input.undo))return {changed:false,state:input,snapshot:null};
  s.version=inc(s.version);delete a.runtime_digest;let pair=model.seal(a);
  let dirty=!same(old.devices,pair.snapshot.devices)||!same(old.channel_whitelist,pair.snapshot.channel_whitelist)||!same(old.video_whitelist,pair.snapshot.video_whitelist);
  if(dirty){a.revision=inc(old.revision);a.previous_digest=old.digest;pair=model.seal(a);}
  s.authority=pair.authority;validate(s);return {changed:true,state:s,snapshot:dirty?pair.snapshot:null};
 }
 function whitelist(input,args,sections){
- validate(input);let old=project(input),s=clone(input),a=s.authority,token=s.epoch+':'+s.version,op=args[0],src=whitelist_guard(input,sections);
+ let reg=validate(input);if(!schedule_clean(input,reg))die('CONFIG_CHANGED');let old=project(input),s=clone(input),a=s.authority,token=s.epoch+':'+s.version,op=args[0],src=whitelist_guard(input,sections);
  if(op=='whitelist-list'){
   if(length(args)!=1)die('INVALID_ARGUMENT');
   return {changed:false,result:{revision:token,entries:whitelist_entries(a)}};
@@ -224,4 +244,4 @@ function reload_kind(previous,desired){
   sort(x.devices,(a,b)=>a.screen_id<b.screen_id?-1:a.screen_id>b.screen_id?1:0);return x;}
  return same(transport(previous),transport(desired))?'hot':'restart-required';
 }
-export {whitelist,whitelist_guard,whitelist_source,reload_kind,run,migrate,project,validate,generation,model,registry_inspect,inc,reconcile,seed_registry};
+export {whitelist,whitelist_guard,whitelist_source,reload_kind,run,migrate,project,validate,generation,model,registry_inspect,inc,reconcile,seed_registry,disabled_schedule,clean_schedule};

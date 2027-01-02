@@ -267,10 +267,9 @@ function make_model(c){
             }
             sort(channel_whitelist,(a,b)=>cmp(a.id,b.id));sort(video_whitelist,(a,b)=>cmp(a.id,b.id));
             wl_rows(video_whitelist,true);wl_rows(channel_whitelist,false);
-            // Capture every active AND retained registry row exactly once,
-            // including explicit absence of legacy schedule sidecar. Existing
-            // registry owns current Custom/profile behavior and statistics
-            // consent; ignore stale sidecar copies, never re-seed from them.
+            // Capture every active AND retained registry row exactly once.
+            // Registry owns behavior and consent; all legacy schedule values
+            // are ignored. Preserve exact sidecar guards for migration CAS.
             if(type(cap.policy_rows)!='array'||length(cap.policy_rows)!=length(keys(reg.tvs)))die('INVALID_POLICY_CAPTURE');
             let seen_policy={},schedules=[],guards=[{key:'uci-config',digest:guard(cap.uci_raw)},
                 {key:'profile-registry',digest:guard(cap.registry_raw)},{key:'legacy-profile-marker',digest:guard(cap.legacy_marker)},
@@ -279,13 +278,7 @@ function make_model(c){
                 exact(row,['id','raw'],'INVALID_POLICY_CAPTURE');
                 if(!id_ok(row.id)||!reg.tvs[row.id]||seen_policy[row.id])die('INVALID_POLICY_CAPTURE');
                 seen_policy[row.id]=true;let value={enabled:false,windows:[]};
-                if(row.raw!=null){
-                    if(type(row.raw)!='string'||!length(row.raw)||length(row.raw)>4096)die('INVALID_POLICY_CAPTURE');
-                    let side;
-                    try{side=c.parse_policy(row.raw);}catch(e){die('INVALID_POLICY_CAPTURE');}
-                    if(type(side)!='object')die('INVALID_POLICY_CAPTURE');
-                    if('automation_schedule' in side)value=schedule(side.automation_schedule,false);
-                }
+                if(row.raw!=null&&(type(row.raw)!='string'||!length(row.raw)||length(row.raw)>4096))die('INVALID_POLICY_CAPTURE');
                 push(schedules,{id:row.id,schedule:value});
                 push(guards,{key:'policy:'+row.id,digest:guard(row.raw)});
             }

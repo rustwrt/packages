@@ -1085,28 +1085,15 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-profile-row .sbtv-profile-actions select,.sbtv-profile-row .sbtv-profile-save input { flex:1 1 160px; min-width:0; max-width:100%; }
 .sbtv-profile-row .sbtv-profile-save { padding-top:10px; border-block-start:1px solid var(--sbtv-border); }
 .sbtv-policy-modal [hidden] {display:none!important;}
-.sbtv-schedule-editors {display:grid;gap:8px;min-width:0;}
-.sbtv-schedule-window {display:grid;gap:8px;min-width:0;margin-bottom:8px;}
-.sbtv-schedule-window-title {display:flex;align-items:center;justify-content:space-between;gap:8px;}
-.sbtv-schedule-days {display:flex;flex-wrap:wrap;gap:7px;align-items:center;}
-.sbtv-schedule-days label {display:inline-flex;align-items:center;gap:4px;padding:5px 7px;border:1px solid var(--sbtv-border);min-height:34px;white-space:nowrap;overflow-wrap:normal;}
-.sbtv-schedule-time {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;}
-.sbtv-schedule-time label {display:grid;gap:4px;min-width:0;}
-.sbtv-schedule-time input {width:100%;min-width:0;box-sizing:border-box;}
 
-.sbtv-tv-settings-tabs {display:flex;gap:8px;flex-wrap:wrap;margin-block-end:12px;}
-.sbtv-tv-settings-tabs button {flex:1 1 130px;min-height:44px;white-space:normal;overflow-wrap:normal;}
-.sbtv-policy-modal .sbtv-policy-row.sbtv-profile-row,.sbtv-policy-modal .sbtv-policy-row.sbtv-schedule-row,.sbtv-policy-modal .sbtv-policy-row.sbtv-recovery-row {display:flex;flex-direction:column;align-items:stretch;gap:8px;}
-.sbtv-policy-modal .sbtv-schedule-row > .sbtv-early-check {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;cursor:pointer;}
+.sbtv-policy-modal .sbtv-policy-row.sbtv-profile-row,.sbtv-policy-modal .sbtv-policy-row.sbtv-recovery-row {display:flex;flex-direction:column;align-items:stretch;gap:8px;}
 .sbtv-profile-actions,.sbtv-profile-save {min-width:0;}
-.sbtv-profile-actions button,.sbtv-profile-save button,.sbtv-schedule-window-title button,.sbtv-schedule-editors button {white-space:normal;overflow-wrap:normal;min-height:40px;}
-.sbtv-schedule-window-title strong {white-space:nowrap;overflow-wrap:normal;}
-@media(max-width:600px){.sbtv-segment-settings .sbtv-policy-row[data-control=number]{grid-template-columns:minmax(0,1fr);grid-template-areas:"label" "control";} .sbtv-profile-actions button,.sbtv-profile-save button,.sbtv-schedule-window-title button,.sbtv-schedule-editors button{min-height:44px;}}
+.sbtv-profile-actions button,.sbtv-profile-save button {white-space:normal;overflow-wrap:normal;min-height:40px;}
+@media(max-width:600px){.sbtv-segment-settings .sbtv-policy-row[data-control=number]{grid-template-columns:minmax(0,1fr);grid-template-areas:"label" "control";} .sbtv-profile-actions button,.sbtv-profile-save button{min-height:44px;}}
 
 .sbtv-add-modal #sbtv-device-pair-panel {padding-block-start:10px!important;}
 .sbtv-add-modal #sbtv-device-pair-panel .cbi-value:first-child {padding-block-start:0!important;}
 .sbtv-add-modal #sbtv-device-discover-panel .sbtv-scan-scope-warning {margin-block-start:0;}
-.sbtv-tv-settings-tabs button {flex:1 1 0;min-width:0;}
 
 .sbtv-add-modal [hidden],.sbtv-modal-footer [hidden] {display:none!important;}
 .sbtv-modal-footer:has(> #sbtv-close-device[hidden]) {display:none!important;}
@@ -1115,9 +1102,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-add-modal #sbtv-confirm-panel .sbtv-pair-actions {display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;}
 
 .sbtv-diagnostic-debug .sbtv-dev-actions {display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;}
-.sbtv-diagnostic-debug .sbtv-dry-run-result,.sbtv-diagnostic-debug .sbtv-policy-feedback {flex:0 0 100%;width:100%;min-width:0;}
-.sbtv-dry-run-result:empty {display:none;}
-.sbtv-dry-run-result .sbtv-policy-help {margin:8px 0;}
+.sbtv-diagnostic-debug .sbtv-policy-feedback {flex:0 0 100%;width:100%;min-width:0;}
 
 /* One native three-option row across themes and viewport sizes. The actual
  * radio stays keyboard-focusable; only the visual control is customised. */
@@ -1323,15 +1308,12 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     --sbtv-danger-surface:rgba(163,41,38,.11);
 }
 /* Current navigation/selection is blue; it never implies successful execution. */
-.sbtv-tv-settings-tabs {gap:4px;padding:3px;background:var(--sbtv-soft,rgba(128,128,128,.07));}
-.sbtv-policy-modal .sbtv-tv-settings-tabs button[aria-pressed=true]:not(:disabled),
 .sbtv-live-card .sbtv-stat-period-tabs button[aria-pressed=true]:not(:disabled) {
     background:var(--sbtv-action-solid,#1769b0)!important;
     border-color:var(--sbtv-action-solid,#1769b0)!important;color:#fff!important;
     font-weight:650;box-shadow:none!important;
 }
 .sbtv-live-card .sbtv-stat-period-tabs button {min-height:44px!important;}
-.sbtv-policy-modal .sbtv-tv-settings-tabs button:disabled {cursor:not-allowed;}
 /* Profile membership and count are clearly information, never health status. */
 .sbtv-policy-modal .sbtv-tv-profile-selector {
     background:var(--sbtv-info-surface);border-inline-start-color:var(--sbtv-action-solid);
@@ -1453,24 +1435,10 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     border-inline-start:3px solid var(--sbtv-amber-border)!important;
     background:var(--sbtv-warn-surface);padding:8px 10px!important;opacity:1;
 }
-/* Each schedule window is a separate group; active day has explicit checkbox
- * plus accent. Keep actual multi-selection semantics, not a switch. */
-.sbtv-policy-modal .sbtv-schedule-window {
-    padding:10px;border:1px solid var(--sbtv-border);background:var(--sbtv-soft);
-    margin-block:4px 8px;
-}
-.sbtv-policy-modal .sbtv-schedule-days label {
-    min-height:44px;gap:6px;cursor:pointer;box-sizing:border-box;
-}
-.sbtv-policy-modal .sbtv-schedule-days label:has(input:checked) {
-    border-color:var(--sbtv-action-solid);background:var(--sbtv-info-surface);font-weight:600;
-}
-.sbtv-policy-modal .sbtv-schedule-days input {accent-color:var(--sbtv-action-solid);}
-.sbtv-policy-modal .sbtv-schedule-time input {min-height:44px;}
 /* The two settings recovery actions are different from a Core rollback. */
 .sbtv-policy-modal .sbtv-recovery-row {border:1px solid var(--sbtv-border);padding:12px!important;margin-block:10px;}
 .sbtv-policy-modal .sbtv-recovery-row .sbtv-profile-actions {margin:0;}
-/* Live TV: own service, snooze/scheduled pause and user commands do not
+/* Live TV: own service, snooze and user commands do not
  * masquerade as errors or successful TV acknowledgments. */
 .sbtv-live-card .sbtv-controller-self {
     color:inherit!important;background:var(--sbtv-info-surface)!important;
@@ -1497,13 +1465,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=error] {border-color:var(--sbtv-danger-solid);background:var(--sbtv-danger-surface);}
 .sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=info] {border-color:var(--sbtv-action-solid);background:var(--sbtv-info-surface);}
 .sbtv-diagnostics .sbtv-diagnostic-badge[data-kind=neutral] {border-color:var(--sbtv-border,#888);background:rgba(128,128,128,.10);}
-@media(max-width:480px) {
-    .sbtv-policy-modal .sbtv-schedule-window {padding:8px;}
-    .sbtv-policy-modal .sbtv-schedule-days {gap:4px;}
-    .sbtv-policy-modal .sbtv-schedule-days label {padding:5px 6px;}
-}
 @media(forced-colors:active) {
-    .sbtv-policy-modal .sbtv-tv-settings-tabs button[aria-pressed=true]:not(:disabled),
     .sbtv-live-card .sbtv-stat-period-tabs button[aria-pressed=true]:not(:disabled) {
        background:Highlight!important;color:HighlightText!important;border:2px solid Highlight!important;
        forced-color-adjust:none;
@@ -1527,10 +1489,9 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 .sbtv-activity-history-group .sbtv-activity-empty[data-sbtv-notice],
 .sbtv-debug-rows .sbtv-debug-empty[data-sbtv-notice] {margin:6px 0;opacity:1;font-family:inherit;}
 .sbtv-debug-rows:has(> .sbtv-debug-empty:only-child){border:0;font-family:inherit;}
-.sbtv-schedule-retry {display:flex;justify-content:flex-start;gap:8px;}
-.sbtv-schedule-retry button,.sbtv-schedule-row button,
-.sbtv-schedule-days label,.sbtv-schedule-time input {min-height:44px!important;}
-.sbtv-schedule-hint:empty {display:none!important;}
+.sbtv-recovery-retry {display:flex;justify-content:flex-start;gap:8px;}
+.sbtv-recovery-retry button,.sbtv-recovery-entry button {min-height:44px!important;}
+.sbtv-recovery-entry button {width:100%;}
 .sbtv-scan-networks[data-scope-state=loading] {display:flex;align-items:center;gap:8px;font-weight:400;}
 .sbtv-scan-networks[data-scope-state=unavailable] {font-weight:500;overflow-wrap:anywhere;}
 
@@ -1825,10 +1786,6 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     #cbi-sponsorblocktv-device tr.sbtv-reorder-shift {transition:none!important;}
 }
 
-/* Explicit active/unknown Dry Run state; never imply a real command. */
-.sbtv-dry-run-badge,.sbtv-dry-run-state[data-kind=warning] {border:1px solid var(--sbtv-attention,#b8860b);background:var(--sbtv-warn-surface,rgba(184,134,11,.10));font-weight:600;}
-.sbtv-dry-run-badge[hidden] {display:none!important;}
-.sbtv-dry-run-events {max-height:15rem;overflow:auto;}
 .sbtv-diagnostic-debug .sbtv-dev-actions {flex-wrap:wrap;}
 
 

@@ -3,7 +3,7 @@
 // Do not overwrite generic UCI; require exact current pairing/config capture.
 'use strict';
 import {M,R,J,BAK,hash,bytes,entry,max,transact,recover} from './management_storage.uc';
-import {validate,project,inc,model,reconcile} from './management_model.uc';
+import {validate,project,inc,model,reconcile,clean_schedule} from './management_model.uc';
 import {parse_raw} from './restore_codec.uc';
 import {strict_json} from './authority_json.uc';
 import {validate_stats} from './config.uc';
@@ -19,22 +19,6 @@ function validate_bundle(b){
   if(v!=null){if(type(v)!='string'||length(v)>16384)die('INVALID_BACKUP');validate_stats(strict_json(v,16384));}}
  return b;
 }
-function dispatch(io,ctx,op,args,uuid){
- if(!ctx.stopped())die('STOP_REQUIRED');if(op=='recover'){if(io.read(J)==null)return {status:'no-journal'};recover(io,ctx);return {status:'restored'};}
- if(io.read(J)!=null)die('RECOVERY_REQUIRED');let raw=io.read(M),s=strict_json(raw,max(M)),stored=io.read(BAK),revision=hash(stored),conf=ctx.config();
- // A stopped service can have committed UCI edits awaiting next startup.
- // A backup must never bind the NEW config digest to an OLD TV registry.
- let parsed=parse_raw(conf),plan=reconcile(s,parsed.cfg,parsed.sections,()=>die('CONFIG_CHANGED'));
- if(plan.changed)die('CONFIG_CHANGED');
- if(io.read(R)!==bytes(project(s)))die('DIGEST_MISMATCH');
- if(op=='create'){let want=args[0]??'absent';if(want!=revision)return {status:'backup-changed'};let st={};
-  for(let k in ids(s))st[k]=io.read(stats(k));let b=validate_bundle({schema:4,mode:'local-private',created_at:time(),config_digest:hash(conf),state:s,stats:st});
-  if(ctx.config()!==conf||io.read(M)!==raw)die('CONFIG_CHANGED');io.save(BAK,bytes(b));return {status:'created',devices:length(s.authority.devices)};}
- if(!stored)return {status:'no-backup',revision:'absent'};let b=validate_bundle(strict_json(stored,max(BAK)));
- if(op=='status')return {status:'available',revision,devices:length(b.state.authority.devices),created_at:b.created_at};
- if(op!='preview'&&op!='restore')die('INVALID_ARGUMENT');
- return restore_candidate(io,ctx,op,args,uuid,s,raw,conf,b,revision);
-}
 function restore_candidate(io,ctx,op,args,uuid,s,raw,conf,b,revision){
  if(!ctx.stopped()||io.read(J)!=null||ctx.config()!==conf||io.read(M)!==raw||io.read(R)!==bytes(project(s)))die('CONFIG_CHANGED');
  b=validate_bundle(b);
@@ -43,7 +27,9 @@ function restore_candidate(io,ctx,op,args,uuid,s,raw,conf,b,revision){
  // effect of a snapshot restore. Different paired inventory needs a future,
  // explicit merge with UCI writer fencing, not an unsafe raw file replace.
  if(bytes(ids(s))!==bytes(ids(b.state)))return {status:'config-changed'};
- let old=project(s),t=b.state,a=t.authority;
+ // The original backup authority was validated above. Only the new revision
+ // may discard removed Schedule state; never reseal a saved digest in place.
+ let old=project(s),t=clean_schedule(json(bytes(b.state))),a=t.authority;
  if('whitelist_uci_digest' in s){
   if('whitelist_uci_digest' in t&&t.whitelist_uci_digest!==s.whitelist_uci_digest)return {status:'config-changed'};
   t.whitelist_uci_digest=s.whitelist_uci_digest;
@@ -60,5 +46,21 @@ function restore_candidate(io,ctx,op,args,uuid,s,raw,conf,b,revision){
  t.epoch=uuid();validate(t);
  push(entries,entry(io,R,bytes(next.snapshot)),entry(io,M,bytes(t)));
  transact(io,'restore',entries,ctx,[]);return {status:'restored',devices:count};
+}
+function dispatch(io,ctx,op,args,uuid){
+ if(!ctx.stopped())die('STOP_REQUIRED');if(op=='recover'){if(io.read(J)==null)return {status:'no-journal'};recover(io,ctx);return {status:'restored'};}
+ if(io.read(J)!=null)die('RECOVERY_REQUIRED');let raw=io.read(M),s=strict_json(raw,max(M)),stored=io.read(BAK),revision=hash(stored),conf=ctx.config();
+ // A stopped service can have committed UCI edits awaiting next startup.
+ // A backup must never bind the NEW config digest to an OLD TV registry.
+ let parsed=parse_raw(conf),plan=reconcile(s,parsed.cfg,parsed.sections,()=>die('CONFIG_CHANGED'));
+ if(plan.changed)die('CONFIG_CHANGED');
+ if(io.read(R)!==bytes(project(s)))die('DIGEST_MISMATCH');
+ if(op=='create'){let want=args[0]??'absent';if(want!=revision)return {status:'backup-changed'};let st={};
+  for(let k in ids(s))st[k]=io.read(stats(k));let b=validate_bundle({schema:4,mode:'local-private',created_at:time(),config_digest:hash(conf),state:s,stats:st});
+  if(ctx.config()!==conf||io.read(M)!==raw)die('CONFIG_CHANGED');io.save(BAK,bytes(b));return {status:'created',devices:length(s.authority.devices)};}
+ if(!stored)return {status:'no-backup',revision:'absent'};let b=validate_bundle(strict_json(stored,max(BAK)));
+ if(op=='status')return {status:'available',revision,devices:length(b.state.authority.devices),created_at:b.created_at};
+ if(op!='preview'&&op!='restore')die('INVALID_ARGUMENT');
+ return restore_candidate(io,ctx,op,args,uuid,s,raw,conf,b,revision);
 }
 export {dispatch,restore_candidate,validate_bundle};

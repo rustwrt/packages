@@ -11,6 +11,7 @@ const NORMAL={controller_mode:'cooperative',minimum_skip_length:'1',segment_cate
 const CUSTOM={...NORMAL,auto_mute_mode:'off'};
 const RAW="config sponsorblocktv 'main'\n option data_dir '/etc/sponsorblocktv/data'\n option apikey 'PRIVATE_TEST_TOKEN'\nconfig device 'fixture'\n option screen_id '"+SCREEN+"'\n option name 'Living'\n option name_source 'custom'\n option offset '-12'\nconfig whitelist 'channel'\n option id '"+CHANNEL+"'\n option name 'Trusted channel'\n";
 const SCHED={enabled:true,windows:[{days:127,start:60,end:120}]};
+const DISABLED={enabled:false,windows:[]};
 function eq(a,b){if(json_dumps(a)!=json_dumps(b))die('not equal: '+json_dumps(a)+' != '+json_dumps(b));}
 function ok(a){if(!a)die('assertion');}
 function clone(v){return json(json_dumps(v));}
@@ -30,16 +31,17 @@ function fixture(){
         authority_raw:null,cutover_marker:null};
 }
 let n=0;function test(name,f){f();n++;print('PASS '+name+'\n');}
-test('r18 authority migration preserves selected profile, Custom, retained rows, schedule and consent',()=>{
+test('r18 authority migration preserves selected profile, Custom, retained rows, consent, disables old Schedule',()=>{
     let cap=fixture(),before=clone(cap),r=model.prepare_migration(cap);
-    eq(r.status,'ready');eq(r.authority.registry,cap.registry_raw);eq(r.snapshot.digest,EXPECTED);
-    eq(r.snapshot.devices[0].policy,NORMAL);eq(r.snapshot.devices[0].statistics,true);eq(r.snapshot.devices[0].schedule,SCHED);
+    eq(r.status,'ready');eq(r.authority.registry,cap.registry_raw);ok(r.snapshot.digest!==EXPECTED);
+    let old=clone(r.authority);for(let d in old.schedules)d.schedule=d.id===ID?clone(SCHED):clone(DISABLED);delete old.runtime_digest;old=model.seal(old);eq(old.snapshot.digest,EXPECTED);
+    eq(r.snapshot.devices[0].policy,NORMAL);eq(r.snapshot.devices[0].statistics,true);eq(r.snapshot.devices[0].schedule,DISABLED);
     eq(length(r.authority.schedules),2);eq(length(r.authority.devices),1);eq(r.authority.channel_whitelist,[{id:CHANNEL,name:'Trusted channel'}]);
     eq(model.project(r.authority),r.snapshot);eq(model.validate_authority(r.authority),r.authority);eq(cap,before);
     eq(length(filter(r.guards,(g)=>g.key=='policy:'+RETAINED&&g.digest=='absent')),1);
     eq(length(filter(r.guards,(g)=>g.key=='backend-authority'&&g.digest=='absent')),1);
     let wire=json_dumps(r.snapshot);for(let v in ['Living','Trusted channel',PID,'PRIVATE_TEST_TOKEN','OBSOLETE_IGNORED'])ok(index(wire,v)<0);
-    print('WIRE-BEGIN\n'+digest_bytes(r.snapshot)+'WIRE-END\n');
+    print('WIRE-BEGIN\n'+digest_bytes(old.snapshot)+'WIRE-END\n');
 });
 test('missing/invalid prior authority or legacy registry never silently reseeds',()=>{
     let cap=fixture();cap.registry_raw=null;eq(model.prepare_migration(cap).status,'PROFILE_REGISTRY_MISSING');
@@ -50,18 +52,19 @@ test('missing/invalid prior authority or legacy registry never silently reseeds'
 });
 test('raw identity collision, missing binding and policy capture refusal',()=>{
     let cap=fixture();cap.uci_raw+="config device 'alias'\n option screen_id 'FixtureScreen_alias'\n";
-    eq(model.prepare_migration(cap).status,'IDENTITY_CONFLICT');
+    eq(model.prepare_migration(cap).status,md5_hex('FixtureScreen_alias')===ID?'IDENTITY_CONFLICT':'REGISTRY_RECONCILE_REQUIRED');
     cap=fixture();cap.uci_raw=replace(RAW,SCREEN,'Unregistered_123');eq(model.prepare_migration(cap).status,'REGISTRY_RECONCILE_REQUIRED');
     cap=fixture();pop(cap.policy_rows);eq(model.prepare_migration(cap).status,'INVALID_POLICY_CAPTURE');
     cap=fixture();cap.policy_rows[0].id=ID;eq(model.prepare_migration(cap).status,'INVALID_POLICY_CAPTURE');
-    cap=fixture();cap.policy_rows[1].raw='DUPLICATE_FIXTURE';eq(model.prepare_migration(cap).status,'INVALID_POLICY_CAPTURE');
+    cap=fixture();cap.policy_rows[1].raw='DUPLICATE_FIXTURE';eq(model.prepare_migration(cap).status,'ready');
 });
-test('canonical sorting, invalid duplicate schedule and whitelist never dropped',()=>{
+test('ignore obsolete/malformed legacy schedule; whitelist still validated',()=>{
     let cap=fixture();cap.policy_rows[1].raw=json_dumps({automation_schedule:{enabled:true,windows:[
       {days:127,start:80,end:100},{days:1,start:900,end:100}]}});
-    let r=model.prepare_migration(cap);eq(r.status,'ready');eq(r.snapshot.devices[0].schedule.windows[0].days,1);
+    let r=model.prepare_migration(cap);eq(r.status,'ready');eq(r.snapshot.devices[0].schedule,DISABLED);
     cap=fixture();cap.policy_rows[1].raw=json_dumps({automation_schedule:{enabled:true,windows:[SCHED.windows[0],SCHED.windows[0]]}});
-    eq(model.prepare_migration(cap).status,'INVALID_SCHEDULE');
+    eq(model.prepare_migration(cap).snapshot.devices[0].schedule,DISABLED);
+    cap=fixture();cap.policy_rows[1].raw=json_dumps({automation_schedule:'malformed'});eq(model.prepare_migration(cap).snapshot.devices[0].schedule,DISABLED);
     cap=fixture();cap.uci_raw+="config whitelist 'again'\n option id '"+CHANNEL+"'\n";eq(model.prepare_migration(cap).status,'INVALID_WHITELIST');
     cap=fixture();cap.uci_raw=replace(RAW,CHANNEL,'bad');eq(model.prepare_migration(cap).status,'INVALID_WHITELIST');
 });

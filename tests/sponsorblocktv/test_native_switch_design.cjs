@@ -36,7 +36,7 @@ function fixture({mixed=false,disabled=false,inside=false,missing=false}={}){
  const digest=crypto.createHash('sha256').update(css).digest('hex').slice(0,16);assert(source.includes('?v='+digest));
  function lum(hex){return [0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);}
  for(const c of ['1769b0','24723a','a32926','767676','278644'])assert(1.05/(lum(c)+.05)>=4.5,c+' does not meet 4.5:1 on white');
- assert(css.includes('.sbtv-tv-settings-tabs button[aria-pressed=true]'));
- assert(source.includes('...(settingsTabs?[settingsTabs]:[]),'),'omit absent settings tabs, never render literal null');
+ assert(!css.includes('.sbtv-tv-settings-tabs button[aria-pressed=true]'));
+ assert(!source.includes('settingsTabs'),'no removed Schedule tabs or null placeholder');
  console.log('PASS native checkbox switch decoration, explicit UCI flag inventory, accessible color and CSS-version checks');
 })().catch(e=>{console.error(e);process.exitCode=1;});

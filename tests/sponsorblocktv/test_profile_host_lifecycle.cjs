@@ -73,6 +73,7 @@ function find(node,tag){if(!(node instanceof El))return null;if(node.tag===tag)r
  assert(source.includes('hostBusy:()=>policyBusy||cardRemoved'));
  assert(source.includes('refresh:async()=>freshProfileSnapshot(await refresh(),id,current,refreshGeneration,!cardRemoved&&node.isConnected)'));
  assert(source.includes('cards[id].dispose();cards[id].node.remove();'));
- assert(source.includes('policyBusy=true;syncPolicyLocks();choose.disabled=true'));
+ assert(source.includes('policyBusy=true;syncPolicyLocks();clearFeedback(feedback)'));
+ assert(source.includes('if(snoozeChoose)snoozeChoose.disabled=allBusy'));
  console.log('PASS actual scalar handler + selector mutual exclusion and post-write refresh, exact generation snapshot, owned modal disposal');
 })().catch(e=>{console.error(e);process.exit(1);});

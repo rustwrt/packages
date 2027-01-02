@@ -7,7 +7,7 @@ for f in management-v2.json effective-runtime-v2.json management-v2.transaction 
     if [ -e "$data/$f" ] || [ -L "$data/$f" ]; then managed=1; break; fi
 done
 if [ "$managed" = 1 ] || { [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = backend-runtime-v1 ]; }; then
-  case "${1:-}" in whitelist-list|whitelist-add|whitelist-update|whitelist-delete|whitelist-replace|whitelist-current|profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign|profiles-reorder|settings-get|settings-reset|settings-undo|settings-schedule|settings-profile-*|settings-preset-*) exec /usr/sbin/sponsorblocktv-authority "$@";; esac
+  case "${1:-}" in whitelist-list|whitelist-add|whitelist-update|whitelist-delete|whitelist-replace|whitelist-current|profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign|profiles-reorder|settings-get|settings-reset|settings-undo|settings-profile-*|settings-preset-*) exec /usr/sbin/sponsorblocktv-authority "$@";; esac
 fi
 # In an empty or stopped installation no start hook may ever run. The
 # new manager's local binary capability probe does not start a service.
@@ -19,5 +19,5 @@ fi
 # Never route new whitelist ownership to an older Core.
 case "${1:-}" in whitelist-list|whitelist-add|whitelist-update|whitelist-delete|whitelist-replace|whitelist-current) printf '%s\n' '{"v":1,"ok":false,"error":{"code":"UNSUPPORTED"}}'; exit 0;; esac
 # Only the typed manager route; no general command passthrough.
-case "${1:-}" in send|status|snooze|channel-context|observe|dry-run|dry-run-start|dry-run-status|dry-run-stop|settings-get|settings-undo|settings-reset|settings-profile-save|settings-profile-apply|settings-profile-delete|settings-preset-apply|settings-schedule|profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign) ;; *) exit 2;; esac
+case "${1:-}" in send|status|snooze|channel-context|observe|settings-get|settings-undo|settings-reset|settings-profile-save|settings-profile-apply|settings-profile-delete|settings-preset-apply|profiles-list|profiles-get|profiles-create|profiles-update|profiles-delete|profiles-assign) ;; *) exit 2;; esac
 exec /usr/sbin/sponsorblocktv-core live-command "$@"

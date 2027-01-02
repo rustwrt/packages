@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 import {sections,snapshot,semantic,plan,prefetch_capability} from '../../../utils/sponsorblocktv/files/ucode/lib/config_ops.uc';
-import {build_config,validate_runtime_config} from '../../../utils/sponsorblocktv/files/ucode/lib/config.uc';
+import {build_config,validate_runtime_config,validate_policy,initial_policy} from '../../../utils/sponsorblocktv/files/ucode/lib/config.uc';
+import {validate_snapshot} from '../../../utils/sponsorblocktv/files/ucode/lib/backup_model.uc';
 import {same} from '../../../utils/sponsorblocktv/files/ucode/lib/portable_authority.uc';
 import * as util from '../../../utils/sponsorblocktv/files/ucode/lib/util.uc';
 function assert(v,m){if(!v)die(m);}
@@ -26,6 +27,12 @@ let preon=plan(raw,base,['config-set',rev,'prefetch_video_metadata','1'],true,()
 assert(length(preon.actions)===1&&preon.actions[0].key==='prefetch_video_metadata'&&!preon.activation&&preon.restart_required&&build_config(preon.sections).prefetch_video_metadata===true,'typed save deferred restart');
 throws(()=>plan(raw,base,['config-set',rev,'prefetch_video_metadata','yes'],true,()=>null),'INVALID_ARGUMENT');
 let wrong=build_config(base);wrong.prefetch_video_metadata='yes';throws(()=>validate_runtime_config(wrong,true),'Invalid boolean setting: prefetch_video_metadata');
+let cleaned=validate_policy({auto_play:'1',automation_schedule:'malformed old field'});
+assert(cleaned.auto_play==='1'&&!('automation_schedule' in cleaned),'standalone policy ignores obsolete malformed schedule');
+throws(()=>validate_policy({unknown:'1',automation_schedule:'malformed'}),'Invalid TV policy option');
+let c=build_config(base),legacyPolicy=initial_policy(c,c.devices[0]);legacyPolicy.automation_schedule={malformed:true};
+let legacyBackup=validate_snapshot({schema:2,mode:'local-private',created_at:1700000000,devices:[{screen_id:c.devices[0].screen_id,name:'Fixture TV',name_source:'custom',offset_ms:0,policy:legacyPolicy,statistics:null}]});
+assert(!('automation_schedule' in legacyBackup.devices[0].policy)&&legacyBackup.devices[0].policy.auto_play===legacyPolicy.auto_play,'legacy schema2 backup ignores schedule and keeps behavior');
 let p=plan(raw,base,['config-set',rev,'developer_mode','1'],true,()=>die('Unexpected data_dir'));
 assert(length(p.actions)==1&&p.actions[0].section=='main'&&!p.activation&&p.sections[0].options.apikey=='private_fixture','scoped setting');
 assert(base[0].options.developer_mode==null,'no original mutation');
