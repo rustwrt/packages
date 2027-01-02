@@ -6,10 +6,9 @@ from __future__ import annotations
 import json
 import re
 import os
-import os
+import hashlib
 import shutil
 import subprocess
-import tarfile
 import tarfile
 import tempfile
 from pathlib import Path
@@ -101,7 +100,7 @@ def unpack_ipk(package: Path, destination: Path) -> tuple[Path, Path]:
         _extract_tar(archive, output)
     return control, data
 
-def inspect_ipk(package: Path) -> dict[str, Any]:
+def inspect_ipk(package: Path, *, detailed: bool = False) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="rustwrt-ipk-") as temporary:
         control_directory, data_directory = unpack_ipk(package, Path(temporary))
         control_file = next(iter(control_directory.rglob("control")), None)
@@ -109,7 +108,28 @@ def inspect_ipk(package: Path) -> dict[str, Any]:
             raise ValueError(f"IPK has no control file: {package}")
         fields = parse_control(control_file.read_text(encoding="utf-8"))
         files = sorted(path.relative_to(data_directory).as_posix() for path in data_directory.rglob("*") if path.is_file() or path.is_symlink())
-        return {"fields": fields, "files": files}
+        result = {"fields": fields, "files": files}
+        if detailed:
+            # Use archive-native metadata, not host filesystem chmod/ownership.
+            archive = next(iter(sorted((Path(temporary) / "outer").glob("data.tar.*"))))
+            payload = {}
+            with tarfile.open(archive) as tar:
+                for member in tar.getmembers():
+                    if member.isdir():
+                        continue
+                    path = Path(member.name).as_posix().removeprefix("./")
+                    if not member.isfile() or path in payload:
+                        raise ValueError(f"nonregular/duplicate detailed IPK payload: {path}")
+                    source = tar.extractfile(member)
+                    if source is None:
+                        raise ValueError(f"unreadable IPK payload: {path}")
+                    payload[path] = {"sha256": hashlib.sha256(source.read()).hexdigest(),
+                                     "size": member.size, "mode": member.mode,
+                                     "root_owned": member.uid == 0 and member.gid == 0}
+            if set(payload) != set(files):
+                raise ValueError("IPK detailed inventory mismatch")
+            result["payload_manifest"] = payload
+        return result
 
 
 def normalize_apk_metadata(decoded: Any) -> dict[str, str]:
@@ -141,6 +161,9 @@ def normalize_apk_metadata(decoded: Any) -> dict[str, str]:
         "Depends": scalar("depends"),
         "Provides": scalar("provides"),
         "Description": scalar("description"),
+        "License": scalar("license"),
+        "Maintainer": scalar("maintainer"),
+        "URL": scalar("url"),
     }
     if not fields["Package"] or not fields["Version"] or not fields["Architecture"]:
         raise ValueError("APK metadata is missing name, version or architecture")
@@ -166,7 +189,7 @@ def apk_payload_files(decoded: Any) -> list[str]:
     return sorted(set(result))
 
 
-def inspect_apk(package: Path, apk_tool: Path | None = None) -> dict[str, Any]:
+def inspect_apk(package: Path, apk_tool: Path | None = None, *, detailed: bool = False) -> dict[str, Any]:
     if not apk_tool:
         return {"tool_verified": False, "fields": {}, "files": []}
     dump = subprocess.run(
@@ -184,11 +207,28 @@ def inspect_apk(package: Path, apk_tool: Path | None = None) -> dict[str, Any]:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
-    return {
+    result = {
         "tool_verified": True,
         "fields": normalize_apk_metadata(metadata),
         "files": apk_payload_files(metadata),
     }
+    if detailed:
+        payload = {}
+        for directory in metadata["paths"]:
+            prefix = str(directory.get("name", "")).strip("/")
+            for item in directory.get("files", []):
+                path = f"{prefix}/{item['name']}".strip("/")
+                acl, digest, size = item.get("acl"), item.get("hash"), item.get("size")
+                if (path in payload or not isinstance(acl, dict) or
+                    not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest) or
+                    type(size) is not int or size < 0 or type(acl.get("mode")) is not int):
+                    raise ValueError(f"invalid detailed APK payload: {path}")
+                payload[path] = {"sha256": digest, "size": size, "mode": acl["mode"],
+                                 "root_owned": acl.get("user") == "root" and acl.get("group") == "root"}
+        if set(payload) != set(result["files"]):
+            raise ValueError("APK detailed inventory mismatch")
+        result["payload_manifest"] = payload
+    return result
 
 
 def abi_dependencies(fields: dict[str, str]) -> list[str]:

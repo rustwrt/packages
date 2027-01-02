@@ -95,8 +95,6 @@ Desktop.ini
 
 # Generated feed metadata; retain documentation and public key sources
 /repository/metadata/*
-!/repository/metadata/README.md
-!/repository/metadata/README_VI.md
 /repository/keys/*.sec
 /repository/keys/*.priv
 /repository/keys/*private*

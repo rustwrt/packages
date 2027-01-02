@@ -15,6 +15,16 @@ AUTO_PREF=/etc/sponsorblocktv-core-auto-update
 BINS='sponsorblocktv-engine sponsorblocktv-cast-bridge sponsorblocktvctl'
 LIFECYCLE=/var/run/sponsorblocktv-lifecycle.lock
 REMOVING=/var/run/sponsorblocktv-uninstall
+MAINTENANCE=/etc/sponsorblocktv/maintenance.lock
+maintenance_absent() { [ ! -e "$MAINTENANCE" ] && [ ! -L "$MAINTENANCE" ]; }
+# Read-only identity/status/planner verbs remain available; no activation or
+# native command may be admitted while the persistent barrier exists.
+maintenance_blocks() {
+    case "${1:-}" in
+        ready|live-rpc|live-command|runtime-config-apply|ensure|check|check-now|update|first-install|first-install-needed|auto-on|auto-off|auto|auto-request|auto-apply) maintenance_absent || return 0;;
+    esac
+    return 1
+}
 lifecycle_enter() {
     [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] && [ ! -L "$LIFECYCLE" ] || return 75
     if [ ! -e "$LIFECYCLE" ]; then (set -C; : > "$LIFECYCLE") 2>/dev/null || :; fi
@@ -1015,6 +1025,13 @@ prune_unused_releases() {
 }
 # Typed managed control; callers already hold a lifecycle/config/activation
 # guard. Never resolve an arbitrary executable or accept arbitrary CLI verbs.
+if maintenance_blocks "${1:-}"; then
+    case "${1:-}" in
+      live-rpc) shift; live_unavailable "$@"; exit 0;;
+      live-command) live_command_unavailable; exit 0;;
+      *) exit 75;;
+    esac
+fi
 case "${1:-}" in runtime-release-generation|runtime-config-capable|runtime-config-status|runtime-config-apply)
     [ "$(id -u)" = 0 ] && [ ! -e "$REMOVING" ] && [ ! -L "$REMOVING" ] || exit 75
     id=$(ready_id) && is_digest "$id" || exit 1
@@ -1064,6 +1081,13 @@ if lifecycle_enter; then :; else
     exit "$rc"
 fi
 trap lifecycle_leave EXIT
+if maintenance_blocks "${1:-}"; then
+    case "${1:-}" in
+      live-rpc) shift; live_unavailable "$@"; exit 0;;
+      live-command) live_command_unavailable; exit 0;;
+      *) exit 75;;
+    esac
+fi
 case "${1:-}" in
     status) [ "$#" = 1 ] && status;;
     ready) [ "$#" = 1 ] && installed_compatible;;

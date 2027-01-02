@@ -22,6 +22,7 @@ is_enabled() {
 # The standard start/restart commands are explicit user actions.
 # Only boot and automatic reload consult the UCI autostart setting.
 boot() {
+    [ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ] || return 1
     /usr/sbin/sponsorblocktv-ensure-config || return 1
     config_load sponsorblocktv
     if is_enabled; then
@@ -98,6 +99,10 @@ start_service() {
         start_without_submit 0
         return 0
     fi
+    if ! { [ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ]; }; then
+        start_without_submit 1
+        return 1
+    fi
     if ! { [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] &&
         [ ! -e /etc/sponsorblocktv/data/management-v2.transaction ] && [ ! -L /etc/sponsorblocktv/data/management-v2.transaction ]; }; then
         start_without_submit 1
@@ -158,6 +163,7 @@ start_service() {
 }
 
 reload_service() {
+    [ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ] || return 1
     [ ! -e /etc/sponsorblocktv/restore/journal.json ] && [ ! -L /etc/sponsorblocktv/restore/journal.json ] || return 1
     [ ! -e /etc/sponsorblocktv/data/management-v2.transaction ] && [ ! -L /etc/sponsorblocktv/data/management-v2.transaction ] || return 1
     local mode="${1:-}"

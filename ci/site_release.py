@@ -341,6 +341,17 @@ def produce(previous_manifest: dict[str, Any], old_assets: Path,
 
     prior_ready = verified_prior_state(previous_state, old_rows)
     selected = reverse_safe_selection(plan, assembled, new_assets, prior_ready, admissible)
+    # A parity-qualified SBTV trio is one publication unit. Native dependency
+    # or immutability checks can still decline a candidate; then retain the
+    # whole previous trio and recompute unrelated dependency admission.
+    sbtv_group = set(assembled.get("sbtv_native_parity", []))
+    if sbtv_group and not sbtv_group.issubset({r["state_key"] for r in selected}):
+        print("DEFER SBTV publication: native trio admission incomplete", flush=True)
+        remaining = [r for r in assembled["records"] if r["state_key"] not in sbtv_group]
+        if plan.get("changed", {}).get("release_packages"):
+            remaining = []
+        selected = reverse_safe_selection(plan, {**assembled, "records": remaining},
+                                          new_assets, prior_ready, admissible)
     selected, portable_retired = sponsor_portable_migration(plan, selected, prior_ready["entries"])
     retired_assets = {n for k in portable_retired for n in previous_state["entries"][k]["assets"]}
     effective_build_id = build_id if selected else str(

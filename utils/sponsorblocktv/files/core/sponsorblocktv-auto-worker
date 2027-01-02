@@ -10,6 +10,7 @@ first_active=1
 first_attempts=0
 first_next=0
 while :; do
+    [ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ] || exit 75
     read -r up _ < /proc/uptime
     now=${up%%.*}
     # Provision a genuinely absent Core independently of the update

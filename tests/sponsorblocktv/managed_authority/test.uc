@@ -1,5 +1,6 @@
 'use strict';
 import {parse_raw} from '../../../utils/sponsorblocktv/files/ucode/lib/restore_codec.uc';
+import {VALID_CATEGORIES} from '../../../utils/sponsorblocktv/files/ucode/lib/config.uc';
 import * as A from '../../../utils/sponsorblocktv/files/ucode/lib/management_model.uc';
 import * as S from '../../../utils/sponsorblocktv/files/ucode/lib/management_storage.uc';
 import {dispatch as backup} from '../../../utils/sponsorblocktv/files/ucode/lib/management_backup.uc';
@@ -26,6 +27,17 @@ check('zero TVs: migration seeds usable profiles without starting or writing to 
  let r="config sponsorblocktv 'main'\n",c=parse_raw(r).cfg,reg=A.seed_registry(c);
  let v=A.migrate({uci_raw:r,registry_raw:reg,legacy_marker:null,policy_rows:[],authority_raw:null,cutover_marker:null},fresh),st=v.state;
  let list=A.run(st,['profiles-list'],c,null);assert(length(list.result.profiles)==2&&list.result.profiles[0].name=='Balanced'&&list.result.profiles[1].name=='Aggressive'&&length(list.result.bindings)==0&&length(v.snapshot.devices)==0,'two factory defaults only');
+});
+check('factory Aggressive all supported categories and early restoration; legacy saved profile remains unchanged',()=>{
+ let reg=json(A.seed_registry(cfg)),p=reg.profiles[0].policy,ag=reg.profiles[1].policy;
+ assert(p.segment_category_modes==join(',',map(VALID_CATEGORIES,(k)=>k+':'+(k=='sponsor'?'auto':'ignore')))&&p.early_audio_restore=='0','Balanced unchanged');
+ assert(ag.auto_mute_mode=='aggressive'&&ag.early_audio_restore=='1'&&ag.segment_category_modes==join(',',map(VALID_CATEGORIES,(k)=>k+':auto')),'factory Aggressive exactly all supported, early on');
+ let old={...p,auto_mute_mode:'aggressive',early_audio_restore:'0',minimum_skip_length:'7'};
+ reg.profiles[1].policy=old;reg.tvs[0].selected=reg.profiles[1].id;
+ let migrated=A.migrate({uci_raw:raw,registry_raw:json_dumps(reg),policy_rows:[{id,raw:null}],legacy_marker:null,authority_raw:null,cutover_marker:null},epoch).state;
+ let before=S.bytes(json(migrated.authority.registry).profiles[1]);
+ let unchanged=A.reconcile(migrated,cfg,parse_raw(raw).sections,()=>die('new row unexpected'));
+ assert(!unchanged.changed&&S.bytes(json(unchanged.state.authority.registry).profiles[1])===before&&A.project(migrated).devices[0].policy.early_audio_restore=='0','saved Aggressive untouched');
 });
 check('seed/migrate, read list while stopped, private ID binding, typed projection',()=>{
  let res=act(['profiles-list']).result;

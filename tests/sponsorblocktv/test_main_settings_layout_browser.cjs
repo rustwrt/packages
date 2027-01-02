@@ -5,7 +5,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=process.env.SBTV_TEST_PACKAGE_ROOT||path.resolve(__dirname,'../..'),res=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
 const source=fs.readFileSync(path.join(res,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(res,'sponsorblocktv/player.css'),'utf8');
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {flagRocker,decorateNativeSettings,nativeOptionFunctionHelp,actionFeedback,clearFeedback};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {flagRocker,decorateNativeSettings,nativeOptionFunctionHelp,actionFeedback,clearFeedback,deferNativeValidation,maskApiKeyWidget,setLanguage:(lang,catalog)=>{appLanguage=lang;vietnameseCatalog=catalog;}};';
 const themes=process.env.THEME_FIXTURES_DIR;assert(themes,'THEME_FIXTURES_DIR required');
 const pp=require('puppeteer-core'),read=(theme,file)=>fs.readFileSync(path.join(themes,theme,file),'utf8');
 const labels={
@@ -25,10 +25,11 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  const themeCss=theme==='vantage'?read(theme,'vantage.css'):(theme==='material'?read(theme,'custom.css'):'')+read(theme,'cascade.css').replace(/@import url\("custom.css"\);/,'');
  const shell=theme==='vantage'?'<main class="vt-main"><div id="view"></div></main>':theme==='material'?'<div class="main"><div class="main-left" style="display:none"></div><div class="main-right"><div id="maincontent"><div class="container"><main id="view"></main></div></div></div></div>':'<div id="maincontent" class="container"><main id="view"></main></div>';
  await page.setContent(`<!doctype html><html lang="${lang}" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}</body></html>`);
- const result=await page.evaluate(({factory,labels,vi,lang,theme,width,tabs})=>{
+ const result=await page.evaluate(async ({factory,labels,vi,lang,theme,width,tabs})=>{
  const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
  const t=s=>lang==='vi'?(vi[s]||s):s;
  const app=new Function('rpc','L','E',factory)({declare:()=>()=>Promise.resolve({})},{resource:s=>s},E);
+ app.setLanguage(lang,vi);
  const root=E('div',{class:'sbtv-page'},[E('div',{class:'cbi-map','data-sbtv-page':'true'},[E('section',{class:'cbi-section',id:'cbi-sponsorblocktv-sponsorblocktv'},[E('h3',{},['Settings']),E('div',{class:'cbi-tabcontainer'})])])]);
  const container=root.querySelector('.cbi-tabcontainer'),map=root.firstElementChild;
  const panes={general:E('div',{class:'cbi-tabcontainer', 'data-tab':'general'}),advanced:E('div',{class:'cbi-tabcontainer','data-tab':'advanced'})};
@@ -41,9 +42,13 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  for(const [name,[rawTitle,rawDescription]] of Object.entries(labels)){
   const title=t(rawTitle),description=t(rawDescription),isFlag=switches.has(name),cbid='cbid.sponsorblocktv.fixture.'+name;
   // Native widget's actual bound ID and data-widget-id shape.
-  const input=E('input',{id:isFlag?'cb-'+name:'widget.'+cbid,type:isFlag?'checkbox':name==='apikey'?'password':'text',class:isFlag?'':name==='apikey'?'cbi-input-password':'cbi-input-text','data-widget-id':isFlag?'widget.'+cbid:null,'aria-describedby':'fixture-existing-'+name,value:isFlag?'1':'fixture value'});
+  const input=E('input',{id:isFlag?'cb-'+name:'widget.'+cbid,type:isFlag?'checkbox':'text',class:isFlag?'':'cbi-input-text','data-widget-id':isFlag?'widget.'+cbid:null,'aria-describedby':'fixture-existing-'+name,value:isFlag?'1':'fixture value'});
   input.addEventListener('change',()=>changes++);
-  let widget=isFlag?E('div',{id:cbid,class:'cbi-checkbox'},[input,E('label',{for:input.id})]):E('div',{id:cbid},[name==='apikey'?E('div',{class:'control-group'},[input,E('button',{type:'button',class:'cbi-button cbi-button-neutral','aria-label':'Reveal/hide password'},['∗'])]):input]);
+  let widget=isFlag?E('div',{id:cbid,class:'cbi-checkbox'},[input,E('label',{for:input.id})]):E('div',{id:cbid},[input]);
+  if(!isFlag){
+   const option={option:name,renderWidget:()=>widget,parse:()=>{},triggerValidation:()=>{}};
+   app.deferNativeValidation(option);widget=await option.renderWidget('main',0,'');
+  }
   let feedback=null;
   feedback=E('div',{class:name==='_core_auto_update'?'sbtv-core-feedback':'sbtv-setting-feedback',role:'status','aria-live':'polite',style:'display:none'});
   if(isFlag)widget.append(feedback);else{const save=E('button',{class:'btn cbi-button cbi-button-save sbtv-field-save',type:'button',disabled:'disabled'},[t('Save')]);widget=E('div',{class:'sbtv-owned-input'},[E('div',{class:'sbtv-owned-input-row'},[widget,save]),feedback]);}
@@ -86,8 +91,34 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  tabBar.querySelector('[data-tab="general"] a').click();
  check(rect(apiRow.row).width===0&&rect(reportRow.row).width===0&&rect(joinRow.row).width>0,'API key and report are absent from General');
  tabBar.querySelector('[data-tab="advanced"] a').click();
- check(rect(apiRow.row).width>0&&rect(reportRow.row).width>0&&rect(joinRow.row).width===0&&apiRow.input===apiInput&&apiInput.type==='password'&&apiSave.disabled,'Advanced shows the unique masked API key and report switch with original Save controls');
+ check(rect(apiRow.row).width>0&&rect(reportRow.row).width>0&&rect(joinRow.row).width===0&&apiRow.input===apiInput&&apiInput.type==='text'&&apiInput.dataset.sbtvKeyMasked==='true'&&apiSave.disabled,'Advanced shows the unique masked API key and report switch with original Save controls');
  check(apiRow.label.textContent===t('YouTube API key'),'localized renamed API label');
+ const eye=apiRow.widget.querySelector('.control-group button');
+ check(apiInput.type==='text'&&apiInput.autocomplete==='off'&&apiInput.getAttribute('autocapitalize')==='off'&&!apiInput.spellcheck&&style(apiInput).webkitTextSecurity==='disc'&&eye.type==='button'&&eye.getAttribute('aria-pressed')==='false'&&eye.getAttribute('aria-label')===t('Show API key'),'token masked with non-password input');
+ eye.click();check(apiInput.type==='text'&&apiInput.dataset.sbtvKeyMasked==='false'&&style(apiInput).webkitTextSecurity==='none'&&eye.getAttribute('aria-pressed')==='true'&&eye.getAttribute('aria-label')===t('Hide API key')&&apiInput.value==='fixture value','reveal preserves dummy token and input identity');
+ eye.click();check(style(apiInput).webkitTextSecurity==='disc'&&eye.getAttribute('aria-pressed')==='false','remask token');
+ check(!apiInput.closest('form')&&!apiRow.widget.querySelector('input[type=password]')&&eye.type==='button'&&apiSave.type==='button','no native password or form submission semantics');
+ const originalSupports=CSS.supports, fallbackHost=E('div',{},[E('input',{type:'text',value:'dummy-only'})]);
+ document.body.append(fallbackHost);
+ try{
+   CSS.supports=()=>false;const temp=fallbackHost.querySelector('input');app.maskApiKeyWidget(temp);
+   const fallbackEye=fallbackHost.querySelector('button');
+   check(temp.type==='text'&&style(temp).visibility==='hidden'&&!fallbackHost.querySelector('.sbtv-api-key-fallback').hidden,'unsupported CSS hides plaintext by default');
+   fallbackEye.click();check(style(temp).visibility==='visible'&&fallbackHost.querySelector('.sbtv-api-key-fallback').hidden,'explicit fallback reveal');
+   fallbackEye.click();check(style(temp).visibility==='hidden','explicit fallback hide');
+ }finally{CSS.supports=originalSupports;fallbackHost.remove();}
+
+ for(const n of ['data_dir','sponsorblock_api_url','apikey']){
+   const f=rows.find(x=>x.name===n);f.input.dispatchEvent(new Event('blur'));
+   const msg=t(n==='data_dir'?'Managed TV data must stay in the current directory.':n==='apikey'?'Invalid YouTube API key':'Enter an HTTP or HTTPS base URL without credentials, query or fragment');
+   f.input.classList.add('cbi-input-invalid');f.input.setAttribute('data-tooltip',msg);f.input.setAttribute('data-tooltip-style','error');
+   f.input.dispatchEvent(new CustomEvent('validation-failure',{detail:{message:msg}}));
+   const hints=[...f.widget.querySelectorAll('[data-sbtv-native-error]')].filter(h=>!h.hidden);
+   check(hints.length===1&&hints[0].textContent===msg&&f.input.getAttribute('aria-invalid')==='true'&&!f.input.hasAttribute('data-tooltip')&&!f.input.hasAttribute('data-tooltip-style'),'one inline error and no tooltip '+n);
+   check(rect(hints[0]).top>=rect(f.input).bottom+5&&rect(hints[0]).right<=rect(f.row).right+1&&hints[0].scrollWidth<=hints[0].clientWidth+1,'inline error geometry '+n);
+   f.input.classList.remove('cbi-input-invalid');f.input.dispatchEvent(new Event('validation-success'));check(hints[0].hidden&&!f.input.hasAttribute('aria-invalid'),'valid input clears the error '+n);
+ }
+
  tabBar.querySelector('[data-tab="general"] a').click();check(rect(apiRow.row).width===0,'return General hides Advanced without replacing fields');
 
  // Bootstrap's unrelated native ? remains; the app does not globally hide it.

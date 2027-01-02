@@ -1923,7 +1923,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     font-size:0!important;display:inline-flex!important;align-items:center;justify-content:center;
     --sbtv-eye-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
 }
-.sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-name=apikey] .control-group:has(input[type=text]) > button {
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-name=apikey] .control-group:has(input[data-sbtv-key-masked=false]) > button {
     --sbtv-eye-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a16.5 16.5 0 0 1-3 4M6.4 6.4C3.6 8.5 2 12 2 12s3.6 7 10 7a10.5 10.5 0 0 0 4.6-1.1M10 10a2.8 2.8 0 0 0 4 4M2 2l20 20'/%3E%3C/svg%3E");
 }
 .sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-name=apikey] .control-group > button::after {
@@ -2069,3 +2069,8 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
         grid-template-areas:"label label" "control control";
     }
 }
+
+/* Non-password API token; fallback never renders the secret by default. */
+.sbtv-api-key-control {position:relative;}
+.sbtv-api-key-control .sbtv-api-key-fallback {position:absolute;inset-inline-start:12px;top:50%;transform:translateY(-50%);pointer-events:none;}
+.sbtv-api-key-control .sbtv-api-key-fallback[hidden] {display:none!important;}

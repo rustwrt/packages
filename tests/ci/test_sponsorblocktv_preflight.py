@@ -68,3 +68,10 @@ class SourceOnlyGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Native shell fixture for package-maintenance interruption guard.
+from test_sbtv_maintenance_gate import MaintenanceBarrier
+
+from test_sbtv_package_parity import SponsorBlockPackageParity
+
+from test_sbtv_parity_ci import ExactSBTVArtifactParity

@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Serialize native process startup with automatic activation; retain the
 # shared descriptor across exec for the lifetime of the supervised process.
+# Durable package-maintenance barrier is outside package-owned payload.
+[ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ] || { echo 'SponsorBlockTV maintenance in progress' >&2; exit 75; }
 run=/var/run/sponsorblocktv-core
 umask 077
 [ ! -L "$run" ] && mkdir -m 700 -p "$run" &&
@@ -12,6 +14,8 @@ if [ ! -e "$lock" ]; then (set -C; : > "$lock") 2>/dev/null || :; fi
 [ -f "$lock" ] && [ ! -L "$lock" ] && [ "$(stat -c '%u:%a' "$lock")" = 0:600 ] || exit 1
 exec 6>>"$lock"
 flock -s -w 5 6 || exit 75
+# Recheck after waiting for activation; a failed installer must not release a stale waiter.
+[ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ] || { echo 'SponsorBlockTV maintenance in progress' >&2; exit 75; }
 journal=/etc/sponsorblocktv/restore/journal.json
 [ ! -e "$journal" ] && [ ! -L "$journal" ] || { echo "SponsorBlockTV restore recovery required" >&2; exit 75; }
 /usr/sbin/sponsorblocktv-core ready || { echo 'SponsorBlockTV Core unavailable' >&2; exit 1; }
@@ -65,5 +69,6 @@ if [ "$#" = 1 ]; then
             fi;;
     esac
 fi
+[ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ] || { echo 'SponsorBlockTV maintenance in progress' >&2; exit 75; }
 export OPENSSL_CONF=/dev/null
 exec /usr/lib/sponsorblocktv-core/current/sponsorblocktv-engine "$@"

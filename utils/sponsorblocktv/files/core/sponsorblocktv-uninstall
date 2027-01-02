@@ -26,6 +26,7 @@ lock_exclusive() {
 }
 case "${1:-}" in
  stage)
+      [ ! -e /etc/sponsorblocktv/maintenance.lock ] && [ ! -L /etc/sponsorblocktv/maintenance.lock ] || exit 75
     # Copy this reviewed helper to volatile private storage before removal.
     [ -x "$MANAGER" ] && [ -x "$INIT" ] || exit 1
     if [ ! -e "$MARK" ]; then mkdir -m 700 "$MARK"; fi

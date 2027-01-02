@@ -9,6 +9,6 @@ Gói phần mềm cho OpenWrt 25.12, phát hành qua feed APK và IPK có chữ 
 ## Dự án
 
 - [WARP](net/warp/) — Tích hợp Cloudflare WARP.
-- [SponsorBlockTV](utils/sponsorblocktv/) — Bỏ qua các đoạn video YouTube TV.
+- [SponsorBlockTV](utils/sponsorblocktv/) — Bỏ qua các đoạn video YouTube TV. [Core độc lập](utils/sponsorblocktv/CORE-HANDOFF.md).
 
-Xem [tài liệu build](https://rustwrt.pages.dev/vi/docs/), mã nguồn từng dự án và [tài liệu phát hành tự động](docs/CI-CD.md).
+Xem [tài liệu build](https://rustwrt.pages.dev/vi/docs/), mã nguồn từng dự án [tài liệu phát hành tự động](docs/CI-CD.md) và [chính sách kho gói](docs/BINARY-REPOSITORY.md).

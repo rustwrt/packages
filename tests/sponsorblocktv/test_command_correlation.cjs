@@ -70,11 +70,12 @@ async function run(responses,{action='pause',device=id,legacyResult={accepted:tr
  for(const op of ['dry-run-start','dry-run-stop','dry-run-status'])for(const group of ['read','write'])assert.equal(acl[group].file['/usr/sbin/sponsorblocktv-command '+op+' *'],undefined);
  assert.equal(acl.read.file['/usr/sbin/sponsorblocktv-command *'],undefined);
  assert.equal(acl.write.file['/usr/sbin/sponsorblocktv-command *'],undefined);
- assert(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8').includes('sponsorblocktv (>=0.2.0-r43)'));
+ assert(fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8').includes('sponsorblocktv (>=1.0.0-r1)'));
  const viRecipe=fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/Makefile'),'utf8');
  const uiRecipe=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/Makefile'),'utf8');
- const minUi=viRecipe.match(/luci-app-sponsorblocktv \(>=0\.2\.0-r(\d+)\)/);
+ const minUi=viRecipe.match(/luci-app-sponsorblocktv \(>=([\d.]+-r\d+)\)/);
+ const currentVersion=uiRecipe.match(/^PKG_VERSION:=([\d.]+)$/m);
  const currentUi=uiRecipe.match(/^PKG_RELEASE:=(\d+)$/m);
- assert(minUi&&currentUi&&Number(minUi[1])>=39&&Number(currentUi[1])>=Number(minUi[1]));
+ assert(minUi&&currentVersion&&currentUi&&minUi[1]===currentVersion[1]+'-r'+currentUi[1]);
  console.log('PASS exact command ticket, stale/other-tab/cross-device, timeout, no-ticket, malformed, one legacy fallback, typed ACL and version guards');
 })().catch(e=>{console.error(e);process.exitCode=1});

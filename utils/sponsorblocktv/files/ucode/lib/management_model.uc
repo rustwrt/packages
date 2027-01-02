@@ -164,7 +164,7 @@ function seed_registry(cfg,sections){
  let p=balanced_policy();
  // New bootstrap only. Historic ID 3 remains reserved; existing registries
  // have no per-profile provenance, so never delete a legacy or edited row.
- let ps=[{id:BALANCED_ID,name:'Balanced',policy:p},{id:sprintf('%032x',2),name:'Aggressive',policy:{...p,auto_mute_mode:'aggressive'}}];
+ let ps=[{id:BALANCED_ID,name:'Balanced',policy:p},{id:sprintf('%032x',2),name:'Aggressive',policy:{...p,auto_mute_mode:'aggressive',early_audio_restore:'1',segment_category_modes:join(',',map(VALID_CATEGORIES,(k)=>k+':auto'))}}];
  let reg={schema:1,templates_seeded:true,revision:0,profiles:ps,tvs:[]};
  reg.tvs=map(cfg.devices,(d)=>new_row(reg,cfg,d,sections));
  return json_dumps(reg);

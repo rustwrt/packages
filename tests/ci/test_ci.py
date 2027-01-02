@@ -45,7 +45,16 @@ class SponsorBlockTVSdkTests(unittest.TestCase):
                 (sdk / ".config").touch()
                 (sdk / "Makefile").write_bytes(b"ifneq ($(OPENWRT_BUILD),1)\nelse\n  include rules.mk\n  include package/Makefile\nendif\n")
                 (sdk / "tmp").mkdir()
-                (sdk / "tmp/.packageinfo").write_text(f"Package: {name}\nVersion: 1-r1\n")
+                if name in build_sdk.SBTV_PACKAGE_NAMES:
+                    from test_sbtv_package_parity import fixtures
+                    sample = next(x for x in fixtures("ipk") if x["name"] == name)
+                    version = {"sponsorblocktv":"1.0.0-r1","luci-app-sponsorblocktv":"1.0.0-r1","luci-i18n-sponsorblocktv-vi":"1.0.0-r1"}[name]
+                    sample["control"]["Version"] = version
+                    inspection = {"fields":sample["control"],"files":sample["payload_files"],"payload_manifest":sample["payload_manifest"]}
+                else:
+                    version = "1-r1"
+                    inspection = {"fields":{"Package":name,"Version":version,"Architecture":"all"}}
+                (sdk / "tmp/.packageinfo").write_text(f"Package: {name}\nVersion: {version}\n")
                 asset = directory / "mock.ipk"
                 asset.write_bytes(b"mock")
                 prebuilt = directory / "prebuilt"
@@ -60,14 +69,14 @@ class SponsorBlockTVSdkTests(unittest.TestCase):
                     mock.patch.object(build_sdk, "prepare_sdk_mode") as prepare,
                     mock.patch.object(build_sdk, "live") as live,
                     mock.patch.object(build_sdk, "apk_tool", return_value=None),
-                    mock.patch.object(build_sdk, "collect_package", return_value=(asset, {"fields": {"Package": name, "Version": "1-r1", "Architecture": "all"}})) as collect,
+                    mock.patch.object(build_sdk, "collect_package", return_value=(asset, inspection)) as collect,
                 ):
                     events = mock.Mock()
                     events.attach_mock(live, "live")
                     events.attach_mock(prepare, "prepare")
                     result = build_sdk.build(entry, ROOT, directory / "output")
                 self.assertEqual([item["name"] for item in result["built"]], [name])
-                collect.assert_called_once_with(sdk, name, "ipk", "all", "1-r1", {}, None)
+                collect.assert_called_once_with(sdk, name, "ipk", "all", version, {}, None)
                 commands = [call.args[0] for call in live.call_args_list]
                 extras = [cmd[-1] for cmd in commands if cmd[:4] == ["./scripts/feeds", "install", "-p", "packages"]]
                 self.assertEqual(extras, [])

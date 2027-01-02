@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Author: Khải Phan
 #
 # SponsorBlockTV for OpenWrt
 #
@@ -15,11 +16,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sponsorblocktv
 PKG_VERSION:=$(strip $(shell cat $(SPONSORBLOCKTV_PACKAGE_DIR)/VERSION))
-PKG_RELEASE:=43
+PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE.md
-PKG_MAINTAINER:=Kháº£i Phan
+PKG_MAINTAINER:=Khải Phan
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 # Architecture-independent manager only; Core binaries are fetched separately.
@@ -45,7 +46,7 @@ endef
 
 define Package/sponsorblocktv/description
   Skips ads and selected segments, mutes ads, restores audio, and controls paired TVs.
-  Author (OpenWrt edition): Kháº£i Phan.
+  Author (OpenWrt edition): Khải Phan.
 endef
 
 define Build/Prepare
@@ -262,3 +263,8 @@ exit 0
 endef
 
 $(eval $(call BuildPackage,sponsorblocktv))
+# OpenWrt 25.12.6 only emits CONFLICTS in IPK control. APK-native
+# negative dependencies are added to the final metadata, not the SDK graph.
+ifeq ($(CONFIG_USE_APK),y)
+  Package/sponsorblocktv/DEPENDS += $(comma) !sponsorblock$(comma) !isponsorblocktv
+endif

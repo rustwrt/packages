@@ -5,7 +5,8 @@ const root=process.env.SBTV_TEST_PACKAGE_ROOT||path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
 const tabs=Object.fromEntries([...source.matchAll(/s\.taboption\('([^']+)',\s*form\.(?:Value|Flag),\s*'([^']+)'/g)].map(m=>[m[2],m[1]]));
 assert.equal(tabs.apikey,'advanced');assert.equal(tabs.skip_count_tracking,'advanced');
-const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV mutations.'),source.indexOf('// END package-scoped config'));
+const native=source.slice(source.indexOf('function maskApiKeyWidget('),source.indexOf('function deferSectionValidation('));
+const block=native+'\n'+source.slice(source.indexOf('// BEGIN package-scoped settings and TV mutations.'),source.indexOf('// END package-scoped config'));
 (async()=>{
  const browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});
  try{
@@ -27,7 +28,7 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
    }};
    const E=(tag,attrs={},children=[])=>{const n=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(typeof v==='function')n.addEventListener(k,v);else n.setAttribute(k,v);}for(const child of children)n.append(child);return n;};
    const api=new Function('fs','uci','globalProfileId','refreshEnableButton','tr','pairCommitBusy','dashboardInitializing','sbtvCoreReady','E','actionFeedback','clearFeedback',
-       block+'\nreturn {readOwnedConfig,installOwnedSetting,ownedMutate,checkOwnedWriteAccess,dirty:()=>ownedDirtyFields.size,busy:()=>ownedConfigBusy,get:()=>ownedConfig};')
+       block+'\nreturn {readOwnedConfig,installOwnedSetting,deferNativeValidation,ownedMutate,checkOwnedWriteAccess,dirty:()=>ownedDirtyFields.size,busy:()=>ownedConfigBusy,get:()=>ownedConfig};')
     (rpc,uci,x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x),()=>{},x=>x,false,false,true,E,(n,text,tone)=>{n.textContent=text;feedback.push({text,tone});},n=>{n.textContent='';});
    const check=(cond,msg)=>{if(!cond)throw Error(msg);};
    check(await api.checkOwnedWriteAccess(async()=>true),'typed write access');await api.readOwnedConfig();
@@ -35,12 +36,17 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
    document.querySelector('#settings').append(panes.general,panes.advanced);
    const chooseTab=name=>{for(const k of Object.keys(panes))panes[k].hidden=k!==name;};
    async function widget(key,type){
-    const input=E('input',{type,id:key}),host=E('div',{class:type==='checkbox'?'sbtv-native-flag':''},[input]);
-    const option={option:key,title:key,readonly:false,map:{readonly:false},renderWidget:(_s,_i,value)=>{if(type==='checkbox')input.checked=value==='1';else input.value=value;return host;},validate:(_s,v)=>key==='join_name'&&v==='bad'?'invalid':true,parse:()=>{throw Error('native parse forbidden');}};
+    const input=E('input',{type,id:key,class:type==='checkbox'?'':'cbi-input-text'}),host=E('div',{class:type==='checkbox'?'sbtv-native-flag':''},[input]);
+    const option={option:key,title:key,readonly:false,map:{readonly:false},renderWidget:(_s,_i,value)=>{if(type==='checkbox')input.checked=value==='1';else input.value=value;return host;},validate:(_s,v)=>key==='join_name'&&v==='bad'?'invalid':key==='data_dir'&&v!==settings.data_dir?'Managed TV data must stay in the current directory.':key==='sponsorblock_api_url'&&v==='bad'?'Invalid URL':true,parse:()=>{throw Error('native parse forbidden');}};
+    if(type!=='checkbox'){
+     option.triggerValidation=()=>{const err=option.validate('main',input.value);if(err===true){input.classList.remove('cbi-input-invalid');input.dispatchEvent(new Event('validation-success'));}else{input.classList.add('cbi-input-invalid');input.setAttribute('data-tooltip',err);input.setAttribute('data-tooltip-style','error');input.dispatchEvent(new CustomEvent('validation-failure',{detail:{message:err}}));}};
+     input.addEventListener('blur',option.triggerValidation);
+     api.deferNativeValidation(option);
+    }
     api.installOwnedSetting(option);panes[tabs[key]].append(await option.renderWidget('main',0,''));
     await option.parse();return input;
    }
-   const debug=await widget('debug','checkbox'),name=await widget('join_name','text'),key=await widget('apikey','password');
+   const debug=await widget('debug','checkbox'),name=await widget('join_name','text'),key=await widget('apikey','text');
    const wait=async()=>{for(let i=0;i<100&&api.busy();i++)await new Promise(r=>setTimeout(r,10));await new Promise(r=>setTimeout(r,10));check(!api.busy(),'operation settled');};
    const edit=(el,v)=>{el.focus();el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));};
    const blur=el=>{el.blur();};
@@ -52,10 +58,10 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
    button(name).click();check(button(name).disabled,'Save disabled pending');await wait();check(calls.length===2&&committed.settings.join_name==='AB'&&api.dirty()===0&&button(name).disabled&&feedback.every(f=>f.tone!=='success'),'explicit click quietly saves once');
    edit(name,'local stale draft');committed={...committed,revision:rev((++seq).toString(16)),settings:{...committed.settings,join_name:'external'}};await api.readOwnedConfig();
    check(name.value==='local stale draft'&&!button(name).disabled,'read preserves dirty field');button(name).click();await wait();check(calls.length===2&&name.value==='external'&&committed.settings.join_name==='external'&&feedback.at(-1).tone==='error','stale draft rejected and reconciled');
-   edit(name,'bad');blur(name);await wait();check(calls.length===2&&button(name).disabled,'invalid input not committed');enter(name);check(calls.length===2&&feedback.at(-1).text==='invalid','invalid Enter reports reason');
+   edit(name,'bad');blur(name);await wait();check(calls.length===2&&button(name).disabled,'invalid input not committed');enter(name);check(calls.length===2&&name._sbtvInlineError.textContent==='invalid'&&!name._sbtvInlineError.hidden&&!name.hasAttribute('data-tooltip'),'invalid Enter keeps one inline reason');
    name.focus();name.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(name.value==='external'&&api.dirty()===0&&button(name).disabled,'Escape discards invalid draft');
    edit(name,'temporary');edit(name,'external');check(api.dirty()===0&&button(name).disabled,'reverting text disables Save');
-   key.type='text';key.type='password';check(calls.length===2,'password visibility never commits');
+   const eye=key.parentNode.querySelector('button');eye.click();eye.click();check(calls.length===2&&key.type==='text'&&key.dataset.sbtvKeyMasked==='true','key visibility never commits');
    mode='timeout';edit(name,'confirmed after lost reply');enter(name);await wait();check(calls.length===3&&name.value===committed.settings.join_name&&name.value==='confirmed after lost reply'&&feedback.at(-1).tone==='error','timeout readback, never replay');
    mode='ok';
    check(!Object.hasOwn(tabs,'prefetch_video_metadata'),'retired option is not registered');
@@ -82,9 +88,14 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
    mode='ok';button(name).click();await wait();check(calls.length===9&&committed.settings.join_name==='retry draft'&&button(name).disabled&&api.dirty()===0,'explicit retry saves draft once');
    const report=await widget('skip_count_tracking','checkbox');chooseTab('advanced');edit(key,'tab-preserved-key');chooseTab('general');await api.readOwnedConfig();await wait();
    check(calls.length===9&&key.value==='tab-preserved-key'&&api.dirty()===1&&!button(key).disabled&&panes.advanced.hidden,'tab switch leaves key draft intact, no write on blur/poll');
-   chooseTab('advanced');check(key.type==='password'&&!button(key).disabled&&key.value==='tab-preserved-key','return Advanced same masked draft and Save');
+   chooseTab('advanced');check(key.type==='text'&&key.dataset.sbtvKeyMasked==='true'&&!button(key).disabled&&key.value==='tab-preserved-key','return Advanced same masked draft and Save');
    report.click();await wait();check(calls.length===10&&committed.settings.skip_count_tracking==='0'&&!report.checked&&key.value==='tab-preserved-key'&&!button(key).disabled,'report switch silently persists without deleting API draft');
    button(key).click();await wait();check(calls.length===11&&committed.settings.apikey==='tab-preserved-key'&&button(key).disabled&&api.dirty()===0,'explicit key Save after tab switch');
+   const dir=await widget('data_dir','text'),url=await widget('sponsorblock_api_url','text');
+   for(const [field,value,msg] of [[dir,'/tmp/invalid','Managed TV data must stay in the current directory.'],[url,'bad','Invalid URL']]){
+    edit(field,value);blur(field);await wait();enter(field);check(button(field).disabled&&field._sbtvInlineError.textContent===msg&&!field._sbtvInlineError.hidden&&!field.hasAttribute('data-tooltip')&&calls.length===11,'invalid field stays inline and never writes');
+    field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(field._sbtvInlineError.hidden&&button(field).disabled,'Escape clears invalid field');
+   }
    check(feedback.every(f=>f.tone!=='success')&&uci.state.changes.network===unrelated.network&&uci.state.values.network.main,'no redundant success banners and unrelated cache untouched');
    return {requests:calls.length,dirty:api.dirty(),cases:31};
   },{block,tabs});

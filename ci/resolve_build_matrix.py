@@ -37,6 +37,7 @@ BUILD_PIPELINE_INPUTS = (
     "ci/discover_architectures.py",
     "ci/discover_packages.py",
     "ci/package_formats.py",
+    "ci/sbtv_package_parity.py",
     "ci/common.py",
     "ci/targets.json",
     "ci/verify_packages.py",

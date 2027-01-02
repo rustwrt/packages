@@ -29,6 +29,13 @@ const named=node=>find(node,e=>e.tag==='input'&&e.attrs['aria-label']==='Profile
 const modal=()=>{assert(currentModal);return currentModal.node;};
 const template=create.globalProfileTemplates();
 assert.deepEqual(template.map(t=>t.label),['Balanced','Aggressive']);
+const expectedCategories=['sponsor','selfpromo','intro','outro','music_offtopic','interaction','exclusive_access','preview','filler','hook'];
+assert.equal(template[0].policy.segment_category_modes,expectedCategories.map(k=>k+':'+(k==='sponsor'?'auto':'ignore')).join(','));
+assert.equal(template[0].policy.early_audio_restore,'0');
+assert.equal(template[1].policy.segment_category_modes,expectedCategories.map(k=>k+':auto').join(','));
+assert.equal(template[1].policy.early_audio_restore,'1');
+assert.equal(template[1].policy.auto_mute_mode,'aggressive');
+
 assert.equal(create.globalProfilePolicy({...template[0].policy,controller_mode:'passive'}).controller_mode,'passive');
 const makeId=n=>n.toString(16).padStart(32,'0'), EPOCH='a'.repeat(32), revision=()=>EPOCH+':'+String(rev);
 const p1=makeId(1),p2=makeId(2);

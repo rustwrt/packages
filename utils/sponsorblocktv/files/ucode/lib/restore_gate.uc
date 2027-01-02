@@ -52,12 +52,13 @@ function uci_clean(){
     return out!=null&&length(out)==0;
 }
 function journal_pending(){return absent('/etc/sponsorblocktv/restore/journal.json')!=null;}
-function writer_enter(){let f=acquire(CONFIG);try{if(journal_pending())die('Recovery required');return f;}catch(e){f.close();die('Recovery required');}}
+function maintenance_pending(){return absent('/etc/sponsorblocktv/maintenance.lock')!=null;}
+function writer_enter(){if(maintenance_pending())die('Maintenance in progress');let f=acquire(CONFIG);try{if(journal_pending())die('Recovery required');if(maintenance_pending())die('Maintenance in progress');return f;}catch(e){f.close();die(e.message==='Maintenance in progress'?'Maintenance in progress':'Recovery required');}}
 function production_gate(writers_ready){
     // This is a trusted internal integration assertion, never a user flag.
     // Until all app config writers and startup honor CONFIG + journal,
     // orchestrating root command MUST pass false and restore remains disabled.
-    if(writers_ready!==true||fs.stat('/proc/self')?.uid!=0||!service_absent()||!uci_clean())die('Restore unavailable');
+    if(maintenance_pending()||writers_ready!==true||fs.stat('/proc/self')?.uid!=0||!service_absent()||!uci_clean())die('Restore unavailable');
     let locks=[],active=false;
     function release(){active=false;for(let f in reverse(locks))f.close();locks=[];}
     try{
@@ -67,15 +68,15 @@ function production_gate(writers_ready){
         if(s==null){if(!fs.mkdir(RUN,448))die('Restore gate unavailable');s=absent(RUN);}
         if(s==null||s.type!='directory'||s.uid!=0||s.mode!=448)die('Restore gate unavailable');
         push(locks,acquire(ACTIVATION));push(locks,acquire(CONFIG));
-        if(!service_absent()||!uci_clean())die('Restore unavailable');
+        if(!service_absent()||!uci_clean()||maintenance_pending())die('Restore unavailable');
         active=true;
     }catch(e){release();die('Restore unavailable');}
     return {writers_ready:true,locked:()=>active,
-        confirm_absent:()=>active&&service_absent()&&uci_clean(),release};
+        confirm_absent:()=>active&&service_absent()&&uci_clean()&&!maintenance_pending(),release};
 }
 function stopped_policy_enter(){
     // Only a sidecar write, not a generic restore / UCI mutation.
-    if(fs.stat('/proc/self')?.uid!=0||!service_absent()||!uci_clean())die('TV service changed; reopen settings');
+    if(maintenance_pending()||fs.stat('/proc/self')?.uid!=0||!service_absent()||!uci_clean())die('TV service changed; reopen settings');
     let locks=[];
     function release(){for(let f in reverse(locks))f.close();locks=[];}
     try{
@@ -88,7 +89,7 @@ function stopped_policy_enter(){
         // policy and retains that descriptor across exec. Exclusive lock
         // therefore fences a concurrent engine start, even if procd changes.
         push(locks,acquire(ACTIVATION));push(locks,acquire(CONFIG));
-        if(!service_absent()||!uci_clean()||journal_pending())die('TV service changed; reopen settings');
+        if(!service_absent()||!uci_clean()||journal_pending()||maintenance_pending())die('TV service changed; reopen settings');
         return {close:release};
     }catch(e){release();die('TV service changed; reopen settings');}
 }

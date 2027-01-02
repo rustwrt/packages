@@ -1,4 +1,6 @@
-# SDK kmod reduction: offline configuration proof (not enabled)
+# SDK kmod reduction: qualification history
+
+> Historical experimental and rollout record. The initial sections describe the pre-production experiment; see Production rollout v1 below for subsequent qualification and `ci/sdk_kmod_policy.py` for current implementation.
 
 The official 25.12.6 Octeon SDK has 1,054 `PACKAGE_kmod-*` hidden `default m` declarations and 27 fixed `y` selections. Explicit `n` alone does not override those hidden defaults. The SDK `include/toplevel.mk` also defaults `IGNORE_PACKAGES = linux`, so generated Kconfig omits the Linux kmod definitions and their ordinary `select` edges. Merely removing the hidden defaults is unsafe (the tested WARP config lost real transitive dependencies).
 

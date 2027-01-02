@@ -31,4 +31,13 @@ The installer must identify `/etc/openwrt_release`, `opkg`/`apk`, architecture, 
 
 ## Repository roles
 
-Public package sources live in `net/`, `luci/` and `utils/`. Local-only development trees under `development/` are not published from this repository. `repository/config` stores policy; `scripts/compatibility` detects targets; `scripts/repository` handles index/sign/publish; `scripts/installer` contains onboarding; `tests/repository` validates feeds.
+Public package sources live in `net/`, `luci/` and `utils/`. Local-only development trees under `development/` are not published from this repository. `repository/config` stores policy; `scripts/compatibility` detects targets; `ci/` handles native builds, index/sign/publish; `tests/ci/` validates CI and feed handling.
+
+## Keys and release metadata / Khóa và metadata phát hành
+
+- Public verification keys only. Verify fingerprints before trusting a feed. Never commit private keys.
+- Publish generated indexes and manifests as verified release assets or CI artifacts, not source files.
+- Chỉ lưu khóa xác minh công khai. Kiểm tra fingerprint trước khi tin cậy feed. Không commit khóa riêng tư.
+- Phát hành index và manifest tự động dưới dạng asset đã xác minh hoặc artifact CI, không lưu trong mã nguồn.
+
+The build and publication jobs create the required output directories in their temporary workspaces; there is no need to keep empty keys or metadata directories in Git. See [CI/CD](CI-CD.md).

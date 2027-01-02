@@ -21,6 +21,7 @@ from common import load_json, save_json
 from discover_packages import discover
 from resolve_build_matrix import build_pipeline_fingerprint, package_fingerprint, state_key
 from publisher_trigger import REPO, SHA
+from sbtv_package_parity import NAMES as SBTV_NAMES, compare as sbtv_compare, recipe_expectations
 
 IDENTITY = ('track', 'firmware', 'manager', 'format', 'architecture', 'sdk_sha256', 'abi_family')
 
@@ -142,6 +143,36 @@ def filter_assembly(plan,assembly,eligible,stale):
     return {**assembly,'records':rows}
 
 
+def gate_sbtv_publication(plan, assembly, latest_root):
+    """Only complete fresh source-plan native trio may replace stable SBTV.
+
+    The caller already verifies artifact run/source identity, bytes, and
+    fingerprints. Reuse those records, never download more artifacts. Missing
+    or noncanonical candidates preserve existing stable SBTV and do not block
+    unrelated automatic publication.
+    """
+    rows = assembly["records"]
+    sbtv = [r for r in rows if r["name"] in SBTV_NAMES]
+    if not sbtv:
+        return assembly
+    try:
+        if any(r.get("abi_assembly") != "split" for r in sbtv):
+            raise ValueError("SBTV candidate repacked after native inspection")
+        counts = sbtv_compare([r for r in sbtv if r["format"] == "ipk"],
+                              [r for r in sbtv if r["format"] == "apk"],
+                              recipe_expectations(latest_root))
+        if len(sbtv) != 6:
+            raise ValueError("unexpected SBTV candidate count")
+        print("SBTV publication parity PASS", counts, flush=True)
+        return {**assembly, "sbtv_native_parity": sorted(r["state_key"] for r in sbtv)}
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        print("DEFER SBTV publication: complete native trio parity required:", exc, flush=True)
+        remaining = [r for r in rows if r["name"] not in SBTV_NAMES]
+        if plan.get("changed", {}).get("release_packages"):
+            remaining = []  # explicit authorized release remains atomic
+        return {**assembly, "records": remaining}
+
+
 def changed_keys(previous,staged,plan):
     """Detect actual newly staged payload/state identity changes, not path migration."""
     old=previous['build_state']['entries'];new=staged['build_state']['entries']
@@ -190,7 +221,7 @@ def main():
             eligible,stale=fresh_targets(plan,tree,config_changed=config_changed)
             if current_head(args.repo)!=head:
                 continue
-            filtered=filter_assembly(plan,assembly,eligible,stale)
+            filtered=gate_sbtv_publication(plan,filter_assembly(plan,assembly,eligible,stale),tree)
             save_json(args.output,filtered)
             save_json(args.evidence,{'source_sha':args.source_sha,'observed_main':head,'eligible':sorted(eligible),'stale':stale})
             print('Fresh assembled candidates',len(filtered['records']),'of',len(assembly['records']),flush=True)

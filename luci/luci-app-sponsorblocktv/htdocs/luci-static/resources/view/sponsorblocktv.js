@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=402',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=405',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -1107,13 +1107,6 @@ function decorateNativeSettings(root){
         row.setAttribute('data-sbtv-setting',kind);control.classList.add('sbtv-native-setting-control');
         const feedback=control.querySelector('.sbtv-setting-feedback');
         if(feedback)field.appendChild(feedback);
-        if(name==='apikey'&&typeof input.type==='string'){
-            const reveal=control.querySelector('.control-group > button');
-            if(reveal){
-                const updateReveal=()=>{const label=tr(input.type==='password'?'Show API key':'Hide API key');reveal.setAttribute('aria-label',label);reveal.setAttribute('title',label);};
-                reveal.addEventListener('click',()=>Promise.resolve().then(updateReveal));updateReveal();
-            }
-        }
         if(description){
             decoratePlainFunctionHelp(description,'sbtv-native-setting-description');
             if(!description.id&&row.id)description.id=row.id+'-description';
@@ -1379,7 +1372,7 @@ function globalProfileTemplates() {
         auto_play:'1',skip_sponsorblock:'1',segment_category_modes:globalProfileEncode(modes),minimum_skip_length:'1'};
     return [
         {key:'balanced',label:tr('Balanced'),policy:{...base}},
-        {key:'aggressive',label:tr('Aggressive'),policy:{...base,controller_mode:'cooperative',auto_mute_mode:'aggressive'}}
+        {key:'aggressive',label:tr('Aggressive'),policy:{...base,controller_mode:'cooperative',auto_mute_mode:'aggressive',early_audio_restore:'1',segment_category_modes:globalProfileEncode(Object.fromEntries(globalProfileCategories.map(c=>[c[0],'auto'])))}}
     ];
 }
 function globalProfileObservedRevision(devices) {
@@ -3814,8 +3807,8 @@ async function readComponentVersions(){
 function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
-    if(!versionAtLeast(versions.luci,'0.2.0-r71'))return 'luci';
-    if(!versionAtLeast(versions.backend,'0.2.0-r43'))return 'backend';
+    if(!versionAtLeast(versions.luci,'1.0.0-r1'))return 'luci';
+    if(!versionAtLeast(versions.backend,'1.0.0-r1'))return 'backend';
     return 'compatible';
 }
 var coreStates={
@@ -4149,7 +4142,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
         coreAutoSuccessVersion=coreVersion(value);coreAutoSuccessUntil=Date.now()+10000;
     }
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r43 or newer required',luci:'LuCI App 0.2.0-r71 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 1.0.0-r1 or newer required',luci:'LuCI App 1.0.0-r1 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
         coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
@@ -4590,6 +4583,33 @@ function lockDeviceModal(locked) {
 // Validate only the active method, after blur or a submission attempt.
 // Keep LuCI's native validation and parse rules, but defer visual errors
 // until blur or save. These per-option wrappers are copied into native modals.
+// API tokens are not account passwords. Keep the native Textfield binding,
+// but never expose a password-type input or password-manager form semantics.
+function maskApiKeyWidget(input){
+    input.type='text';
+    input.setAttribute('autocomplete','off');
+    input.setAttribute('autocapitalize','off');
+    input.setAttribute('spellcheck','false');
+    const group=E('div',{class:'control-group sbtv-api-key-control'});
+    const button=E('button',{type:'button',class:'cbi-button cbi-button-neutral','aria-controls':input.id||''});
+    const fallback=E('span',{class:'sbtv-api-key-fallback','aria-hidden':'true',hidden:true},['\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022']);
+    const supported=typeof CSS!=='undefined'&&CSS.supports('-webkit-text-security','disc');
+    let masked=true;
+    function update(){
+        const label=tr(masked?'Show API key':'Hide API key');
+        input.dataset.sbtvKeyMasked=String(masked);
+        input.style.webkitTextSecurity=masked&&supported?'disc':'none';
+        input.style.visibility=masked&&!supported?'hidden':'';
+        fallback.hidden=!(masked&&!supported);
+        button.setAttribute('aria-label',label);
+        button.setAttribute('title',label);
+        button.setAttribute('aria-pressed',String(!masked));
+    }
+    input.parentNode.insertBefore(group,input);
+    group.append(input,fallback,button);
+    button.addEventListener('click',()=>{masked=!masked;update();});
+    update();
+}
 function deferNativeValidation(option) {
     if(typeof option.renderWidget!=='function' || typeof option.parse!=='function')return;
     var render=option.renderWidget, parse=option.parse;
@@ -4607,6 +4627,7 @@ function deferNativeValidation(option) {
                 container.appendChild(node);
             }
             fields.forEach(function(field){
+                if(self.option==='apikey')maskApiKeyWidget(field);
                 var required=self.rmempty===false && !self.optional;
                 field.setAttribute('data-sbtv-native-validation','true');
                 if(required)field.setAttribute('aria-required','true');
@@ -4622,19 +4643,24 @@ function deferNativeValidation(option) {
                     field.setAttribute('aria-describedby',(described?described+' ':'')+hint.id);
                 }
                 container.appendChild(hint);
+                field._sbtvInlineError=hint;
+                function clearNativeTooltip(){
+                    if(field.getAttribute('data-tooltip-style')==='error'){
+                        field.removeAttribute('data-tooltip');
+                        field.removeAttribute('data-tooltip-style');
+                    }
+                }
                 function showError(message){
+                    clearNativeTooltip();
                     hint.textContent=message||'';
                     hint.hidden=!message;
                     if(message)field.setAttribute('aria-invalid','true');
                     else field.removeAttribute('aria-invalid');
                 }
+                field._sbtvShowInlineError=showError;
                 function updateError(ev){
                     if(!field._sbtvNativeTouched){
                         field.classList.remove('cbi-input-invalid');
-                        if(field.getAttribute('data-tooltip-style')==='error'){
-                            field.removeAttribute('data-tooltip');
-                            field.removeAttribute('data-tooltip-style');
-                        }
                         showError('');
                         return;
                     }
@@ -4648,7 +4674,7 @@ function deferNativeValidation(option) {
                     }
                     var message=required && !String(field.value||'').trim()
                         ?tr('This field is required.')
-                        :((ev && ev.detail && ev.detail.message)||field.getAttribute('data-tooltip')||tr('Invalid value.'));
+                        :((ev && ev.detail && ev.detail.message)||field.getAttribute('data-tooltip')||hint.textContent||tr('Invalid value.'));
                     showError(message);
                 }
                 field.addEventListener('validation-failure',updateError);
@@ -5732,14 +5758,21 @@ function installOwnedSetting(option){
             const valid=()=>validation()===true&&input.checkValidity()&&!input.classList.contains('cbi-input-invalid');
             const save=flag?null:E('button',{type:'button',class:'btn cbi-button cbi-button-save sbtv-field-save','aria-label':tr('Save')+' '+(owner.title||key)},[tr('Save')]);
             entry.refreshSave=()=>{if(save)save.disabled=input.disabled||entry.composing||!ownedConfig||!ownedDirtyFields.has(input)||valueNow()===ownedConfig.settings[key]||!valid();};
-            const restore=()=>{entry.draftRevision=null;entry.draftBaseline=null;ownedDirtyFields.delete(input);syncOwnedWidgets();};
+            const restore=()=>{entry.draftRevision=null;entry.draftBaseline=null;ownedDirtyFields.delete(input);syncOwnedWidgets();if(input._sbtvShowInlineError&&typeof owner.triggerValidation==='function')owner.triggerValidation(section);};
             const submit=async()=>{
                 if(!input.isConnected||input.disabled||readonly||!ownedConfig||ownedConfigBusy||entry.composing)return;
                 const revision=flag?ownedConfig.revision:entry.draftRevision||ownedConfig.revision,val=valueNow();
                 if(val===ownedConfig.settings[key]){restore();return;}
                 const error=validation();
                 if(error!==true||!input.checkValidity()||input.classList.contains('cbi-input-invalid')){
-                    actionFeedback(status,typeof error==='string'?error:tr('Check the value and try again.'),'error',true);return;
+                    const message=typeof error==='string'?error:tr('Check the value and try again.');
+                    if(input._sbtvShowInlineError){
+                        clearFeedback(status);
+                        input._sbtvNativeTouched=true;
+                        if(typeof owner.triggerValidation==='function')owner.triggerValidation(section);
+                        if(input._sbtvInlineError.hidden)input._sbtvShowInlineError(message);
+                    }else actionFeedback(status,message,'error',true);
+                    return;
                 }
                 clearFeedback(status);
                 const result=await ownedMutate('config-set',[key,val],revision);
@@ -5758,10 +5791,13 @@ function installOwnedSetting(option){
                     if(entry.draftRevision===null){entry.draftRevision=ownedConfig.revision;entry.draftBaseline=ownedConfig.settings[key];}
                     if(valueNow()===entry.draftBaseline){entry.draftRevision=null;entry.draftBaseline=null;ownedDirtyFields.delete(input);if(valueNow()!==ownedConfig.settings[key])syncOwnedWidgets();}
                     else ownedDirtyFields.add(input);
+                    if(input._sbtvInlineError&&!input._sbtvInlineError.hidden)clearFeedback(status);
                     entry.refreshSave();
                 };
                 input.addEventListener('input',edited);
                 input.addEventListener('change',edited);
+                input.addEventListener('validation-success',entry.refreshSave);
+                input.addEventListener('validation-failure',entry.refreshSave);
                 input.addEventListener('compositionstart',()=>{entry.composing=true;entry.refreshSave();});
                 input.addEventListener('compositionend',()=>{entry.composing=false;edited();});
                 save.addEventListener('click',submit);
@@ -6088,9 +6124,9 @@ return view.extend({
             }
             var recover=btn('Recover interrupted restore',()=>run('Recovering restore',async()=>{const r=await fs.exec('/usr/sbin/sponsorblocktv-backup',['recover']);show(JSON.parse(r.stdout||'{}'));}));recover.hidden=true;recover.setAttribute('data-recovery','true');
             var backupActions=E('div',{class:'sbtv-backup-actions'},[create,restore,picker]);
-            const notice=functionHelp('div',{class:'sbtv-backup-notice',tabindex:'-1',role:'note'},[tr('Stop the service before backing up or restoring.')]);
+            const notice=functionHelp('div',{class:'sbtv-backup-notice',tabindex:'-1',role:'note'},[tr('Stop the service first.')]);
             return E('div',{class:'sbtv-backup-panel'},[E('section',{class:'sbtv-backup-group'},[
-                E('div',{class:'sbtv-backup-copy'},[E('div',{class:'sbtv-backup-heading'},[E('strong',{},[tr('Backup file')]),functionHelp('p',{},[tr('Download or upload a version 5 backup file. Restore requires the same router configuration and paired TV inventory. Keep this settings and statistics file private.')])]),notice]),
+                E('div',{class:'sbtv-backup-copy'},[E('div',{class:'sbtv-backup-heading'},[E('strong',{},[tr('Backup file')]),functionHelp('p',{},[tr('Back up or restore settings and statistics. Restore requires the same router and paired TVs. Keep backups private.')])]),notice]),
                 backupActions,feedback
             ])]);
         };
@@ -6141,7 +6177,7 @@ return view.extend({
 
 		o = s.taboption('advanced', form.Value, 'apikey', tr('YouTube API key'),
 			tr('Optional for whitelist channel lookup; otherwise uses public metadata.'));
-		o.password = true;
+		o.password = false;
 		o.validate = function(section, value) { return !value || (value.length <= 512 && !/[\x00-\x1f\x7f]/.test(value)) ? true : tr('Invalid YouTube API key'); };
 
 		o = s.taboption('advanced', form.Flag, 'skip_count_tracking', tr('Report skipped segments'),
@@ -6646,7 +6682,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=528c62f731ee2584'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=a8a72a0f092b0022'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             installOverflowMonitor(wrapper);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles,whitelistSection);

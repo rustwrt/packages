@@ -24,7 +24,7 @@ class ProcdStartFixture(unittest.TestCase):
     def invoke(self, *, running=0, upgrade=0, registration='{}',
                ordinary_registration='{"sponsorblocktv":{}}', device=1, core=1,
                load_rc=0, write_rc=0, check_rc=0, close_instance_rc=0,
-               journal=False, transaction=False):
+               journal=False, transaction=False, maintenance=False):
         # Match actual rc.common outer start and rc_procd ordering. In
         # particular, start masks rc_procd status if service_started is absent.
         with tempfile.TemporaryDirectory(prefix="sbtv-empty-start-fixture-") as tmp:
@@ -37,11 +37,14 @@ class ProcdStartFixture(unittest.TestCase):
                 (path / "journal").touch()
             if transaction:
                 (path / "transaction").touch()
+            if maintenance:
+                (path / "maintenance").mkdir()
             init = INIT.read_text(encoding="utf-8")
             for before, after in (
                 ("/usr/sbin/sponsorblocktv-core ready", "fixture_core_ready"),
                 ('[ -x "$APP_RUN" ] && ! /usr/bin/ucode "$APP_RUN" --data "$data_dir" --check',
                  '! fixture_check'),
+                ("/etc/sponsorblocktv/maintenance.lock", (path / "maintenance").as_posix()),
                 ("/etc/sponsorblocktv/restore/journal.json", (path / "journal").as_posix()),
                 ("/etc/sponsorblocktv/data/management-v2.transaction", (path / "transaction").as_posix()),
             ):
@@ -120,6 +123,16 @@ start
             result.registration = state.read_text(encoding="utf-8")
             result.calls = calls.read_text(encoding="utf-8").splitlines()
             return result
+
+    def test_durable_maintenance_blocks_manual_start_and_preserves_upgrade_noop(self):
+        blocked=self.invoke(maintenance=True)
+        self.assertNotEqual(blocked.returncode,0)
+        self.assertEqual(blocked.registration,'{}')
+        self.assertNotIn("SET:",blocked.stdout)
+        noop=self.invoke(maintenance=True,upgrade=1)
+        self.assertEqual(noop.returncode,0)
+        self.assertEqual(noop.registration,'{}')
+        self.assertNotIn("SET:",noop.stdout)
 
     def test_already_running_explicit_start_does_not_submit_empty_set(self):
         r = self.invoke(running=1, upgrade=0)

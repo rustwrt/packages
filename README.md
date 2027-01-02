@@ -9,6 +9,6 @@ Packages for OpenWrt 25.12, published as signed APK and IPK feeds.
 ## Projects
 
 - [WARP](net/warp/) — Cloudflare WARP integration.
-- [SponsorBlockTV](utils/sponsorblocktv/) — YouTube TV segment skipping.
+- [SponsorBlockTV](utils/sponsorblocktv/) — YouTube TV segment skipping. [External Core contract](utils/sponsorblocktv/CORE-HANDOFF.md).
 
-See the [build guides](https://rustwrt.pages.dev/docs/), project sources and [automated release documentation](docs/CI-CD.md).
+See the [build guides](https://rustwrt.pages.dev/docs/), project sources and [automated release documentation](docs/CI-CD.md) and [binary repository policy](docs/BINARY-REPOSITORY.md).

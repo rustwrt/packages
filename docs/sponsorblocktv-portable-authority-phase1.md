@@ -1,4 +1,6 @@
-# Portable Backend authority / effective snapshot (Phase 1 candidate)
+# Portable Backend authority / effective snapshot (historical Phase 1 candidate)
+
+> Historical design and synthetic proof, not the current product contract. Some features and authority paths below were superseded by later implementations. See the current [Core handoff contract](../utils/sponsorblocktv/CORE-HANDOFF.md) and source for current behavior.
 
 Pure ucode model against exact portable-boundary packages and Core, no source integration, disk/network/VM/worker writes. The separate Core agent's phase1 wire contract is normative; this code emits its exact ASCII digest input and validates its normalized object.
 

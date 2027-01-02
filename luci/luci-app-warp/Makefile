@@ -1,3 +1,4 @@
+# Author: Khải Phan
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-warp

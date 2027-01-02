@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Author: Khải Phan
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-sponsorblocktv
-PKG_VERSION:=0.2.0
-PKG_RELEASE:=71
+PKG_VERSION:=1.0.0
+PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0-or-later
-PKG_MAINTAINER:=KhÃƒÂ¡Ã‚ÂºÃ‚Â£i Phan
+PKG_MAINTAINER:=Khải Phan
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -16,7 +17,7 @@ define Package/luci-app-sponsorblocktv
   SUBMENU:=3. Applications
   TITLE:=LuCI support for SponsorBlockTV
   DEPENDS:=+luci-base +sponsorblocktv +flock
-  EXTRA_DEPENDS:=sponsorblocktv (>=0.2.0-r43)
+  EXTRA_DEPENDS:=sponsorblocktv (>=1.0.0-r1)
   CONFLICTS:=luci-app-sponsorblock luci-app-isponsorblocktv
   PKGARCH:=all
 endef
@@ -58,3 +59,13 @@ exit 0
 endef
 
 $(eval $(call BuildPackage,luci-app-sponsorblocktv))
+# Keep DEPENDS for the SDK graph; fix only the emitted IPK metadata with
+# the SDK's own version-aware formatter (the native IPK branch concatenates).
+ifeq ($(CONFIG_USE_APK),)
+  ifeq ($(origin FormatDepends),undefined)
+    $(error SponsorBlockTV requires SDK FormatDepends for exact IPK metadata)
+  endif
+  Package/luci-app-sponsorblocktv/DEPENDS := $(call FormatDepends,$(foreach dep,$(filter-out @%,$(IDEPEND_luci-app-sponsorblocktv)),$(dep)$(call GetABISuffix,$(dep))),sponsorblocktv (>=1.0.0-r1))
+else
+  Package/luci-app-sponsorblocktv/DEPENDS += $(comma) !luci-app-sponsorblock$(comma) !luci-app-isponsorblocktv
+endif

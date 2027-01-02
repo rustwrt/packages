@@ -463,12 +463,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 ci/build_ownership.py reconcile-prerequisites --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --head "$GITHUB_SHA" --attempt "$GITHUB_RUN_ATTEMPT"
 
+  sbtv-native-parity:
+    name: SponsorBlockTV native IPK/APK parity
+    needs: [plan, build]
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && needs.build.result == 'success' &&
+          (inputs.build_packages == 'sponsorblocktv,luci-app-sponsorblocktv,luci-i18n-sponsorblocktv-vi' ||
+           inputs.build_packages == 'sponsorblocktv,luci-i18n-sponsorblocktv-vi,luci-app-sponsorblocktv' ||
+           inputs.build_packages == 'luci-app-sponsorblocktv,sponsorblocktv,luci-i18n-sponsorblocktv-vi' ||
+           inputs.build_packages == 'luci-app-sponsorblocktv,luci-i18n-sponsorblocktv-vi,sponsorblocktv' ||
+           inputs.build_packages == 'luci-i18n-sponsorblocktv-vi,sponsorblocktv,luci-app-sponsorblocktv' ||
+           inputs.build_packages == 'luci-i18n-sponsorblocktv-vi,luci-app-sponsorblocktv,sponsorblocktv') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Verify exact native package format parity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/sbtv_parity_ci.py
+
   publish-final:
     name: Final
-    needs: [plan, build, recovery]
+    needs: [plan, build, recovery, sbtv-native-parity]
     # Reconcile, publish and recreate on one serialized publisher runner.
     # Failed shards may still publish eligible partial outputs, never rotate.
-    if: always() && github.ref_name == 'main' && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_stable == true && inputs.build_packages == ''))
+    if: always() && github.ref_name == 'main' && needs.plan.outputs.has_builds == 'true' && needs.build.result != 'cancelled' && (needs.sbtv-native-parity.result == 'success' || needs.sbtv-native-parity.result == 'skipped') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_stable == true && inputs.build_packages == ''))
     uses: ./.github/workflows/incremental-publish.yml
     with:
       source_run_id: ${{ github.run_id }}

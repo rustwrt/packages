@@ -26,6 +26,9 @@ function shared_profile_marker(cfg,dir){
 }
 
 function main(argv) {
+    // Only startup writes runtime config, and never while an upgrade barrier exists.
+    fs.error();let m=fs.lstat("/etc/sponsorblocktv/maintenance.lock");
+    if(m!=null||fs.error()!="No such file or directory")die("Maintenance in progress");
 	if(length(argv)>1){util.error('write-config','Expected at most one data directory');return 2;}
 	let data_dir = null;
 	if (length(argv) >= 1)

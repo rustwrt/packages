@@ -42,3 +42,6 @@ async function select(size=2){await find('Restore').click();picker.files=[{size,
  let before=calls.length;await select(8388609);assert.equal(calls.length,before);service='running';await find('Backup').click();assert.equal(calls.length,before);
  console.log('PASS file-only Backup download, upload/preview/cancel/stale confirmation, recovery and capacity/stop gates');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Backup UI copy is human-facing; schema validation remains in the Backend.
+{const js=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../../luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');require('node:assert/strict').ok(js.includes("Back up or restore settings and statistics. Restore requires the same router and paired TVs. Keep backups private.")&&js.includes("Stop the service first.")&&!js.includes('version 5 backup file'));}

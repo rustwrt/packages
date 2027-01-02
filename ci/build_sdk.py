@@ -15,6 +15,7 @@ from pathlib import Path
 
 from common import load_json, safe_id, save_json, sha256_file
 from package_formats import abi_dependencies, inspect_apk, inspect_ipk
+from sbtv_package_parity import NAMES as SBTV_PACKAGE_NAMES, validate_record as validate_sbtv_record, recipe_expectations as sbtv_recipe_expectations
 from sdk_cache import cached_sdk_download, update_feeds
 from prepared_sdk_cache import restore_extracted_sdk, store_extracted_sdk
 from sdk_kmod_guard import UnsafeCandidate, config_dict, digest, kernel_identity
@@ -131,7 +132,11 @@ def collect_package(sdk: Path, name: str, extension: str, architecture: str,
             continue
         if path in before and package_stamp(path) == before[path]:
             continue
-        inspection = inspect_ipk(path) if extension == "ipk" else inspect_apk(path, tool)
+        detailed = name in SBTV_PACKAGE_NAMES
+        if detailed:
+            inspection = inspect_ipk(path, detailed=True) if extension == "ipk" else inspect_apk(path, tool, detailed=True)
+        else:
+            inspection = inspect_ipk(path) if extension == "ipk" else inspect_apk(path, tool)
         fields = inspection.get("fields", {})
         if fields.get("Package") != name:
             continue  # another legitimate package shares the filename prefix
@@ -475,9 +480,12 @@ def _build_attempt(entry: dict[str, object], root: Path, output: Path, *,
                     "sha256": sha256_file(destination),
                     "control": fields,
                     "payload_files": inspection.get("files", []),
+                    **({"payload_manifest": inspection["payload_manifest"]} if name in SBTV_PACKAGE_NAMES else {}),
                     "abi_dependencies": dependencies,
                     "abi_key": safe_id("-".join(dependencies) or str(entry["sdk_id"])),
                 })
+                if name in SBTV_PACKAGE_NAMES:
+                    validate_sbtv_record(built[-1], extension, sbtv_recipe_expectations(root))
 
             if production_info is not None:
                 for record in built + unsupported:
