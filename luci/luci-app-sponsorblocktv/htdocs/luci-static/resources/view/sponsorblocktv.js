@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=405',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=407',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -3501,20 +3501,44 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         var controllerDetails=animatedDetails(controllerLabel,[controllerList,controllerAge,controllerActivity,controllerNotice],false);
         controllerDetails.setAttribute('data-role','controllers');
         var controllersKey='',controllerPriority=null;
-        function controllerName(r){return typeof r?.name==='string'&&r.name.length<=128&&r.name?r.name:tr('Unnamed controller');}
+        function controllerName(r){
+            // Core deliberately publishes only a sanitized receiver-reported
+            // controller name and self flag. Some receivers concatenate a
+            // missing device suffix into the literal label "iPhone null".
+            // Remove that sentinel only from known generic device labels;
+            // preserve real custom names, and never infer a type from IDs.
+            const raw=r?.name;
+            if(typeof raw!=='string'||raw.length>128||/[\x00-\x1f\x7f]/.test(raw))return tr('Unnamed controller');
+            const name=raw.trim();
+            if(!name||/^(?:null|undefined)$/i.test(name))return tr('Unnamed controller');
+            const generic=name.match(/^(iPhone|iPad|iPod|Android)\s+(?:null|undefined)$/i);
+            return generic?generic[1]:raw;
+        }
+        function controllerIcon(r){
+            if(r?.self===true)return 'settings';
+            // The public roster has no model/type field. Only exact generic
+            // receiver labels identify a device family; custom labels are
+            // not evidence of hardware type.
+            const name=controllerName(r).trim();
+            if(/^(?:iPhone|iPod|Android|Phone|Mobile)$/i.test(name))return 'controller-phone';
+            if(/^(?:iPad|Tablet)$/i.test(name))return 'controller-tablet';
+            if(/^(?:Desktop|PC|Computer|Mac|Windows|Linux)$/i.test(name))return 'monitor';
+            if(/^Keyboard$/i.test(name))return 'keyboard';
+            return 'controller-remote';
+        }
         function updateControllers(d){
             var known=d.connection==='connected' && Array.isArray(d.controllers) && Number.isInteger(d.controller_count);
             controllerDetails.style.display=d.connection==='connected'?'':'none';
             stableText(controllerLabel,known?tr('Controllers')+' ('+d.controller_count+')':tr('Controllers')+' \u00b7 '+tr('Not reported'));
             var list=known?d.controllers:[], changes=known&&Array.isArray(d.controller_changes)?d.controller_changes:[];
-            var key=JSON.stringify([known,list,changes.map(function(r){return [r.kind,r.name,r.self];})]);
+            var key=JSON.stringify([known,list,changes.map(function(r){return [r?.kind,r?.name,r?.self];})]);
             if(key!==controllersKey){
                 controllersKey=key;
                 controllerList.replaceChildren.apply(controllerList,list.length?list.map(function(r){
-                    return E('div',{'class':'sbtv-controller-row'},[liveIcon(r.self===true?'settings':'keyboard'),E('span',{},[controllerName(r)]),r.self===true?E('span',{class:'label sbtv-controller-self'},[tr('This service')]):null]);
+                    return E('div',{'class':'sbtv-controller-row'},[liveIcon(controllerIcon(r)),E('span',{'class':'sbtv-controller-name'},[controllerName(r)]),r?.self===true?E('span',{class:'label sbtv-controller-self'},[tr('This service')]):null]);
                 }):[E('p',{'class':'sbtv-controller-empty'},[known?tr('No remote controllers reported'):tr('Waiting for TV controller list')])]);
                 controllerActivity.replaceChildren.apply(controllerActivity,changes.slice(-4).reverse().map(function(r){
-                    return E('div',{'class':'sbtv-controller-event'},[r.kind==='joined'?tr('Joined')+': ':tr('Left')+': ',controllerName(r)]);
+                    return E('div',{'class':'sbtv-controller-event'},[r?.kind==='joined'?tr('Joined')+': ':tr('Left')+': ',controllerName(r)]);
                 }));
             }
             stableText(controllerAge,known&&Number.isFinite(d.controller_age)?tr('Last reported:')+' '+(d.controller_age<60?d.controller_age+'s':Math.floor(d.controller_age/60)+'m')+' '+tr('ago'):'');
@@ -6279,22 +6303,27 @@ return view.extend({
                         if(device.application)rows.push(E('span',{class:'sbtv-discover-detail'},[String(device.application)]));
                         if(!ready)rows.push(E('span',{class:'sbtv-discover-detail'},[tr(canConnect(device)?'The video app may open when adding this TV.':'Pair using the TV code below.')]));
                         var details = [];
-                        function detail(label, value) {
-                            if (value != null && String(value).trim())
-                                details.push(E('div', {'class':'sbtv-discover-detail'}, [label+': '+String(value)]));
+                        function detail(label,value,technical) {
+                            if(value!=null&&String(value).trim())
+                                details.push(E('div',{class:'sbtv-discover-detail-row'},[
+                                    E('dt',{},[label]),E('dd',{class:technical?'sbtv-discover-technical':''},[String(value)])
+                                ]));
                         }
                         detail(tr('Manufacturer'), device.manufacturer);
                         detail(tr('Model'), device.model);
-                        detail(tr('IP address'), device.host);
-                        detail(tr('Port'), device.port);
+                        detail(tr('IP address'),device.host,true);
+                        detail(tr('Port'),device.port,true);
                         detail(tr('Application'), device.application);
                         detail(tr('Protocol'),protocol||tr('Not reported'));
                         if(appState)detail(tr('Application status'),tr(states[appState]));
-                        detail('UUID', device.uuid);
+                        detail('UUID',device.uuid,true);
                         if(details.length>1)
-                            rows.push(E('details',{'class':'sbtv-discover-more'},[
-                                E('summary',{},[E('span',{},[tr('Details')]),liveIcon('chevron-down')]),
-                                E('div',{'class':'sbtv-discover-more-content'},details)
+                            rows.push(E('details',{class:'sbtv-discover-more',toggle:function(ev){
+                                var disclosure=ev.currentTarget;
+                                disclosure.querySelector('summary')?.setAttribute('aria-expanded',String(disclosure.open));
+                            }},[
+                                E('summary',{'aria-expanded':'false'},[E('span',{},[tr('Details')]),liveIcon('chevron-down')]),
+                                E('dl',{class:'sbtv-discover-more-content'},details)
                             ]));
                         return rows;
                     }
@@ -6328,7 +6357,7 @@ return view.extend({
                             row._device=device;row._selector=connect?'cast:'+device.id:device.screen_id;
                             row._addButton = button;
                             row._pairCodeRequired = device.pair_code_required===true;
-                            if(row._pairCodeRequired)button.textContent=tr('TV code required');
+                            if(row._pairCodeRequired)button.textContent=tr('Pair code required');
                             return row;
                         }
 
@@ -6348,7 +6377,7 @@ return view.extend({
                                 var row = readyRows.get(device.screen_id), metadataKey = JSON.stringify(device);
                                 row._device=device;
                                 row._pairCodeRequired=device.pair_code_required===true;
-                                if(!row._added)row._addButton.textContent=tr(row._pairCodeRequired?'TV code required':'Next');
+                                if(!row._added)row._addButton.textContent=tr(row._pairCodeRequired?'Pair code required':'Next');
                                 if (row._metadataKey !== metadataKey) {
                                     row._metadataKey = metadataKey;
                                     var previous = Array.from(row._info.children).find(function(el){return el.tagName === 'DETAILS' || el.tag === 'details';});
@@ -6368,7 +6397,7 @@ return view.extend({
                                 else{
                                     var row=candidateRows.get(device.id), key=JSON.stringify(device);
                                     row._device=device;row._pairCodeRequired=device.pair_code_required===true;
-                                    if(!row._added)row._addButton.textContent=tr(row._pairCodeRequired?'TV code required':'Next');
+                                    if(!row._added)row._addButton.textContent=tr(row._pairCodeRequired?'Pair code required':'Next');
                                     if(row._metadataKey!==key){row._metadataKey=key;row._info.replaceChildren(...discoveryInfo(device,false));}
                                 }
                                 rows.push(candidateRows.get(device.id));return;
@@ -6459,16 +6488,26 @@ return view.extend({
                             return;
                         }
                         scanStatus.style.color = '';
-                        scanStatus._sbtvNoticeMessage=null;scanStatus._sbtvNoticeKind=null;scanStatus.setAttribute('data-sbtv-notice','success');
-                        scanStatus.replaceChildren(
-                            E('div',{'class':'sbtv-scan-success'},[E('span',{'aria-hidden':'true','class':'sbtv-scan-check'},['\u2713']),E('strong',{},[tr('Scan completed successfully.')])]),
-                            E('div',{'class':'sbtv-scan-counts'},[
-                                E('span',{},[tr('Ready to add')+': '+(data.devices.filter(function(d){return !d.pair_code_required;}).length+unpaired.filter(canConnect).length)]),
-                                E('span',{},[tr('TV code required')+': '+(data.devices.filter(function(d){return d.pair_code_required;}).length+unpaired.filter(function(d){return !canConnect(d);}).length)])
-                            ])
-                        );
-                        if (Array.isArray(data.warnings) && data.warnings.length)
-                            {var scanWarning=E('div',{'class':'sbtv-scan-warning'});noticeState(scanWarning,safeScanWarnings(data.warnings).join('; '),'warning','sticky');scanStatus.appendChild(scanWarning);}
+                        // Count the actual rendered rows, not raw response
+                        // arrays (invalid/duplicate candidates are filtered).
+                        // No success notice; counts are a quiet list header.
+                        var renderedRows=Array.from(output.children).filter(row=>row.classList.contains('sbtv-discover-device'));
+                        var required=renderedRows.filter(row=>row._pairCodeRequired===true||row.classList.contains('sbtv-discover-code-notice')).length;
+                        var ready=renderedRows.filter(row=>row._pairCodeRequired!==true&&confirmedTargets.has(row._selector)&&!row._added).length;
+                        var unavailable=renderedRows.length-ready-required;
+                        if(renderedRows.length){
+                            var countChip=(label,count,kind)=>E('span',{class:'label sbtv-scan-count-chip','data-kind':kind},[tr(label)+' ('+count+')']);
+                            output.prepend(E('div',{class:'sbtv-scan-result-summary','aria-live':'polite'},[
+                                E('strong',{class:'sbtv-scan-result-title'},[tr('Results')+' ('+renderedRows.length+')']),
+                                E('div',{class:'sbtv-scan-result-chips'},[
+                                    countChip('Ready to add',ready,'ready'),countChip('Pair code required',required,'required'),
+                                    unavailable>0?countChip('Unavailable',unavailable,'neutral'):null
+                                ])
+                            ]));
+                        }
+                        var warnings=safeScanWarnings(data.warnings);
+                        if(warnings.length)noticeState(scanStatus,warnings.join('; '),'warning','sticky');
+                        else noticeState(scanStatus,'');
                         scanButton.textContent = tr('Scan again');
 					}).catch(function(err) {
 						noticeState(scanStatus,safeUIMessage(err?.message,['Invalid discovery response','Invalid or incomplete discovery response','Scan incomplete. Rescan or pair using the TV code.','Another network scan is running. Retry when it finishes.'],'Discovery failed'),'error','sticky');
@@ -6682,7 +6721,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=a8a72a0f092b0022'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=927d8d415be4168a'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             installOverflowMonitor(wrapper);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles,whitelistSection);

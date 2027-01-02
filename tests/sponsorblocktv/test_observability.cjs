@@ -33,7 +33,15 @@ for(const invalid of [{...solo,connection:'disconnected'},{...solo,controller_co
  const reset=p4ControllerPriority(yielding,invalid);assert.deepEqual(reset,{yielded:false,cleared:false});assert(!p4ControllerPriority(reset,solo).cleared);
 }
 assert.equal(p5Caps({...d,connection:'disconnected'}).skip_ad,'unknown');
-assert(src.includes("r.self===true?'settings':'keyboard'")&&src.includes('sbtv-controller-self'));
+assert(src.includes("liveIcon(controllerIcon(r))")&&src.includes('sbtv-controller-self'));
+const names=src.slice(src.indexOf('        function controllerName(r)'),src.indexOf('        function updateControllers(d)'));
+const controller=new Function('tr',names+'\nreturn {controllerName,controllerIcon};')(x=>x);
+for(const row of [{},{name:null},{name:'null'},{name:'undefined'},{name:'  '},{name:42},{name:'a'.repeat(129)}]){
+ assert.equal(controller.controllerName(row),'Unnamed controller');assert.equal(controller.controllerIcon(row),'controller-remote');
+}
+for(const [row,name,icon] of [[{name:'iPhone null'},'iPhone','controller-phone'],[{name:'iPad undefined'},'iPad','controller-tablet'],[{name:'Android'},'Android','controller-phone'],[{name:'Desktop'},'Desktop','monitor'],[{name:'Keyboard'},'Keyboard','keyboard'],[{name:'Custom iPhone null'},'Custom iPhone null','controller-remote'],[{name:'Null Island'},'Null Island','controller-remote'],[{name:'SponsorBlockTV',self:true},'SponsorBlockTV','settings']]){
+ assert.equal(controller.controllerName(row),name);assert.equal(controller.controllerIcon(row),icon);
+}
 assert(src.includes("snooze.mode==='video'?' · '+tr('Until video ends'):': '+Math.ceil(snooze.remaining_ms/60000)"));
 assert(!legacySimulationActive({}));assert(!legacySimulationActive({dry_run_active:false}));assert(legacySimulationActive({dry_run_active:true}));
 assert(!src.includes('dry-run-start')&&!src.includes('dry-run-stop')&&!src.includes('sbtv-dry-run-'));

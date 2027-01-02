@@ -4,10 +4,11 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 const css=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/sponsorblocktv/player.css'),'utf8');
 const start=source.indexOf('var scanButton, scanBusy = false;'),end=source.indexOf('var initialAutostart=autostartPresentation();',start);
 assert(start>=0&&end>start);
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+source.slice(start,end)+'\nsbtvCoreReady=true; pairFormPending=()=>false; return {discoverBox,pairBox,confirmBox:createDeviceConfirmationPanel(),setPairMethod,closeDeviceConfirmation,beginManualDevice,validateDraftIdentity,startPair:()=>{pairingBusy=true;lockDeviceModal(true)},endPair:()=>{pairingBusy=false;lockDeviceModal(false)},mutationBusy:deviceActionBusy};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+source.slice(start,end)+'\nsbtvCoreReady=true; pairFormPending=()=>false; return {discoverBox,pairBox,confirmBox:createDeviceConfirmationPanel(),setPairMethod,closeDeviceConfirmation,beginManualDevice,validateDraftIdentity,startPair:()=>{pairingBusy=true;lockDeviceModal(true)},endPair:()=>{pairingBusy=false;lockDeviceModal(false)},mutationBusy:deviceActionBusy,setLanguage:(lang,catalog)=>{appLanguage=lang;vietnameseCatalog=catalog;}};';
 (async()=>{
  const epath=process.env.CHROMIUM_PATH;
  let browser,page,puppeteer=false;
@@ -17,7 +18,7 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+sou
   for(const width of [320,390,1024]){
    if(puppeteer)await page.setViewport({width,height:900});else await page.setViewportSize({width,height:900});
    await page.setContent('<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><body><main class="sbtv-add-modal"><button id="sbtv-close-device">Close</button></main></body></html>');
-   const result=await page.evaluate(async ({factory,full})=>{
+   const result=await page.evaluate(async ({factory,full,vi})=>{
     const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
     const q=s=>document.querySelector(s),check=(ok,msg)=>{if(!ok)throw Error(msg);};
     const timer=window.setTimeout.bind(window),clear=window.clearTimeout.bind(window);
@@ -159,8 +160,54 @@ const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\n'+sou
     resolveScan(snapshot(true,false));await new Promise(r=>timer(r,50));
     check(q('#sbtv-scan-status').textContent.includes('Scan incomplete'),'late completion stays incomplete');
     check(saves===3&&applies===0,'only final manual/pair saves, scan path backend only');
-    window.setTimeout=timer;window.clearTimeout=clear;return{passed:25};
-   },{factory,full:true});
+    // Both locales: complete rows directly, warning/no-results/partial stay
+    // meaningful and the pair-code button remains disabled.
+    for(const lang of ['en','vi']){
+      app.setLanguage(lang,vi);const t=x=>lang==='vi'?(vi[x]||x):x;
+      for(const mode of ['ready','code','warning','empty','partial','mixed','error']){
+        q('#sbtv-scan-button').click();
+        const result=JSON.parse(snapshot(mode!=='partial',false,mode==='code').stdout);result.networks=['192.168.250.0/24','10.0.2.0/23'];
+        if(mode==='empty'){result.devices=[];result.unpaired=[];}
+        if(mode==='warning')result.warnings=['Scan progress could not be saved'];
+        if(mode==='mixed'){
+          result.devices.push({...tv,screen_id:'scan_fixture_002',name:'Pair-only TV',pair_code_required:true});
+          result.devices.push({...tv,screen_id:'invalid!',name:'Ignored malformed receiver'});
+          result.devices.push({...result.devices[0]});
+          result.unpaired=[cast];
+        }
+        if(mode==='error'){result.error='Invalid discovery response';}
+        resolveScan({code:0,stdout:JSON.stringify(result)});
+        await wait(()=>!q('#sbtv-scan-button').hasAttribute('aria-busy'),'localized scan '+mode);
+        const notice=q('#sbtv-scan-status');
+        check(!q('.sbtv-scan-success')&&!q('.sbtv-scan-counts')&&notice.getAttribute('data-sbtv-notice')!=='success','no success/count banner '+lang+' '+mode);
+        const summary=q('.sbtv-scan-result-summary');
+        if(mode==='ready'||mode==='code'){
+          check(!notice.textContent&&getComputedStyle(notice).display==='none'&&!!rowButton(),'direct device rows '+lang);
+          check(summary&&summary.querySelector('strong').textContent===t('Results')+' (1)'&&summary.querySelector('[data-kind=ready]').textContent===t('Ready to add')+' ('+(mode==='ready'?1:0)+')'&&summary.querySelector('[data-kind=required]').textContent===t('Pair code required')+' ('+(mode==='code'?1:0)+')','actual row counts with zero values '+lang);
+          if(mode==='code')check(rowButton().disabled&&rowButton().textContent===t('Pair code required'),'localized disabled pair code label '+lang);
+        }else if(mode==='warning')check(notice.textContent.includes(t('Scan progress could not be saved'))&&notice.getAttribute('data-sbtv-notice')==='warning','warning retained '+lang);
+        else if(mode==='empty')check(!summary&&notice.textContent.includes(t('No compatible TVs found. Check the TV and retry.')),'no-result message retained '+lang);
+        else if(mode==='partial')check(!summary&&notice.textContent.includes(t('Scan incomplete. Rescan or pair using the TV code.')),'partial warning retained '+lang);
+        else if(mode==='error')check(!summary&&notice.getAttribute('data-sbtv-notice')==='error'&&notice.textContent.includes(t('Invalid discovery response')),'error notice retained '+lang);
+        else if(mode==='mixed'){
+          check(summary&&summary.querySelector('strong').textContent===t('Results')+' (3)'&&summary.querySelector('[data-kind=ready]').textContent===t('Ready to add')+' (2)'&&summary.querySelector('[data-kind=required]').textContent===t('Pair code required')+' (1)','deduped filtered row count '+lang);
+          check(summary.scrollWidth<=summary.clientWidth+1&&[...summary.querySelectorAll('.sbtv-scan-count-chip')].every(n=>n.scrollWidth<=n.clientWidth+1),'summary wraps without overflow '+lang);
+          const disclosure=q('[data-connect=true] details'),toggle=disclosure.querySelector('summary');
+          check(!disclosure.open&&toggle.getAttribute('aria-expanded')==='false','details initially collapsed');
+          toggle.click();await wait(()=>disclosure.open&&toggle.getAttribute('aria-expanded')==='true','expanded accessible disclosure');
+          const dl=disclosure.querySelector('dl'),rows=[...dl.querySelectorAll('.sbtv-discover-detail-row')];
+          const actual=Object.fromEntries(rows.map(n=>[n.querySelector('dt').textContent,n.querySelector('dd').textContent]));
+          check(actual[t('IP address')]==='192.0.2.10'&&actual[t('Port')]==='8009'&&actual[t('Protocol')]==='Cast','exact localized details values');
+          check(dl.scrollWidth<=dl.clientWidth+1&&rows.every(n=>n.scrollWidth<=n.clientWidth+1)&&rows.every(n=>n.querySelector('dt').getBoundingClientRect().right<=n.getBoundingClientRect().right+1&&n.querySelector('dd').getBoundingClientRect().right<=n.getBoundingClientRect().right+1),'details grid fits viewport');
+          check(getComputedStyle(rows.find(n=>n.querySelector('dt').textContent===t('IP address')).querySelector('dd')).fontFamily.includes('monospace'),'technical values monospace');
+          toggle.click();await wait(()=>!disclosure.open&&toggle.getAttribute('aria-expanded')==='false','collapse accessible disclosure');
+        }
+        check(!!q('.sbtv-scan-scope-warning')&&(mode==='error'||q('.sbtv-scan-scope-warning').textContent.includes('192.168.250.0/24')),'subnet warning retained '+lang+' '+mode);
+      }
+    }
+    check(saves===3&&applies===0&&added===3,'localized scan never commits');
+    window.setTimeout=timer;window.clearTimeout=clear;return{passed:39};
+   },{factory,full:true,vi});
    console.log('PASS',width,result.passed,'user-like confirmation/scan checks, real DOM mocked OS');
   }
  }finally{if(browser)await browser.close();}
