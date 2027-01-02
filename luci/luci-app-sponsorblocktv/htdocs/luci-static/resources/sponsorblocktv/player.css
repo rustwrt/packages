@@ -1016,6 +1016,7 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     margin:0!important;padding:0!important;
 }
 .sbtv-live-card .sbtv-volume > .sbtv-whitelist-current:disabled {opacity:.45!important;cursor:not-allowed;}
+.sbtv-live-card .sbtv-volume > .sbtv-whitelist-current:not(:disabled) {opacity:1!important;}
 .sbtv-live-card .sbtv-volume > .sbtv-whitelist-current:focus-visible {
     outline:2px solid currentColor!important;outline-offset:2px;
 }
@@ -1442,8 +1443,9 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     color:inherit!important;border-color:var(--sbtv-amber-border)!important;
     background:var(--sbtv-warn-surface)!important;
 }
-.sbtv-live-card .sbtv-whitelist-current:not(:disabled) {
-    border-color:var(--sbtv-action-solid)!important;background:var(--sbtv-info-surface)!important;
+/* A ready quick-add is a secondary action, not an active playback state. */
+.sbtv-live-card .sbtv-whitelist-current:not(:disabled):hover {
+    background:var(--sbtv-selected)!important;
 }
 .sbtv-diagnostics .sbtv-activity-history-group {
     min-width:0;
@@ -1866,18 +1868,22 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
     white-space:nowrap!important;overflow-wrap:normal!important;container-type:inline-size;
     text-overflow:clip!important;box-sizing:border-box;
 }
-.sbtv-overflow-track {display:inline-block;white-space:nowrap!important;overflow-wrap:normal!important;width:max-content;min-width:0;max-width:none!important;transform:translateX(0);}
+.sbtv-overflow-track {display:inline-flex;align-items:baseline;column-gap:24px;white-space:nowrap!important;overflow-wrap:normal!important;width:max-content;min-width:0;max-width:none!important;transform:translateX(0);}
+.sbtv-overflow-source,.sbtv-overflow-repeat {flex:none;white-space:nowrap!important;overflow-wrap:normal!important;width:max-content;max-width:none!important;}
+.sbtv-overflow-repeat {display:none;user-select:none;pointer-events:none;}
+.sbtv-overflow-repeat::before {content:attr(data-repeat);}
 .sbtv-overflow-name:focus-visible {outline:2px solid currentColor;outline-offset:2px;}
-/* Move only a positively measured overflow track, not the container/row.
- * Keep a readable first and last frame, and avoid a discontinuous jump. */
+/* Only genuine overflow moves. The repeated, aria-hidden copy exactly
+ * replaces the original at the right-to-left loop boundary. */
 @keyframes sbtv-overflow-pan {
-    0%,15% {transform:translateX(0);}
-    85%,100% {transform:translateX(var(--sbtv-overflow-distance,0px));}
+    from {transform:translateX(0);}
+    to {transform:translateX(var(--sbtv-overflow-distance,0px));}
 }
 @media(prefers-reduced-motion:no-preference) {
     .sbtv-overflow-name[data-overflow=true]:is(:hover,:focus) > .sbtv-overflow-track {
-        animation:sbtv-overflow-pan var(--sbtv-overflow-duration,9s) linear infinite alternate;
+        animation:sbtv-overflow-pan var(--sbtv-overflow-duration,9s) linear infinite normal;
     }
+    .sbtv-overflow-name[data-overflow=true]:is(:hover,:focus) .sbtv-overflow-repeat {display:inline-block;}
 }
 @media(prefers-reduced-motion:reduce) {
     .sbtv-overflow-name[data-overflow=true]:focus {overflow-x:auto;scrollbar-width:none;}
@@ -1950,7 +1956,8 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 #modal_overlay > .modal .sbtv-modal-footer > button {margin:0!important;}
 
 @media(prefers-reduced-motion:no-preference) {
-    :is(.sbtv-overflow-live-title,.sbtv-tv-name)[data-overflow=true] > .sbtv-overflow-track {animation:sbtv-overflow-pan var(--sbtv-overflow-duration,9s) linear infinite alternate;}
+    :is(.sbtv-overflow-live-title,.sbtv-tv-name)[data-overflow=true] > .sbtv-overflow-track {animation:sbtv-overflow-pan var(--sbtv-overflow-duration,9s) linear infinite normal;}
+    :is(.sbtv-overflow-live-title,.sbtv-tv-name)[data-overflow=true] .sbtv-overflow-repeat {display:inline-block;}
     :is(.sbtv-overflow-live-title,.sbtv-tv-name)[data-overflow=true]:is(:hover,:focus) > .sbtv-overflow-track {animation-play-state:paused;}
 }
 

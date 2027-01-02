@@ -99,7 +99,7 @@ function checkAdSound(localized){
     assert(source.includes("var title=chosen?'Statistics'")&&source.includes("periods?'Statistics':'Lifetime statistics'"));
     assert(source.includes('resolveName(d).source,{developer:developer'));assert(!source.includes('resolveName(d).source,lastCoreStatus,componentVersions'));
 
-    assert(source.includes('renderPlaybackState(playbackState,connected,d.playback)'));
+    assert(source.includes('const vid=activeVideoId(d),confirmedAd=')&&source.includes('renderPlaybackState(playbackState,connected&&(!!vid||confirmedAd),confirmedAd&&!vid?1081:d.playback)'));
     for(const state of ['starting','playing','paused','ready','buffering','advertisement']) assert(css.includes('[data-playback='+state+']::before'));
     const deviceGrid=source.slice(source.indexOf("m.section(form.GridSection, 'device'"),source.indexOf('var deviceSection = s;'));
     assert(deviceGrid.includes('s.addremove = true;')&&deviceGrid.includes('s.sortable = true;')&&deviceGrid.includes('s.handleAdd = function()')&&deviceGrid.includes('s.renderSectionAdd=function(){return E([]);};'));

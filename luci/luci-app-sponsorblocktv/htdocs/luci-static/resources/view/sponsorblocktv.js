@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=400',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=401',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -2491,26 +2491,42 @@ function measureOverflowName(node,changed=false){
     if(!node?.isConnected||!node.querySelector||!(node.clientWidth>0))return;
     const track=node.querySelector(':scope > .sbtv-overflow-track');
     if(!track)return;
-    const distance=Math.max(0,track.scrollWidth-node.clientWidth);
-    const overflow=distance>1;
-    if(node.getAttribute('data-overflow')!==String(overflow))node.setAttribute('data-overflow',String(overflow));
-    if(node.tagName!=='A'&&node.tabIndex!==(overflow?0:-1))node.tabIndex=overflow?0:-1;
-    // A real width/text change updates displacement; identical polls do not
-    // touch CSS animation properties or restart the track.
-    if(node._sbtvOverflowDistance!==(overflow?distance:0)){
-        node._sbtvOverflowDistance=overflow?distance:0;
+    // Keep one real, accessible text node. The visual repetition has no text
+    // node of its own, so labels, selection helpers and polling stay exact.
+    let text=track.querySelector(':scope > .sbtv-overflow-source');
+    if(!text){
+        text=E('span',{class:'sbtv-overflow-source'},[track.textContent]);
+        track.replaceChildren(text);
+        node._sbtvOverflowText=text;
+    }
+    const fullWidth=text.getBoundingClientRect().width;
+    const overflow=fullWidth-node.clientWidth>1;
+    let repeat=track.querySelector(':scope > .sbtv-overflow-repeat');
+    if(overflow){
+        if(!repeat){repeat=E('span',{class:'sbtv-overflow-repeat','aria-hidden':'true'});track.appendChild(repeat);}
+        if(repeat.getAttribute('data-repeat')!==text.textContent)repeat.setAttribute('data-repeat',text.textContent);
+    }else if(repeat)repeat.remove();
+    // At the loop boundary the next copy has exactly the original location.
+    // Use measured fractional width plus the actual CSS gap, not viewport
+    // overflow distance or an arbitrary percentage. No unchanged poll writes.
+    const gap=parseFloat(getComputedStyle(track).columnGap)||0;
+    const distance=overflow?fullWidth+gap:0;
+    if(node._sbtvOverflowDistance!==distance){
+        node._sbtvOverflowDistance=distance;
         if(overflow){
             node.style.setProperty('--sbtv-overflow-distance',(-distance)+'px');
-            node.style.setProperty('--sbtv-overflow-duration',Math.max(7,Math.min(70,Math.ceil(distance/35)+3))+'s');
+            node.style.setProperty('--sbtv-overflow-duration',Math.max(7,distance/35)+'s');
         }else{
             node.style.removeProperty('--sbtv-overflow-distance');
             node.style.removeProperty('--sbtv-overflow-duration');
         }
     }
+    if(node.getAttribute('data-overflow')!==String(overflow))node.setAttribute('data-overflow',String(overflow));
+    if(node.tagName!=='A'&&node.tabIndex!==(overflow?0:-1))node.tabIndex=overflow?0:-1;
     if(changed){
         node.scrollLeft=0;
-        // A new title starts at its own readable leading edge. Keep the
-        // running animation untouched for repeated unchanged status updates.
+        // Actual new title begins at a readable leading edge; same title
+        // and unchanged status never reset the CSS animation.
         if(track.getAnimations)for(const anim of track.getAnimations())if(anim.animationName==='sbtv-overflow-pan')anim.currentTime=0;
     }
 }
@@ -2518,10 +2534,15 @@ var disposeOverflowMonitor=null;
 function installOverflowMonitor(root){
     disposeOverflowMonitor?.();
     if(typeof window.ResizeObserver!=='function'||typeof window.MutationObserver!=='function'||!root?.querySelectorAll)return;
-    const observed=new Set();let mounted=root.isConnected,disposed=false;
+    const observed=new Set(),measured=new Map();let mounted=root.isConnected,disposed=false;
     function check(node){
         if(!root.contains(node)||node.clientWidth<=0)return;
         measureOverflowName(node);
+        // Observe the real source text rather than the duplicating track;
+        // activating a list marquee cannot feed back into its measurement.
+        const target=node.querySelector('.sbtv-overflow-source')||node.querySelector(':scope > .sbtv-overflow-track');
+        const previous=measured.get(node);
+        if(target&&target!==previous){if(previous)observer.unobserve(previous);measured.set(node,target);observer.observe(target);}
     }
     const observer=new window.ResizeObserver(entries=>{
         if(root.isConnected)mounted=true;
@@ -2536,7 +2557,6 @@ function installOverflowMonitor(root){
         for(const item of [node,...node.querySelectorAll('.sbtv-overflow-name')]){
             if(!item.matches('.sbtv-overflow-name')||observed.has(item))continue;
             observed.add(item);observer.observe(item);
-            const track=item.querySelector(':scope > .sbtv-overflow-track');if(track)observer.observe(track);
             check(item);
         }
     }
@@ -2545,7 +2565,7 @@ function installOverflowMonitor(root){
         for(const item of [node,...node.querySelectorAll('.sbtv-overflow-name')]){
             if(!observed.has(item)||root.contains(item))continue;
             observed.delete(item);observer.unobserve(item);
-            const track=item.querySelector(':scope > .sbtv-overflow-track');if(track)observer.unobserve(track);
+            const target=measured.get(item);if(target)observer.unobserve(target);measured.delete(item);
         }
     }
     const mutations=new window.MutationObserver(records=>{
@@ -2561,7 +2581,7 @@ function installOverflowMonitor(root){
         if(!name||!root.contains(name)||name.tagName==='A'||name.matches('.sbtv-overflow-live-title,.sbtv-tv-name'))return;
         name.focus({preventScroll:true});
     }
-    function dispose(){if(disposed)return;disposed=true;observer.disconnect();mutations.disconnect();root.removeEventListener('pointerup',touchName);observed.clear();if(disposeOverflowMonitor===dispose)disposeOverflowMonitor=null;}
+    function dispose(){if(disposed)return;disposed=true;observer.disconnect();mutations.disconnect();root.removeEventListener('pointerup',touchName);observed.clear();measured.clear();if(disposeOverflowMonitor===dispose)disposeOverflowMonitor=null;}
     disposeOverflowMonitor=dispose;
     root.addEventListener('pointerup',touchName,{passive:true});
     observer.observe(root);add(root);mutations.observe(root,{childList:true,subtree:true});
@@ -2570,7 +2590,12 @@ function installOverflowMonitor(root){
 function stableText(node,value) {
     if(node._sbtvOverflowText){
         var text=node._sbtvOverflowText;
-        if(text.textContent!==value){text.textContent=value;node.setAttribute('title',value);measureOverflowName(node,true);}
+        if(text.textContent!==value){
+            text.textContent=value;node.setAttribute('title',value);
+            const repeat=node.querySelector?.('.sbtv-overflow-repeat');
+            if(repeat)repeat.setAttribute('data-repeat',value);
+            measureOverflowName(node,true);
+        }
         return;
     }
     if(node.textContent!==value)node.textContent=value;
@@ -2683,9 +2708,15 @@ function disposeTVSettingsModal(owner,selector,hide){
 }
 // A native range drag is bound to one confirmed video. Polling may observe
 // Next/autoplay, an ad or disconnection before the browser emits change.
+function activeVideoId(d) {
+    const code=(typeof d?.playback==='number'||typeof d?.playback==='string')?String(d.playback):'';
+    // The receiver's known positive media states: Buffering, Playing,
+    // Paused, Starting and Ready. An ID alone can be stale on Home/Search.
+    return d?.connection==='connected'&&['0','1','2','3','5'].includes(code)&&typeof d.video_id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(d.video_id)?d.video_id:'';
+}
 function seekControlContext(d) {
     if(d?.connection!=='connected'||d.ad_active===true||d.auto_seek_pending===true||
-        d.position_known!==true||typeof d.video_id!=='string'||! /^[A-Za-z0-9_-]{11}$/.test(d.video_id)||
+        d.position_known!==true||!activeVideoId(d)||
         !Number.isFinite(d.position)||d.position<0)return null;
     const lower=d.seek_start??0,upper=d.seek_end??d.duration;
     return Number.isFinite(lower)&&Number.isFinite(upper)&&lower>=0&&upper>lower?d.video_id:null;
@@ -2709,10 +2740,16 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         const range=pager.sync(pageNodes.length,false);
         // Every card retains the latest model; only the visible page and
         // active interaction owners reconcile their entire DOM.
+        const newlyShown=[];
         pageCards.forEach((card,i)=>{
-            if(i>=range.start&&i<range.end||card.needsRender())card.renderLatest();
+            const onPage=i>=range.start&&i<range.end;
+            if(onPage&&card.node.hidden)newlyShown.push(card.node);
+            if(onPage||card.needsRender())card.renderLatest();
         });
         applyPaginationVisibility(pageNodes,range);
+        // Reconciliation can update the model while the card still has no
+        // measurable width. Measure only cards that actually became visible.
+        for(const node of newlyShown)for(const name of node.querySelectorAll('.sbtv-overflow-name'))measureOverflowName(name,true);
     }
     function invalidateRefresh(){return ++refreshGeneration;}
 	var summary = E('div', { 'class':'sbtv-live-summary', 'role': 'status', 'aria-live': 'polite', 'aria-busy':'true' },[E('span',{class:'sbtv-skeleton sbtv-skeleton-summary','aria-hidden':'true'})]);
@@ -2742,11 +2779,14 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
         E('div',{'class':'sbtv-section-header sbtv-live-header'},[E('h3',{'id':'sbtv-live-title','class':'sbtv-panel-title'},[tr('Live TV control')]),summary,addAction]),content,pager.node
 	]);
 	function timestamp(s) {
-		s = Math.max(0, Math.floor(Number(s) || 0));
+        if(!((typeof s==='number'||(typeof s==='string'&&s.trim()!==''))&&Number.isFinite(Number(s))&&Number(s)>=0))return '--:--';
+		s = Math.floor(Number(s));
 		var sec = String(s % 60).padStart(2, '0');
 		var min = Math.floor(s / 60);
 		return min >= 60 ? Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0') + ':' + sec : min + ':' + sec;
 	}
+    function durationTimestamp(s){return Number.isFinite(s)&&s>0?timestamp(s):'--:--';}
+    function videoTime(d){return (d.position_known===true&&Number.isFinite(d.position)?timestamp(d.position):'--:--')+' / '+durationTimestamp(d.duration);}
     function savingsDuration(s) {
         s=Number(s);
         s=Number.isFinite(s)?Math.max(0,Math.floor(s)):0;
@@ -3404,12 +3444,12 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
 		var mute = btn(tr('Mute'), 'mute', function() { return current.muted ? 0 : 1; }, '', 'volume-x');
         seek.addEventListener('pointerdown',function(){seekGesture.begin(current);});
         seek.addEventListener('keydown',function(e){if(!e.repeat&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))seekGesture.begin(current);});
-		seek.addEventListener('input', function() { if(!seekGesture.edit(current))return;seekEditing = true; updateSeekFill(); time.textContent = timestamp(seek.value) + ' / ' + timestamp(current.duration); });
+		seek.addEventListener('input', function() { if(!seekGesture.edit(current))return;seekEditing = true; updateSeekFill(); time.textContent = timestamp(seek.value) + ' / ' + durationTimestamp(current.duration); });
 		seek.addEventListener('change', function() {
             seekEditing=false;
             if(!seekGesture.commit(current)||seek.disabled){
                 seek.value=Number.isFinite(current.position)?current.position:0;updateSeekFill();
-                time.textContent=(current.position_known===true?timestamp(current.position):'--:--')+' / '+timestamp(current.duration);return;
+                time.textContent=videoTime(current);return;
             }
             return send('seek', Number(seek.value));
         });
@@ -3433,17 +3473,18 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
                 });
             });
 			var inAd = current.connection === 'connected' && !!current.ad_active;
-            playPause.disabled = !!disabled || inAd || [-2, -1].indexOf(Number(current.playback)) >= 0;
-            previous.disabled = !!disabled || inAd || !current.video_id || current.has_previous !== true || !!current.auto_seek_pending;
-            next.disabled = !!disabled || inAd || !current.video_id || current.has_next !== true || !!current.auto_seek_pending;
+            const hasVideo=!!activeVideoId(current);
+            playPause.disabled = !!disabled || inAd || !hasVideo;
+            previous.disabled = !!disabled || inAd || !hasVideo || current.has_previous !== true || !!current.auto_seek_pending;
+            next.disabled = !!disabled || inAd || !hasVideo || current.has_next !== true || !!current.auto_seek_pending;
             skipAd.style.display = inAd && (current.ad_can_skip || activeButton === skipAd) ? '' : 'none';
             skipAd.disabled = !!disabled || !current.ad_can_skip || !!current.ad_skip_pending || !!current.ad_skip_cooldown;
             seek.disabled = !!disabled || !seekControlContext(current);
             back10.disabled = forward10.disabled = seek.disabled;
             skipSegment.disabled = seek.disabled || activeSegment < 0;
-            skipSegment.style.display = activeSegment >= 0 && !inAd ? '' : 'none';
+            skipSegment.style.display = hasVideo && activeSegment >= 0 && !inAd ? '' : 'none';
             undoSegment.disabled=seek.disabled||current.undo_segment_available!==true;
-            undoSegment.style.display=(!inAd&&(current.undo_segment_available===true||activeButton===undoSegment))?'':'none';
+            undoSegment.style.display=(hasVideo&&!inAd&&(current.undo_segment_available===true||activeButton===undoSegment))?'':'none';
             if(current.connection!=='connected' || inAd)remoteOpen=false;
             remoteToggle.disabled=!!disabled || inAd || !!current.auto_seek_pending;
             remoteKeys.forEach(function(k){k.disabled=remoteToggle.disabled;});
@@ -3530,7 +3571,8 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
             var presentation = connectionPresentation(d.connection,d.connection_reason);
             var connected = presentation.connected;
             renderConnectionState(state,presentation);
-            renderPlaybackState(playbackState,connected,d.playback);
+            const vid=activeVideoId(d),confirmedAd=connected&&(d.ad_active===true||d.playback===1081||d.playback==='1081');
+            renderPlaybackState(playbackState,connected&&(!!vid||confirmedAd),confirmedAd&&!vid?1081:d.playback);
             const snooze=snoozeSnapshot(d.snooze);
             snoozeBadge.hidden=!snooze?.active;
             stableText(snoozeBadge,snooze?.active?tr('Automation paused')+(snooze.mode==='video'?' · '+tr('Until video ends'):': '+Math.ceil(snooze.remaining_ms/60000)+' '+tr('min')):'');
@@ -3540,8 +3582,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
             connectedBody.style.display=connected?'':'none';
             if(!connected){seekEditing=false;volumeEditing=false;}
 
-			var vid = connected && /^[A-Za-z0-9_-]{11}$/.test(d.video_id || '') ? d.video_id : '';
-			stableText(video,vid ? (d.title || vid) : tr('No active video'));
+			stableText(video,vid ? (d.title || vid) : tr(confirmedAd?'Advertisement':'No video playing'));
             node.setAttribute('data-has-video',vid?'true':'false');
 			if (vid) video.href = 'https://www.youtube.com/watch?v=' + vid;
 			else video.removeAttribute('href');
@@ -3555,14 +3596,14 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
 			}
 			seek.min = d.seek_start || 0;
 			seek.max = Math.max(Number(seek.min)+1,d.seek_end == null ? d.duration || 0 : d.seek_end);
-			if (!seekEditing && !busy) { seek.value = d.position || 0; time.textContent = (d.position_known !== true ? '--:--' : timestamp(d.position)) + ' / ' + timestamp(d.duration); }
+			if (!seekEditing && !busy) { seek.value = vid ? d.position || 0 : 0; time.textContent = vid ? videoTime(d) : '--:-- / --:--'; }
             updateSeekFill();
 			if (!volumeEditing) { volume.value = liveVolumeKnown(d)?d.volume:0; volText.textContent = connected && liveVolumeKnown(d) ? d.volume + '%' : '\u2014';
                 volText.setAttribute('aria-label',connected && liveVolumeKnown(d)?d.volume+'%':tr('Unknown volume')); }
 			mute._liveLabel = d.mute_busy ? tr('Waiting for advertisement mute') : !liveMuteKnown(d) ? tr('Mute status unknown') : d.muted ? tr('Unmute') : tr('Mute');
             mute._liveIcon = !liveMuteKnown(d)||d.muted ? 'volume-2' : 'volume-x';
-            playPause._liveLabel = [0, 1, 3].indexOf(Number(d.playback)) >= 0 ? tr('Pause') : tr('Play');
-            playPause._liveIcon = [0, 1, 3].indexOf(Number(d.playback)) >= 0 ? 'pause' : 'play';
+            playPause._liveLabel = vid && [0, 1, 3].indexOf(Number(d.playback)) >= 0 ? tr('Pause') : tr('Play');
+            playPause._liveIcon = vid && [0, 1, 3].indexOf(Number(d.playback)) >= 0 ? 'pause' : 'play';
             var inAd = connected && !!d.ad_active;
             node.setAttribute('data-ad-active',inAd?'true':'false');
             adBox.style.display=inAd?'block':'none';
@@ -6626,7 +6667,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=273a07aa1948e10f'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=528c62f731ee2584'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             installOverflowMonitor(wrapper);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles,whitelistSection);

@@ -6,12 +6,13 @@ const app=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resour
 const source=fs.readFileSync(path.join(app,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(app,'sponsorblocktv/player.css'),'utf8');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {createLivePlayer,loadAppLanguage};';
-const pp=require('puppeteer-core');const theme=fs.readFileSync(path.join(process.env.THEME_FIXTURES_DIR,'bootstrap/cascade.css'),'utf8');
+const pp=require('puppeteer-core');const read=f=>fs.readFileSync(path.join(process.env.THEME_FIXTURES_DIR,f),'utf8');
 assert(process.env.CHROMIUM_PATH,'Provide Cá»‘c Cá»‘c executable');
 (async()=>{const browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:false,args:['--no-first-run','--disable-sync','--disable-background-networking']});
-try{for(const lang of ['en','vi'])for(const width of [320,390,1024]){
+try{for(const themeFile of ['bootstrap/cascade.css','material/cascade.css','vantage/vantage.css'])for(const lang of ['en','vi'])for(const width of [320,390,1024]){
+const theme=(themeFile.startsWith('material')?read('material/custom.css'):'')+read(themeFile).replace(/@import url\("custom.css"\);/,'');
 const page=await browser.newPage();await page.setViewport({width,height:950});await page.setRequestInterception(true);page.on('request',r=>r.abort());
-await page.setContent(`<!doctype html><html lang="${lang}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${theme}\n${css}</style><body><main id="view" class="container"></main><div id="modal_overlay"></div></body></html>`);
+await page.bringToFront();await page.setContent(`<!doctype html><html lang="${lang}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${theme}\n${css}</style><body><main id="view" class="container"></main><div id="modal_overlay"></div></body></html>`);
 const r=await page.evaluate(async({factory,vi,lang})=>{
  const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
  const id='a'.repeat(32),calls=[];
@@ -32,6 +33,12 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  const test={notReady:visible(w)&&w.disabled&&Number(getComputedStyle(w).opacity)<=.55,undoVisible:visible(u),undoText:u?.textContent.includes(lang==='vi'?vi.Undo:'Undo'),videoSnooze:visible(b)&&b.textContent.includes(lang==='vi'?vi['Until video ends']:'Until video ends')};
  const initialRect=w.getBoundingClientRect();w.click();test.disabledNoAction=calls.length===0;
  d.current_channel_ready=true;await live.refresh();test.stableIcon=Math.abs(initialRect.left-w.getBoundingClientRect().left)<=1&&Math.abs(initialRect.width-w.getBoundingClientRect().width)<=1;test.whitelistVisible=visible(w)&&!w.disabled;test.whitelistLabel=w.getAttribute('aria-label')===(lang==='vi'?vi['Add to whitelist']:'Add to whitelist')&&w.title===w.getAttribute('aria-label')&&w.textContent.trim()==='';test.sliderOrder=q('.sbtv-volume > input').nextElementSibling===q('.sbtv-volume-value')&&q('.sbtv-volume-value').nextElementSibling===w;test.noActivityCard=!q('.sbtv-activity-panel');
+ const look=n=>{const s=getComputedStyle(n);return [s.backgroundColor,s.borderTopColor];};
+ const neutral=q('.sbtv-volume > button:first-child'),remote=q('.sbtv-volume > button:last-child'),play=q('.sbtv-transport > button:nth-child(3)');
+ getComputedStyle(w).opacity;for(const animation of w.getAnimations())if(animation instanceof CSSTransition)animation.finish();
+ test.whitelistNeutral=JSON.stringify(look(w))===JSON.stringify(look(neutral))&&JSON.stringify(look(w))===JSON.stringify(look(remote))&&JSON.stringify(look(w))!==JSON.stringify(look(play));
+ test.whitelistNotSelected=!w.hasAttribute('aria-pressed')&&!w.hasAttribute('aria-expanded')&&Number(getComputedStyle(w).opacity)>.55;w.focus();test.whitelistFocus=document.activeElement===w&&getComputedStyle(w).outlineStyle==='solid';w.blur();
+
  test.touchTargets=w.getBoundingClientRect().height>=44&&w.getBoundingClientRect().width>=44&&u.getBoundingClientRect().height>=44;const volumeRow=q('.sbtv-volume'),range=q('.sbtv-volume > input'),value=q('.sbtv-volume-value'),vr=volumeRow.getBoundingClientRect(),rr=range.getBoundingClientRect(),vv=value.getBoundingClientRect();
  test.sliderUsable=rr.width>=40;test.volumeControlsVisible=[...volumeRow.querySelectorAll(':scope > button')].every(el=>{const r=el.getBoundingClientRect();return visible(el)&&r.width>=44&&r.height>=44&&r.left>=vr.left-1&&r.right<=vr.right+1&&r.top>=vr.top-1&&r.bottom<=vr.bottom+1;});
  test.volumeFits=volumeRow.scrollWidth<=volumeRow.clientWidth+1&&rr.left>=vr.left-1&&rr.right<=vr.right+1;test.volumeValueVisible=visible(value)&&(innerWidth>360||vv.top>=rr.bottom-1);test.pageFits=document.documentElement.scrollWidth<=document.documentElement.clientWidth+1;
@@ -41,6 +48,21 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  rr.right<=whitelistRect.left+1&&vv.top>=rr.bottom-1&&Math.abs((rr.left+rr.right)/2-(vv.left+vv.right)/2)<=2&&Math.abs(whitelistRect.top-muteRect.top)<=1;
  w.click();test.whitelistCurrent=calls.length===1&&calls[0].ready===true&&calls[0].id===id;
  const card=q('.sbtv-live-card');test.cardFits=card.scrollWidth<=card.clientWidth+1;
+ const original={...d},time=q('.sbtv-time'),title=q('.sbtv-media a'),playback=q('.sbtv-tv-playback'),timeline=q('.sbtv-timeline'),transport=[...q('.sbtv-transport').querySelectorAll('button')],seek=q('.sbtv-seek-input');
+ d.position=135.046683241;d.duration=2611.001;d.position_known=true;await live.refresh();test.actualNumericTime=time.textContent==='2:15 / 43:31'&&visible(timeline)&&playback.textContent===(lang==='vi'?vi.Playing:'Playing');
+ d.position_known=false;await live.refresh();test.unknownPositionOnly=time.textContent==='--:-- / 43:31'&&visible(timeline)&&!transport[2].disabled;
+ d.position_known=true;
+ for(const invalid of [undefined,null,-1,0,NaN,Infinity,'unknown']){d.duration=invalid;await live.refresh();test.unknownDuration=(test.unknownDuration??true)&&time.textContent==='2:15 / --:--'&&visible(timeline)&&!transport[2].disabled;}
+ d.duration=2611.001;d.position=-1;await live.refresh();test.negativePosition=time.textContent==='--:-- / 43:31';d.position=135.046683241;
+ const noMedia=()=>title.textContent===(lang==='vi'?vi['No video playing']:'No video playing')&&!title.hasAttribute('href')&&!playback.textContent&&!visible(timeline)&&transport.every(b=>b.disabled)&&seek.disabled&&visible(w)&&w.disabled&&!volumeRow.firstElementChild.disabled&&!volumeRow.lastElementChild.disabled&&card.dataset.connected==='true';
+ for(const code of [-2,-1,null,undefined,false,{}]){d.playback=code;d.video_id='abcdefghijk';await live.refresh();test.idleStaleVideoHidden=(test.idleStaleVideoHidden??true)&&noMedia();}
+ d.playback=1;d.video_id='';await live.refresh();test.stalePlayingWithoutId=noMedia();
+ d.video_id='abcdefghijk';
+ for(const [code,label] of [[0,'Buffering'],[1,'Playing'],[2,'Paused'],[3,'Starting'],[5,'Ready']]){d.playback=code;await live.refresh();test.positiveMedia=(test.positiveMedia??true)&&title.hasAttribute('href')&&visible(timeline)&&!transport[2].disabled&&playback.textContent===(lang==='vi'?vi[label]:label);}
+ d.playback=1081;d.video_id='';d.ad_active=true;d.ad_position=4;d.ad_duration=20;d.ad_can_skip=true;await live.refresh();
+ test.adSeparate=visible(q('.sbtv-ad-box'))&&playback.textContent===(lang==='vi'?vi.Advertisement:'Advertisement')&&title.textContent===(lang==='vi'?vi.Advertisement:'Advertisement')&&transport.every(b=>b.disabled)&&seek.disabled;
+ Object.assign(d,original,{ad_position:null,ad_duration:null,ad_can_skip:false});await live.refresh();
+
  d.undo_segment_available=false;d.current_channel_ready=false;d.snooze={mode:'off',active:false};await live.refresh();
  test.contextGone=visible(w)&&w.disabled&&!visible(u)&&!visible(b);test.stableSlider=Math.abs(range.getBoundingClientRect().width-rr.width)<=1;
  d.video_id='';d.current_channel_ready=true;await live.refresh();test.noVideoDisabled=visible(w)&&w.disabled;w.click();test.noVideoNoAction=calls.length===1;d.video_id='abcdefghijk';d.current_channel_ready=false;await live.refresh();
@@ -68,8 +90,14 @@ const r=await page.evaluate(async({factory,vi,lang})=>{
  test.timedExpired=selected()==='off'&&!visible(q('.sbtv-snooze-badge'));
  d.connection='disconnected';await live.refresh();test.timedAvailableOffline=[...group.querySelectorAll('input')].every(n=>!n.disabled);
  test.scheduleAbsent=!q('#modal_overlay').textContent.includes('Scheduled pause');
+ window.quickWhitelistFixture={ready:async()=>{ui.hideModal();d.connection='connected';d.current_channel_ready=true;d.video_id='abcdefghijk';await live.refresh();},look:()=>{getComputedStyle(w).opacity;for(const animation of w.getAnimations())if(animation instanceof CSSTransition)animation.finish();return {style:look(w),pressed:w.hasAttribute('aria-pressed'),hover:w.matches(':hover')};}};
  return test;
 },{factory,vi,lang});
 for(const [k,v] of Object.entries(r))assert.equal(v,true,`${lang}/${width}: ${k}`);
-console.log('PASS mock state + real renderer',lang,width);await page.close();
+await page.evaluate(()=>window.quickWhitelistFixture.ready());await page.mouse.move(0,0);const rest=await page.evaluate(()=>window.quickWhitelistFixture.look());
+await page.hover('.sbtv-whitelist-current');const hover=await page.evaluate(()=>window.quickWhitelistFixture.look());
+assert(hover.hover&&!hover.pressed&&hover.style[0]!==rest.style[0]&&hover.style[1]===rest.style[1],themeFile+' neutral hover changes only surface');
+await page.mouse.move(0,0);const after=await page.evaluate(()=>window.quickWhitelistFixture.look());assert.deepEqual(after.style,rest.style,themeFile+' hover exits to neutral');
+
+console.log('PASS mock state + real renderer',themeFile,lang,width);await page.close();
 }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
