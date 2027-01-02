@@ -5,7 +5,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=process.env.SBTV_TEST_PACKAGE_ROOT||path.resolve(__dirname,'../..'),res=path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources');
 const source=fs.readFileSync(path.join(res,'view/sponsorblocktv.js'),'utf8'),css=fs.readFileSync(path.join(res,'sponsorblocktv/player.css'),'utf8');
-const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {flagRocker,decorateNativeSettings,nativeOptionFunctionHelp};';
+const factory=source.slice(0,source.lastIndexOf('return view.extend('))+'\nreturn {flagRocker,decorateNativeSettings,nativeOptionFunctionHelp,actionFeedback,clearFeedback};';
 const themes=process.env.THEME_FIXTURES_DIR;assert(themes,'THEME_FIXTURES_DIR required');
 const pp=require('puppeteer-core'),read=(theme,file)=>fs.readFileSync(path.join(themes,theme,file),'utf8');
 const labels={
@@ -24,7 +24,7 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  const themeCss=theme==='vantage'?read(theme,'vantage.css'):(theme==='material'?read(theme,'custom.css'):'')+read(theme,'cascade.css').replace(/@import url\("custom.css"\);/,'');
  const shell=theme==='vantage'?'<main class="vt-main"><div id="view"></div></main>':theme==='material'?'<div class="main"><div class="main-left" style="display:none"></div><div class="main-right"><div id="maincontent"><div class="container"><main id="view"></main></div></div></div></div>':'<div id="maincontent" class="container"><main id="view"></main></div>';
  await page.setContent(`<!doctype html><html lang="${lang}" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}</body></html>`);
- const result=await page.evaluate(({factory,labels,vi,lang,theme})=>{
+ const result=await page.evaluate(({factory,labels,vi,lang,theme,width})=>{
  const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
  const t=s=>lang==='vi'?(vi[s]||s):s;
  const app=new Function('rpc','L','E',factory)({declare:()=>()=>Promise.resolve({})},{resource:s=>s},E);
@@ -37,9 +37,10 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
   // Native widget's actual bound ID and data-widget-id shape.
   const input=E('input',{id:isFlag?'cb-'+name:'widget.'+cbid,type:isFlag?'checkbox':name==='apikey'?'password':'text',class:isFlag?'':name==='apikey'?'cbi-input-password':'cbi-input-text','data-widget-id':isFlag?'widget.'+cbid:null,'aria-describedby':'fixture-existing-'+name,value:isFlag?'1':'fixture value'});
   input.addEventListener('change',()=>changes++);
-  const widget=isFlag?E('div',{id:cbid,class:'cbi-checkbox'},[input,E('label',{for:input.id})]):E('div',{id:cbid},[name==='apikey'?E('div',{class:'control-group'},[input,E('button',{type:'button',class:'cbi-button cbi-button-neutral','aria-label':'Reveal/hide password'},['∗'])]):input]);
+  let widget=isFlag?E('div',{id:cbid,class:'cbi-checkbox'},[input,E('label',{for:input.id})]):E('div',{id:cbid},[name==='apikey'?E('div',{class:'control-group'},[input,E('button',{type:'button',class:'cbi-button cbi-button-neutral','aria-label':'Reveal/hide password'},['∗'])]):input]);
   let feedback=null;
-  if(name==='_core_auto_update'){feedback=E('div',{class:'sbtv-core-feedback',role:'status','aria-live':'polite',style:'display:none'});widget.append(feedback);}
+  feedback=E('div',{class:name==='_core_auto_update'?'sbtv-core-feedback':'sbtv-setting-feedback',role:'status','aria-live':'polite',style:'display:none'});
+  if(isFlag)widget.append(feedback);else{const save=E('button',{class:'btn cbi-button cbi-button-save sbtv-field-save',type:'button',disabled:'disabled'},[t('Save')]);widget=E('div',{class:'sbtv-owned-input'},[E('div',{class:'sbtv-owned-input-row'},[widget,save]),feedback]);}
   if(isFlag){const nativeOption={title,renderWidget:()=>widget};app.flagRocker(nativeOption);nativeOption.renderWidget();}
   const label=E('label',{class:'cbi-value-title',for:'widget.'+cbid,click:(ev)=>{const n=ev.currentTarget,elem=n.nextElementSibling.querySelector(`[id="${n.htmlFor}"]`)??n.nextElementSibling.querySelector(`[data-widget-id="${n.htmlFor}"]`);if(elem){elem.click();elem.focus();}}},[title]);
   const detail=description?E('div',{class:'cbi-value-description'},[description]):null;
@@ -54,12 +55,20 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  for(const f of rows){
    const {row,label,field,widget,input,detail,isFlag,name}=f,lr=rect(label),control=isFlag?widget.querySelector('.sbtv-native-flag-track'):name==='apikey'?widget.querySelector('.control-group'):input,cr=rect(control),rr=rect(row);
    check(row.getAttribute('data-sbtv-setting')===(isFlag?'switch':'value')&&label.nextElementSibling===field&&field.firstElementChild===widget,'native field identity '+name);
-   check(style(row).display==='grid'&&cr.left>=lr.right-1&&cr.right<=rr.right+1&&cr.width>0,'right aligned control '+name+': '+JSON.stringify({label:lr.toJSON(),control:cr.toJSON(),row:rr.toJSON()}));
-   if(detail){const dr=rect(detail);check(!detail.classList.contains('cbi-value-description')&&detail.classList.contains('sbtv-native-setting-description')&&getComputedStyle(detail,'::before').content==='none','plain text without decorative icon '+name);const glyph=detail.querySelector('.sbtv-function-help-icon');check(detail.querySelectorAll('.sbtv-function-help-icon').length===1&&glyph.getAttribute('aria-hidden')==='true'&&style(glyph).pointerEvents==='none'&&match(rect(glyph).width,14,.1)&&getComputedStyle(glyph,'::before').content==='"i"','one decorative help glyph '+name);check(input.getAttribute('aria-describedby').includes(detail.id)&&input.getAttribute('aria-describedby').includes('fixture-existing-'),'accessible description '+name);check(dr.top>=lr.bottom+5.5&&match(dr.left,lr.left,1)&&cr.left>=dr.right-1&&detail.scrollWidth<=detail.clientWidth+1,'description left, beneath label '+name);if(isFlag)check(match((cr.top+cr.bottom)/2,(lr.top+dr.bottom)/2,7),'switch vertically centered '+name);}
-   if(isFlag){check(match(cr.width,44,.1)&&match(cr.height,24,.1)&&rect(widget.querySelector('.sbtv-native-flag-label')).height>=43.9,'touch rocker '+name);}else{check(cr.height>=43.9,'input height '+name);if(name==='apikey')check(rect(input).width>0&&rect(widget.querySelector('button')).width>=43.9,'password field and reveal button fit');}
+   check(style(row).display==='grid'&&(isFlag||width>520?cr.left>=lr.right-1:cr.top>=lr.bottom-1)&&cr.right<=rr.right+1&&cr.width>0,'right aligned control '+name+': '+JSON.stringify({label:lr.toJSON(),control:cr.toJSON(),row:rr.toJSON()}));
+   if(detail){const dr=rect(detail);check(!detail.classList.contains('cbi-value-description')&&detail.classList.contains('sbtv-native-setting-description')&&getComputedStyle(detail,'::before').content==='none','plain text without decorative icon '+name);const glyph=detail.querySelector('.sbtv-function-help-icon');check(detail.querySelectorAll('.sbtv-function-help-icon').length===1&&glyph.getAttribute('aria-hidden')==='true'&&style(glyph).pointerEvents==='none'&&match(rect(glyph).width,14,.1)&&getComputedStyle(glyph,'::before').content==='"i"','one decorative help glyph '+name);check(input.getAttribute('aria-describedby').includes(detail.id)&&input.getAttribute('aria-describedby').includes('fixture-existing-'),'accessible description '+name);check(dr.top>=lr.bottom+5.5&&match(dr.left,lr.left,1)&&(isFlag||width>520?cr.left>=dr.right-1:cr.top>=dr.bottom-1)&&detail.scrollWidth<=detail.clientWidth+1,'description left, beneath label '+name);if(isFlag)check(match((cr.top+cr.bottom)/2,(lr.top+dr.bottom)/2,7),'switch vertically centered '+name);}
+   if(isFlag){check(match(cr.width,44,.1)&&match(cr.height,24,.1)&&rect(widget.querySelector('.sbtv-native-flag-label')).height>=43.9,'touch rocker '+name);}else{check(cr.height>=43.9,'input height '+name);const save=widget.querySelector('.sbtv-field-save'),sr=rect(save),iw=rect(input).width;check(sr.left>=cr.right-1&&sr.height>=43.9&&sr.right<=rr.right+1&&rect(input).width>=48&&save.disabled,'Save beside native input, dim and usable '+name);save.disabled=false;check(match(rect(save).left,sr.left)&&match(rect(save).width,sr.width)&&match(rect(input).width,iw),'stable Save geometry');save.disabled=true;if(name==='apikey')check(rect(input).width>0&&rect(widget.querySelector('.control-group button')).width>=43.9,'password field and reveal button fit');}
  }
  const auto=rows.find(f=>f.name==='_core_auto_update');auto.feedback.style.display='block';auto.feedback.textContent='Could not change automatic Core updates';check(rect(auto.feedback).width>rect(auto.widget.querySelector('.sbtv-native-flag-track')).width&&rect(auto.feedback).right<=rect(auto.row).right+1,'actual error uses full width');auto.feedback.style.display='none';
- const debug=rows.find(f=>f.name==='debug');debug.label.click();check(debug.input.checked&&changes===1,'native outer label change event remains');
+ const debug=rows.find(f=>f.name==='debug'),nameRow=rows.find(f=>f.name==='join_name');
+ const original=rect(debug.widget.querySelector('.sbtv-native-flag-track'));
+ app.actionFeedback(debug.feedback,'A settings failure needs attention. Restart the service to apply it.','error',true);
+ const failure=rect(debug.feedback),row=rect(debug.row);
+ check(failure.width>=row.width-48&&failure.top>original.bottom&&failure.right<=row.right+1&&failure.height<160,'real failure spans row, not vertical characters '+JSON.stringify({failure:failure.toJSON(),row:row.toJSON()}));
+ app.clearFeedback(debug.feedback);check(rect(debug.feedback).width===0,'hidden failure no space');
+ app.actionFeedback(nameRow.feedback,'Invalid field. Check the value and try again.','error',true);check(rect(nameRow.feedback).top>=rect(nameRow.input).bottom&&rect(nameRow.feedback).width>=rect(nameRow.row).width-48&&rect(nameRow.feedback).right<=rect(nameRow.row).right+1,'input failure spans row');
+ app.clearFeedback(nameRow.feedback);
+ debug.label.click();check(debug.input.checked&&changes===1,'native outer label change event remains');
  debug.row.classList.add('hidden');check(style(debug.row).display==='none','native dependency hidden row');debug.row.classList.remove('hidden');check(style(debug.row).display==='grid','native dependency row returns to grid');debug.row.hidden=true;check(style(debug.row).display==='none','native hidden attribute row');debug.row.hidden=false;check(style(debug.row).display==='grid','hidden attribute removed restores grid');debug.input.disabled=true;debug.label.click();check(debug.input.checked&&changes===1,'disabled native checkbox not changed');
  check(!backup.hasAttribute('data-sbtv-setting')&&style(backup).display==='block','Backup card untouched');
  check(!unknown.hasAttribute('data-sbtv-setting')&&unknownDescription.classList.contains('cbi-value-description')&&style(unknownDescription.querySelector('a')).display!=='none','actual interactive help untouched');
@@ -75,6 +84,6 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  const modal=E('div',{class:'modal'},[editRow]);document.body.append(modal);
  check(editDesc.querySelectorAll('.sbtv-function-help-icon').length===1&&getComputedStyle(editDesc,'::before').content==='none'&&style(help).display!=='none'&&editDesc.textContent.includes('pairing'),'scoped Edit text and real help stay intact');
  return rows.length;
- },{factory,labels,vi,lang,theme});
+ },{factory,labels,vi,lang,theme,width});
  assert.equal(result,11);console.log('PASS real themed native Main Settings layout',theme,dark?'dark':'light',width,lang);await page.close();
  }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -2041,3 +2041,24 @@ details[open] > summary > .sbtv-disclose-indicator {transform:rotate(180deg);}
 @media(max-width:720px){
     #cbi-sponsorblocktv-device .cbi-section-table-row:not(.placeholder) > .td:first-child:not(.cbi-section-actions) {flex:1 1 100%!important;width:auto!important;min-width:0!important;max-width:100%!important;}
 }
+
+
+/* App-owned setting errors span the row, never the 56px switch track.
+ * Explicit Save stays beside each native input, reserving a stable slot. */
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-sbtv-setting] .sbtv-setting-feedback {
+    grid-column:1/-1;min-width:0;max-width:100%;width:100%;box-sizing:border-box;overflow-wrap:anywhere;
+}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-owned-input-row {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;min-width:0;width:100%;
+}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-owned-input-row > :first-child {min-width:0;width:100%;max-width:100%;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-field-save {min-height:44px;min-width:54px;margin:0!important;white-space:nowrap;}
+.sbtv-page #cbi-sponsorblocktv-sponsorblocktv .sbtv-field-save:disabled {opacity:.5;cursor:default;}
+@media(max-width:520px){
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-sbtv-setting=value]:not(.hidden):not([hidden]) {
+        grid-template-areas:"label label" "detail detail" "control control";
+    }
+    .sbtv-page #cbi-sponsorblocktv-sponsorblocktv [data-sbtv-setting=value]:not(.hidden):not([hidden]):not(:has(.sbtv-native-setting-description)) {
+        grid-template-areas:"label label" "control control";
+    }
+}

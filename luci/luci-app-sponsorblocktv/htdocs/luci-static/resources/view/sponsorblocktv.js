@@ -1105,6 +1105,8 @@ function decorateNativeSettings(root){
         var control=widgets[0],input=control.querySelector(kind==='switch'?'input[type="checkbox"]':'input:not([type="hidden"]),select');
         if(!input||(kind==='switch'&&!control.classList.contains('sbtv-native-flag')))continue;
         row.setAttribute('data-sbtv-setting',kind);control.classList.add('sbtv-native-setting-control');
+        const feedback=control.querySelector('.sbtv-setting-feedback');
+        if(feedback)field.appendChild(feedback);
         if(name==='apikey'&&typeof input.type==='string'){
             const reveal=control.querySelector('.control-group > button');
             if(reveal){
@@ -1798,7 +1800,7 @@ function createGlobalProfiles(client,options) {
         catch(_){outcome={kind:'uncertain'};}
         listBusy=false;
         if(outcome.kind==='saved'){
-            text(feedback,tr('Profile deleted.'),'success');await refresh(true);
+            text(feedback,'');await refresh(true);
         }else if(outcome.kind==='in_use'||outcome.kind==='stale'){
             text(feedback,outcome.kind==='in_use'?tr('Profile is now in use and cannot be deleted.'):tr('Profiles changed. Review the list before retrying.'),'error');
             await refresh(true); // read only, never resubmit delete
@@ -1996,7 +1998,7 @@ function createGlobalProfiles(client,options) {
             busy=false;
             if(detached){
                 listBusy=false;
-                text(feedback,outcome.kind==='saved'?tr('Profile saved.'):tr('Profile change not confirmed. Refresh before retrying.'),outcome.kind==='saved'?'success':'warning');
+                if(outcome.kind==='saved')text(feedback,'');else text(feedback,tr('Profile change not confirmed. Refresh before retrying.'),'warning');
                 // Read actual registry after completion, never close a
                 // different modal and never replay a detached editor write.
                 await refresh(true);return;
@@ -2004,7 +2006,7 @@ function createGlobalProfiles(client,options) {
             if(outcome.kind==='saved'){
                 // Backend confirms stored profile, not necessarily every
                 // running TV's effective application. Never claim "Applied".
-                closeEditor();text(feedback,tr('Profile saved.'),'success');await refresh(true);return;
+                closeEditor();text(feedback,'');await refresh(true);return;
             }
             if(outcome.kind==='stale'||outcome.kind==='uncertain'||outcome.kind==='in_use'){
                 blocked=true;text(status,outcome.kind==='stale'?tr('Profiles changed. Reload before retrying.'):tr('Save not confirmed. Reload before retrying.'),'error');
@@ -2978,7 +2980,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
                     const confirmed=tvSettingsSnapshot(reply?.result?.settings),p=reply?.result?.policies;
                     if(!confirmed||typeof reply.result.changed!=='boolean'||!p||typeof p!=='object'||Array.isArray(p))throw Error('unconfirmed settings');
                     state=confirmed;policyCache=Object.assign({},p);policyCache.auto_mute_mode=autoMuteMode(policyCache);
-                    if(panel.isConnected){render();actionFeedback(feedback,tr('TV settings saved'),'success');}
+                    if(panel.isConnected){render();clearFeedback(feedback);}
                 }catch(_){if(panel.isConnected)failed();}
                 finally{lock(false);}
             }
@@ -3089,7 +3091,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
                         const res=commandReply(await fs.exec('/usr/sbin/sponsorblocktv-command',['snooze',id,mode]));
                         const actual=snoozeSnapshot(res?.result?.snooze);
                         if(!actual||actual.mode!==mode)throw new Error('snooze not confirmed');
-                        confirmed=actual;actionFeedback(feedback,tr('Automation setting applied'),'success');
+                        confirmed=actual;clearFeedback(feedback);
                     }catch(_){actionFeedback(feedback,tr('Unable to change automation pause'),'error');}
                     finally{
                         policyBusy=false;
@@ -3168,7 +3170,7 @@ function createLivePlayer(openAdd,nameState,quickChannel,sharedProfileClient,sha
                     if(['skip_categories','segment_category_modes','skip_sponsorblock','minimum_skip_length'].includes(key)&&(!categoryEdit||result.changed))current={...current,segments:[]};
                     updateSegmentMarkers(current);
                     updateStats(current);
-                    if(result.deferred===true)actionFeedback(status,tr('Saved. Applies when the service starts.'),'success');
+                    if(result.deferred===true)actionFeedback(status,tr('Saved. Applies when the service starts.'),'info',true);
                     else clearFeedback(status);
                 }catch(err){
                     input.value=previous;
@@ -4827,7 +4829,7 @@ function createWhitelistPanel(client,parent){
             }
             var confirmed=whitelistMutationResult(reply?.result,action,item);
             if(!confirmed||(confirmed.status!=='unchanged'&&confirmed.revision===expected)){blocked=true;return {uncertain:true};}
-            actionFeedback(feedback,tr(confirmed.active?'Whitelist updated and active.':'Whitelist saved; activation not confirmed.'),confirmed.active?'success':'info',true);
+            if(confirmed.active)clearFeedback(feedback);else actionFeedback(feedback,tr('Whitelist saved; activation not confirmed.'),'info',true);
             await section.refresh(true);
             return {result:confirmed};
         }catch(_){blocked=true;return {uncertain:true};}
@@ -5613,10 +5615,12 @@ function syncOwnedWidgets(){
         const prefetch=entry.key==='prefetch_video_metadata';
         entry.input.disabled=entry.readonly||ownedConfigBusy||!ownedConfig||!ownedWriteAllowed||(prefetch&&!prefetchCapable());
         if(prefetch)updatePrefetchDescription(entry.input);
-        if(!ownedConfig||ownedDirtyFields.has(entry.input))continue;
-        const val=ownedConfig.settings[entry.key];
-        if(entry.flag)entry.input.checked=val==='1'&&(!prefetch||prefetchCapable());
-        else entry.input.value=val;
+        if(ownedConfig&&!ownedDirtyFields.has(entry.input)){
+            const val=ownedConfig.settings[entry.key];
+            if(entry.flag)entry.input.checked=val==='1'&&(!prefetch||prefetchCapable());
+            else entry.input.value=val;
+        }
+        entry.refreshSave?.();
     }
     refreshEnableButton();
 }
@@ -5652,10 +5656,8 @@ function ownedFeedback(status,outcome){
         if(outcome.refreshFailed){actionFeedback(status,tr('Configuration saved. Refresh the page to continue.'),'warning',true);return;}
         const activation=outcome.result.activation;
         if(activation==='reload_failed')actionFeedback(status,tr('Configuration saved. Service reload failed.'),'error',true);
-        else if(activation==='reload_requested')actionFeedback(status,tr('Configuration saved. Service reload requested.'),'success');
-        else if(activation==='stopped')actionFeedback(status,tr('Configuration saved. Start the service to activate it.'),'success');
-        else if(activation==='restart_required')actionFeedback(status,tr('Configuration saved. Restart the service to apply it.'),'success');
-        else if(outcome.result.status==='saved')actionFeedback(status,tr('Configuration saved.'),'success');
+        else if(activation==='stopped')actionFeedback(status,tr('Configuration saved. Start the service to activate it.'),'info',true);
+        else if(activation==='restart_required')actionFeedback(status,tr('Configuration saved. Restart the service to apply it.'),'warning',true);
         else clearFeedback(status);
     }else actionFeedback(status,ownConfigMessage(outcome.error),'error',true);
 }
@@ -5674,6 +5676,13 @@ async function ownedMutate(action,args,revision){
         else outcome={result:r};
         const refreshed=await readOwnedConfig();
         if(!refreshed&&outcome.result)outcome.refreshFailed=true;
+        if(refreshed&&response.error&&outcome.error===response.error&&ownedConfig.revision===revision)outcome.rejectionReadback=true;
+        if(refreshed&&outcome.result&&ownedConfig.revision===outcome.result.revision){
+            for(const entry of ownedSettingsWidgets){
+                if(ownedDirtyFields.has(entry.input)&&entry.draftRevision===revision&&ownedConfig.settings[entry.key]===entry.draftBaseline)
+                    entry.draftRevision=ownedConfig.revision;
+            }
+        }
     }finally{ownedConfigBusy=false;syncOwnedWidgets();}
     return outcome;
 }
@@ -5689,37 +5698,54 @@ function installOwnedSetting(option){
             if(!input)return host;
             const readonly=!!input.disabled||!!owner.readonly||!!owner.map?.readonly;
             const status=E('div',{class:'sbtv-setting-feedback','role':'status','aria-live':'polite',style:'display:none'});
-            const entry={input,key,flag,readonly,draftRevision:null,draftBaseline:null};ownedSettingsWidgets.add(entry);
+            const entry={input,key,flag,readonly,draftRevision:null,draftBaseline:null,composing:false};ownedSettingsWidgets.add(entry);
             const valueNow=()=>flag?(input.checked?'1':'0'):input.value;
+            const validation=()=>typeof owner.validate==='function'?owner.validate(section,valueNow()):true;
+            const valid=()=>validation()===true&&input.checkValidity()&&!input.classList.contains('cbi-input-invalid');
+            const save=flag?null:E('button',{type:'button',class:'btn cbi-button cbi-button-save sbtv-field-save','aria-label':tr('Save')+' '+(owner.title||key)},[tr('Save')]);
+            entry.refreshSave=()=>{if(save)save.disabled=input.disabled||entry.composing||!ownedConfig||!ownedDirtyFields.has(input)||valueNow()===ownedConfig.settings[key]||!valid();};
             const restore=()=>{entry.draftRevision=null;entry.draftBaseline=null;ownedDirtyFields.delete(input);syncOwnedWidgets();};
             const submit=async()=>{
-                if(!input.isConnected||readonly||!ownedConfig||ownedConfigBusy)return;
+                if(!input.isConnected||input.disabled||readonly||!ownedConfig||ownedConfigBusy||entry.composing)return;
                 if(key==='prefetch_video_metadata'&&!prefetchCapable()){restore();return;}
                 const revision=flag?ownedConfig.revision:entry.draftRevision||ownedConfig.revision,val=valueNow();
                 if(val===ownedConfig.settings[key]){restore();return;}
-                const error=typeof owner.validate==='function'?owner.validate(section,val):true;
+                const error=validation();
                 if(error!==true||!input.checkValidity()||input.classList.contains('cbi-input-invalid')){
                     actionFeedback(status,typeof error==='string'?error:tr('Check the value and try again.'),'error',true);return;
                 }
-                ownedDirtyFields.delete(input);actionFeedback(status,tr('Saving...'),'busy');
+                clearFeedback(status);
                 const result=await ownedMutate('config-set',[key,val],revision);
-                restore();if(input.isConnected)ownedFeedback(status,result);
-                if(result.refreshFailed&&input.isConnected)actionFeedback(status,tr('Configuration saved. Refresh the page to continue.'),'warning',true);
+                // Only a known rejection plus unchanged verified authority permits
+                // retrying the same draft. Conflict/unknown outcomes reconcile;
+                // no automatic retry or replay in either case.
+                const retryable=!flag&&result.rejectionReadback===true&&['BUSY','INVALID_ARGUMENT','DATA_DIR_LOCKED','PENDING_CONFIG','RECOVERY_REQUIRED','PERMISSION_DENIED','UNSUPPORTED'].includes(result.error)&&
+                    ownedConfig?.revision===revision&&ownedConfig.settings[key]===entry.draftBaseline&&ownedDirtyFields.has(input);
+                if(retryable)entry.refreshSave();else restore();
+                if(input.isConnected)ownedFeedback(status,result);
             };
             if(flag)input.addEventListener('change',submit);
             else{
-                input.addEventListener('input',()=>{
+                const edited=()=>{
                     if(!ownedConfig)return;
                     if(entry.draftRevision===null){entry.draftRevision=ownedConfig.revision;entry.draftBaseline=ownedConfig.settings[key];}
-                    if(valueNow()===entry.draftBaseline){entry.draftRevision=null;entry.draftBaseline=null;ownedDirtyFields.delete(input);}
+                    if(valueNow()===entry.draftBaseline){entry.draftRevision=null;entry.draftBaseline=null;ownedDirtyFields.delete(input);if(valueNow()!==ownedConfig.settings[key])syncOwnedWidgets();}
                     else ownedDirtyFields.add(input);
-                });
-                input.addEventListener('blur',submit);
-                input.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();input.blur();}else if(ev.key==='Escape'){ev.preventDefault();restore();clearFeedback(status);}});
+                    entry.refreshSave();
+                };
+                input.addEventListener('input',edited);
+                input.addEventListener('change',edited);
+                input.addEventListener('compositionstart',()=>{entry.composing=true;entry.refreshSave();});
+                input.addEventListener('compositionend',()=>{entry.composing=false;edited();});
+                save.addEventListener('click',submit);
+                input.addEventListener('keydown',ev=>{if(ev.isComposing||ev.keyCode===229)return;if(ev.key==='Enter'){ev.preventDefault();if(!ev.repeat)submit();}else if(ev.key==='Escape'){ev.preventDefault();restore();clearFeedback(status);}});
             }
             input.disabled=readonly||!ownedConfig||!ownedWriteAllowed||(key==='prefetch_video_metadata'&&!prefetchCapable());
             if(key==='prefetch_video_metadata'&&!prefetchCapable())input.checked=false;
-            // Preserve the native widget root: Settings layout identifies the flag class.
+            // Keep the bound native input/widget and eye control intact; reserve
+            // a stable adjacent Save slot for this field, including on mobile.
+            if(save){entry.refreshSave();return E('div',{class:'sbtv-owned-input'},[E('div',{class:'sbtv-owned-input-row'},[host,save]),status]);}
+            // Preserve the native switch root: Settings layout identifies its class.
             if(host.matches?.('input'))return E('div',{},[host,status]);
             host.appendChild(status);return host;
         });
@@ -6600,7 +6626,7 @@ return view.extend({
             var pageBody=E('div',{class:'sbtv-page-content'},[
                 E('div',{id:'sbtv-dependency-feedback',role:'status','aria-live':'polite',style:'display:none;margin:10px 0;overflow-wrap:anywhere'}),
                 E('div',{'data-sbtv-page':'true',class:'sbtv-dashboard-top'},[dashboardHeading,corePanel]),node]);
-            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=c48bdbdb0b183eeb'}),loadingStyle,pageBody]);
+            var wrapper=E('div',{class:'sbtv-page','data-author-credit':'Author: Khải Phan','data-initializing':'true','data-sbtv-locked':'true'},[E('link',{rel:'stylesheet',href:L.resource('sponsorblocktv/player.css')+'?v=273a07aa1948e10f'}),loadingStyle,pageBody]);
             dashboardWrapper=wrapper;
             installOverflowMonitor(wrapper);
             startDashboardCheck(wrapper,node,loadingStyle,livePlayer,globalProfiles,whitelistSection);
