@@ -54,7 +54,7 @@ def exact_plan(plan):
             raise ValueError("unexpected SBTV plan format/package scope")
         if any(x.get("published_architecture")!="all" for x in e["packages"]):
             raise ValueError("non-universal SBTV planned artifact")
-        if not re.fullmatch(r"[A-Za-z0-9_-]+",shard.get("id","")) or not re.fullmatch(r"[A-Za-z0-9_-]+",e.get("id","")):
+        if not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*",shard.get("id","")) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*",e.get("id","")):
             raise ValueError("invalid planned artifact ID")
         out[fmt]=(shard["id"],e)
     if set(out)!={"ipk","apk"}:
