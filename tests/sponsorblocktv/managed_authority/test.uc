@@ -32,6 +32,54 @@ check('seed/migrate, read list while stopped, private ID binding, typed projecti
  assert(res.bindings[0].config_section=='tv'&&res.bindings[0].screen_id=='FixtureScreen_123'&&res.bindings[0].profile_id==null&&length(res.profiles)==2&&res.profiles[0].name=='Balanced'&&res.profiles[1].name=='Aggressive','bindings');
  assert(A.project(s).video_whitelist[0]=='A_b-cdE1234','typed');assert(index(S.bytes(A.project(s)),'My TV')<0,'privacy');
 });
+const balanced=sprintf('%032x',1),paired_id=md5_hex('NewPairedScreen_123'),
+ paired_raw=raw+"config device 'newtv'\n option screen_id 'NewPairedScreen_123'\n option name 'New TV'\n option offset '125'\n option pair_profile_seed 'balanced-v1'\n option skip_categories 'sponsor'\n option statistics '0'\n",
+ paired_cfg=parse_raw(paired_raw);
+function row(state,k){return filter(json(state.authority.registry).tvs,(t)=>t.id==k)[0];}
+function projected(state,k){return filter(A.project(state).devices,(t)=>t.id==k)[0];}
+check('fresh paired TV selects stable Balanced, unmarked legacy remains Custom; no portable seed field',()=>{
+ let registry=A.seed_registry(paired_cfg.cfg,paired_cfg.sections),r=json(registry);
+ assert(row(s,id).selected==null,'old legacy custom');
+ assert(filter(r.tvs,(t)=>t.id==id)[0].selected==null,'unmarked legacy custom');
+ assert(filter(r.tvs,(t)=>t.id==paired_id)[0].selected==balanced,'marked pair selected');
+ let st=A.migrate({uci_raw:paired_raw,registry_raw:registry,policy_rows:[{id,raw:null},{id:paired_id,raw:null}],legacy_marker:null,authority_raw:null,cutover_marker:null},epoch).state;
+ let d=projected(st,paired_id);assert(d.policy.segment_category_modes==r.profiles[0].policy.segment_category_modes&&d.policy.auto_mute_mode=='normal'&&!d.statistics,'Balanced effective/independent statistics');
+ assert(index(S.bytes(A.project(st)),'pair_profile_seed')<0,'no portable marker');
+ assert(index(S.bytes(paired_cfg.cfg),'pair_profile_seed')<0,'no generated config marker');
+});
+check('managed newly paired TV follows edited/renamed stable Balanced, existing rows never rebind',()=>{
+ let old=row(s,id),p=A.run(s,['profiles-get',balanced],cfg,null).result.profile;
+ let edited={...p.policy,controller_mode:'standard',minimum_skip_length:'7'};
+ let st=A.run(s,['profiles-update',ver(s),balanced,'Renamed default',json_dumps(edited)],cfg,null).state;
+ let q=A.reconcile(st,paired_cfg.cfg,paired_cfg.sections,()=>null);
+ assert(q.changed&&q.snapshot.previous_digest==st.authority.runtime_digest&&q.snapshot.revision!=st.authority.revision,'revision chain');
+ assert(S.bytes(row(q.state,id))==S.bytes(old),'existing row exact');
+ assert(row(q.state,paired_id).selected==balanced&&projected(q.state,paired_id).policy.minimum_skip_length=='7'&&projected(q.state,paired_id).policy.controller_mode=='standard','edited stable default');
+ assert(filter(q.state.authority.devices,(d)=>d.id==paired_id)[0].offset_ms==125&&!row(q.state,paired_id).statistics,'offset/statistics');
+ let custom=A.run(q.state,['profiles-assign',ver(q.state),paired_id,'custom'],paired_cfg.cfg,null).state;
+ let same=A.reconcile(custom,paired_cfg.cfg,paired_cfg.sections,()=>die('unexpected new admission'));
+ assert(!same.changed&&row(same.state,paired_id).selected==null,'persistent marker cannot rebind existing custom');
+ throws(()=>A.reconcile(st,paired_cfg.cfg,paired_cfg.sections,()=>die('LEGACY_PLAN_REQUIRED')),'LEGACY_PLAN_REQUIRED');
+ assert(row(st,paired_id)==null&&S.bytes(row(st,id))==S.bytes(old),'failed admission no authority drift');
+});
+check('deleted factory Balanced is not resurrected or replaced by a different namesake',()=>{
+ let p=A.run(s,['profiles-get',balanced],cfg,null).result.profile;
+ let st=A.run(s,['profiles-delete',ver(s),balanced],cfg,null).state;
+ let other='55555555555555555555555555555555';
+ st=A.run(st,['profiles-create',ver(st),'Balanced',json_dumps({...p.policy,auto_mute_mode:'aggressive'})],cfg,other).state;
+ let q=A.reconcile(st,paired_cfg.cfg,paired_cfg.sections,()=>null);
+ assert(row(q.state,paired_id).selected==null&&S.bytes(row(q.state,paired_id).custom)==S.bytes(p.policy),'Custom factory Balanced fallback');
+ assert(length(json(q.state.authority.registry).profiles)==2&&length(filter(json(q.state.authority.registry).profiles,(p)=>p.id==balanced))==0,'no resurrection');
+});
+check('legacy pending new pair may extend guarded registry, never alter pre-existing rows or unmarked missing row',()=>{
+ let orig=A.seed_registry(cfg),old=json(orig),reg=A.seed_legacy_pairs(orig,paired_cfg.cfg,paired_cfg.sections,()=>null),r=json(reg);
+ assert(length(r.tvs)==2&&S.bytes(r.tvs[0])==S.bytes(old.tvs[0])&&S.bytes(r.profiles)==S.bytes(old.profiles),'legacy exact existing rows');
+ assert(r.tvs[1].selected==balanced,'marked seed');
+ assert(A.seed_legacy_pairs(reg,paired_cfg.cfg,paired_cfg.sections,()=>die('already present'))===reg,'idempotence');
+ let unmarked=parse_raw(replace(paired_raw," option pair_profile_seed 'balanced-v1'\n",''));
+ assert(A.seed_legacy_pairs(orig,unmarked.cfg,unmarked.sections,()=>die('unmarked'))===orig,'legacy unmarked no seed');
+ throws(()=>A.seed_legacy_pairs(orig,paired_cfg.cfg,paired_cfg.sections,()=>die('LEGACY_PLAN_REQUIRED')),'LEGACY_PLAN_REQUIRED');
+});
 check('remove factory Monitor only seed without deleting existing legacy or user profiles',()=>{
  let oldid=sprintf('%032x',3),otherid='33333333333333333333333333333333',p=json(A.seed_registry(cfg)).profiles[0].policy;
  let passive={...p,controller_mode:'passive',skip_ads:'0',auto_play:'0',skip_sponsorblock:'0',auto_mute_mode:'off'};
@@ -93,6 +141,13 @@ function base(){let f=memory(),obs=A.project(s),paused=true;
  f.io.save(S.M,S.bytes(s));f.io.save(S.R,S.bytes(obs));
  let context={config:()=>raw,guard:(j)=>j.config==S.hash(raw),stopped:()=>paused,old_snapshot:(bytes)=>A.project(strict_json(bytes,4194304)),status:()=>({mode:'backend',...obs}),apply:(o,n)=>({error:{code:'BUSY'}})};
  return {...f,context,pause:(p)=>{paused=p;},observe:(v)=>{obs=v;}};}
+check('new paired Balanced binding transaction BUSY rolls back exact authority and runtime generation',()=>{
+ let x=base();x.pause(false);x.context.config=()=>paired_raw;x.context.guard=(j)=>j.config==S.hash(paired_raw);
+ let q=A.reconcile(s,paired_cfg.cfg,paired_cfg.sections,()=>null);
+ assert(q.changed&&q.snapshot!=null&&row(q.state,paired_id).selected==balanced,'new pair plan');
+ throws(()=>S.transact(x.io,'management',[S.entry(x.io,S.M,S.bytes(q.state)),S.entry(x.io,S.R,S.bytes(q.snapshot))],x.context),'BUSY');
+ assert(x.io.read(S.M)===S.bytes(s)&&x.io.read(S.R)===S.bytes(A.project(s))&&x.io.read(S.J)==null,'no partial binding or new digest');
+});
 check('running definitive BUSY -> published authority & runtime bytes unchanged',()=>{
  let x=base();x.pause(false);let q=act(['policy-set',id,ver(s),'auto_mute_mode','aggressive']);
  throws(()=>S.transact(x.io,'management',[S.entry(x.io,S.M,S.bytes(q.state)),S.entry(x.io,S.R,S.bytes(q.snapshot))],x.context),'BUSY');

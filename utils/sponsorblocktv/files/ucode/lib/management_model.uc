@@ -8,7 +8,7 @@ import {strict_json} from './authority_json.uc';
 import {name_key} from './profile_name.uc';
 import {json_dumps,md5_hex,sha256_hex} from './util.uc';
 import {valid_id,valid_video} from './channel-identity.uc';
-import {VALID_CATEGORIES,initial_policy,valid_policy_value,sync_audio_policy,sync_category_policy} from './config.uc';
+import {VALID_CATEGORIES,initial_policy,PAIR_PROFILE_SEED,valid_policy_value,sync_audio_policy,sync_category_policy} from './config.uc';
 
 function id(s){return type(s)=='string'&&!!match(s,/^[0-9a-f]{32}$/);}
 function rev(s){return type(s)=='string'&&!!match(s,/^[1-9][0-9]{0,19}$/)&&(length(s)<20||s<='18446744073709551615');}
@@ -144,14 +144,41 @@ function run(input,args,cfg,newid){
 }
 
 
-function seed_registry(cfg){
+const BALANCED_ID=sprintf('%032x',1);
+function balanced_policy(){
  let cat=join(',',map(VALID_CATEGORIES,(k)=>k+':'+(k=='sponsor'?'auto':'ignore')));
- let p={controller_mode:'cooperative',minimum_skip_length:'1',segment_category_modes:cat,auto_play:'1',skip_ads:'1',skip_sponsorblock:'1',auto_mute_mode:'normal',early_audio_restore:'0'};
+ return {controller_mode:'cooperative',minimum_skip_length:'1',segment_category_modes:cat,auto_play:'1',skip_ads:'1',skip_sponsorblock:'1',auto_mute_mode:'normal',early_audio_restore:'0'};
+}
+function paired_seed(sections,d){
+ let rows=filter(sections??[],(s)=>s.type=='device'&&s.options.screen_id===d.screen_id);
+ return length(rows)==1&&rows[0].options.pair_profile_seed===PAIR_PROFILE_SEED&&rows[0].lists.pair_profile_seed==null;
+}
+function new_row(reg,cfg,d,sections){
+ let v=initial_policy(cfg,d),paired=paired_seed(sections,d);
+ // Stable factory identity only. A renamed or edited Balanced remains the same
+ // profile. If explicitly deleted, never resurrect it or pick a namesake.
+ return {id:md5_hex(d.screen_id),custom:paired?balanced_policy():fields(v),statistics:v.statistics=='1',
+  selected:paired&&find(reg.profiles,BALANCED_ID)?BALANCED_ID:null};
+}
+function seed_registry(cfg,sections){
+ let p=balanced_policy();
  // New bootstrap only. Historic ID 3 remains reserved; existing registries
  // have no per-profile provenance, so never delete a legacy or edited row.
- let ps=[{id:sprintf('%032x',1),name:'Balanced',policy:p},{id:sprintf('%032x',2),name:'Aggressive',policy:{...p,auto_mute_mode:'aggressive'}}];
- let tvs=map(cfg.devices,(d)=>{let v=initial_policy(cfg,d);return {id:md5_hex(d.screen_id),custom:fields(v),statistics:v.statistics=='1',selected:null};});
- return json_dumps({schema:1,templates_seeded:true,revision:0,profiles:ps,tvs});
+ let ps=[{id:BALANCED_ID,name:'Balanced',policy:p},{id:sprintf('%032x',2),name:'Aggressive',policy:{...p,auto_mute_mode:'aggressive'}}];
+ let reg={schema:1,templates_seeded:true,revision:0,profiles:ps,tvs:[]};
+ reg.tvs=map(cfg.devices,(d)=>new_row(reg,cfg,d,sections));
+ return json_dumps(reg);
+}
+// A pre-cutover legacy registry may predate a newly paired row. Extend only
+// explicitly marked new pairs, never guess historical policy or alter a row.
+// The migration transaction still guards the exact original registry bytes.
+function seed_legacy_pairs(raw,cfg,sections,check_new){
+ registry_inspect(raw);let reg=strict_json(raw,1048576),changed=false;
+ for(let d in cfg.devices){
+  let k=md5_hex(d.screen_id);if(find(reg.tvs,k)||!paired_seed(sections,d))continue;
+  check_new(k);push(reg.tvs,new_row(reg,cfg,d,sections));changed=true;
+ }
+ return changed?json_dumps(reg):raw;
 }
 function whitelist_source(sections){
  let channel=[],video=[],seen={};
@@ -176,8 +203,8 @@ function reconcile(input,cfg,sections,check_new){
  for(let d in cfg.devices){
   let k=md5_hex(d.screen_id),prior=find(a.devices,k),src=names[d.config_section];
   if(ids[k]||(prior&&prior.screen_id!=d.screen_id))die('IDENTITY_CONFLICT');ids[k]=true;
-  if(!find(r.tvs,k)){check_new(k);let v=initial_policy(cfg,d);
-   push(r.tvs,{id:k,selected:null,custom:fields(v),statistics:v.statistics=='1'});push(a.schedules,{id:k,schedule:{enabled:false,windows:[]}});}
+  if(!find(r.tvs,k)){check_new(k);
+   push(r.tvs,new_row(r,cfg,d,sections));push(a.schedules,{id:k,schedule:{enabled:false,windows:[]}});}
   push(dev,{id:k,screen_id:d.screen_id,name:d.name||'TV',name_source:index(['youtube','generic','default','custom','discovered','unknown'],src)>=0?src:'unknown',offset_ms:d.offset??0});
  }
  function cmpid(x,y){return x.id<y.id?-1:x.id>y.id?1:0;}sort(dev,cmpid);sort(a.schedules,cmpid);
@@ -244,4 +271,4 @@ function reload_kind(previous,desired){
   sort(x.devices,(a,b)=>a.screen_id<b.screen_id?-1:a.screen_id>b.screen_id?1:0);return x;}
  return same(transport(previous),transport(desired))?'hot':'restart-required';
 }
-export {whitelist,whitelist_guard,whitelist_source,reload_kind,run,migrate,project,validate,generation,model,registry_inspect,inc,reconcile,seed_registry,disabled_schedule,clean_schedule};
+export {whitelist,whitelist_guard,whitelist_source,reload_kind,run,migrate,project,validate,generation,model,registry_inspect,inc,reconcile,seed_registry,seed_legacy_pairs,disabled_schedule,clean_schedule};

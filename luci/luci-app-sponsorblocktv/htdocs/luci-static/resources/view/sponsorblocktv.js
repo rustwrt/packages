@@ -24,7 +24,7 @@ async function loadAppLanguage(){
     vietnameseCatalog=null;appLanguage='en';
     try{
         if(/^vi(?:-|$)/.test(language) && typeof window.fetch==='function'){
-            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=398',{cache:'no-store',credentials:'same-origin'});
+            var response=await window.fetch(L.resource('sponsorblocktv/i18n/vi.json')+'?v=400',{cache:'no-store',credentials:'same-origin'});
             if(response.ok){
                 var data=await response.json();
                 if(data && typeof data==='object' && !Array.isArray(data) && typeof data['Volume']==='string'){
@@ -3774,8 +3774,8 @@ async function readComponentVersions(){
 function componentCompatibility(versions){
     if(versions.luci==='missing'||versions.backend==='missing')return 'missing';
     if(!versionParts(versions.luci)||!versionParts(versions.backend))return 'unknown';
-    if(!versionAtLeast(versions.luci,'0.2.0-r67'))return 'luci';
-    if(!versionAtLeast(versions.backend,'0.2.0-r41'))return 'backend';
+    if(!versionAtLeast(versions.luci,'0.2.0-r69'))return 'luci';
+    if(!versionAtLeast(versions.backend,'0.2.0-r42'))return 'backend';
     return 'compatible';
 }
 var coreStates={
@@ -4109,7 +4109,7 @@ async function coreReadiness(skipAuto,allowOperations=true){
         coreAutoSuccessVersion=coreVersion(value);coreAutoSuccessUntil=Date.now()+10000;
     }
     if(compatibility!=='compatible'||!allowOperations){
-        var messages={backend:'Backend 0.2.0-r41 or newer required',luci:'LuCI App 0.2.0-r67 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
+        var messages={backend:'Backend 0.2.0-r42 or newer required',luci:'LuCI App 0.2.0-r69 or newer required',unknown:'Package versions unavailable',missing:'Required packages are missing'};
         coreBlockReason=messages[compatibility]||'Required packages are missing';
         var mismatch=compatibility==='backend'||compatibility==='luci';
         setCoreBadge('error',mismatch?'Incompatible':'Unavailable');
@@ -6113,10 +6113,10 @@ return view.extend({
 		o.placeholder = 'SponsorBlockTV';
 		o.validate = function(section, value) { return !value || (nameByteLength(value) <= 200 && !/[\x00-\x1f\x7f]/.test(value)) ? true : tr('Use up to 200 UTF-8 bytes, without control characters.'); };
 
-		o = s.taboption('general', form.Value, 'apikey', tr('Video data API key'),
+		o = s.taboption('advanced', form.Value, 'apikey', tr('YouTube API key'),
 			tr('Optional for whitelist channel lookup; otherwise uses public metadata.'));
 		o.password = true;
-		o.validate = function(section, value) { return !value || (value.length <= 512 && !/[\x00-\x1f\x7f]/.test(value)) ? true : tr('Invalid video data API key'); };
+		o.validate = function(section, value) { return !value || (value.length <= 512 && !/[\x00-\x1f\x7f]/.test(value)) ? true : tr('Invalid YouTube API key'); };
 
 		o = s.taboption('general', form.Flag, 'prefetch_video_metadata', tr('Prefetch video metadata'),
 			tr('Fetch video metadata ahead of playback. May use extra data.'));
@@ -6124,7 +6124,7 @@ return view.extend({
 		o.rmempty = false;
 		flagRocker(o);
 
-		o = s.taboption('general', form.Flag, 'skip_count_tracking', tr('Report skipped segments'),
+		o = s.taboption('advanced', form.Flag, 'skip_count_tracking', tr('Report skipped segments'),
 			tr('Report skipped segments to the SponsorBlock API.'));
 		o.rmempty = false;
 		flagRocker(o);

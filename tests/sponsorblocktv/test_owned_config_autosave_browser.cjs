@@ -3,12 +3,14 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),pp=require('puppeteer-core');
 const root=process.env.SBTV_TEST_PACKAGE_ROOT||path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'luci/luci-app-sponsorblocktv/htdocs/luci-static/resources/view/sponsorblocktv.js'),'utf8');
+const tabs=Object.fromEntries([...source.matchAll(/s\.taboption\('([^']+)',\s*form\.(?:Value|Flag),\s*'([^']+)'/g)].map(m=>[m[2],m[1]]));
+assert.equal(tabs.apikey,'advanced');assert.equal(tabs.skip_count_tracking,'advanced');
 const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV mutations.'),source.indexOf('// END package-scoped config'));
 (async()=>{
  const browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});
  try{
   const page=await browser.newPage();await page.setViewport({width:390,height:844});await page.setRequestInterception(true);page.on('request',r=>r.abort());await page.setContent('<main id="settings"></main><button id="other">Other</button>');
-  const result=await page.evaluate(async block=>{
+  const result=await page.evaluate(async ({block,tabs})=>{
    const rev=x=>'sha256:'+x.repeat(64);
    let seq=1,mode='ok',calls=[],feedback=[];
    const settings={enabled:'1',developer_mode:'0',debug:'0',http_tracing:'0',skip_count_tracking:'1',use_proxy:'0',prefetch_video_metadata:'0',data_dir:'/etc/sponsorblocktv/data',join_name:'SponsorBlockTV',apikey:'fixture-key',sponsorblock_api_url:'https://sponsor.ajay.app/api/'};
@@ -29,10 +31,13 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
     (rpc,uci,x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x),()=>{},x=>x,false,false,true,E,(n,text,tone)=>{n.textContent=text;feedback.push({text,tone});},n=>{n.textContent='';});
    const check=(cond,msg)=>{if(!cond)throw Error(msg);};
    check(await api.checkOwnedWriteAccess(async()=>true),'typed write access');await api.readOwnedConfig();
+   const panes={general:E('section',{'data-tab':'general'}),advanced:E('section',{'data-tab':'advanced'})};
+   document.querySelector('#settings').append(panes.general,panes.advanced);
+   const chooseTab=name=>{for(const k of Object.keys(panes))panes[k].hidden=k!==name;};
    async function widget(key,type){
     const input=E('input',{type,id:key}),host=E('div',{class:type==='checkbox'?'sbtv-native-flag':''},[input]);
     const option={option:key,title:key,readonly:false,map:{readonly:false},renderWidget:(_s,_i,value)=>{if(type==='checkbox')input.checked=value==='1';else input.value=value;return host;},validate:(_s,v)=>key==='join_name'&&v==='bad'?'invalid':true,parse:()=>{throw Error('native parse forbidden');}};
-    api.installOwnedSetting(option);document.querySelector('#settings').append(await option.renderWidget('main',0,''));
+    api.installOwnedSetting(option);panes[tabs[key]].append(await option.renderWidget('main',0,''));
     await option.parse();return input;
    }
    const debug=await widget('debug','checkbox'),name=await widget('join_name','text'),key=await widget('apikey','password');
@@ -76,9 +81,14 @@ const block=source.slice(source.indexOf('// BEGIN package-scoped settings and TV
    check(calls.length===8&&name.value==='retry draft'&&committed.settings.join_name==='another name'&&!button(name).disabled&&api.dirty()===1&&feedback.at(-1).tone==='error','known rejection retains draft and explicit retry');
    await wait();check(calls.length===8,'no automatic retry after rejection');
    mode='ok';button(name).click();await wait();check(calls.length===9&&committed.settings.join_name==='retry draft'&&button(name).disabled&&api.dirty()===0,'explicit retry saves draft once');
+   const report=await widget('skip_count_tracking','checkbox');chooseTab('advanced');edit(key,'tab-preserved-key');chooseTab('general');await api.readOwnedConfig();await wait();
+   check(calls.length===9&&key.value==='tab-preserved-key'&&api.dirty()===1&&!button(key).disabled&&panes.advanced.hidden,'tab switch leaves key draft intact, no write on blur/poll');
+   chooseTab('advanced');check(key.type==='password'&&!button(key).disabled&&key.value==='tab-preserved-key','return Advanced same masked draft and Save');
+   report.click();await wait();check(calls.length===10&&committed.settings.skip_count_tracking==='0'&&!report.checked&&key.value==='tab-preserved-key'&&!button(key).disabled,'report switch silently persists without deleting API draft');
+   button(key).click();await wait();check(calls.length===11&&committed.settings.apikey==='tab-preserved-key'&&button(key).disabled&&api.dirty()===0,'explicit key Save after tab switch');
    check(feedback.every(f=>f.tone!=='success')&&uci.state.changes.network===unrelated.network&&uci.state.values.network.main,'no redundant success banners and unrelated cache untouched');
-   return {requests:calls.length,dirty:api.dirty(),cases:27};
-  },block);
-  assert.deepEqual(result,{requests:9,dirty:0,cases:27});console.log('PASS real browser own settings: toggle, blur, typing, stale conflict, invalid, Escape, password visibility, timeout readback, IME/Enter, independent fields, dedup');
+   return {requests:calls.length,dirty:api.dirty(),cases:31};
+  },{block,tabs});
+  assert.deepEqual(result,{requests:11,dirty:0,cases:31});console.log('PASS real browser own settings: toggle, blur, typing, stale conflict, invalid, Escape, password visibility, timeout readback, IME/Enter, independent fields, dedup');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

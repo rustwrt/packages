@@ -24,6 +24,9 @@ const VALID_CATEGORIES = [
 // Policy declarations must precede build_config and runtime validation in ucode.
 const POLICY_KEYS=['skip_ads','mute_ads','auto_mute_mode','early_audio_restore','auto_play','skip_sponsorblock','statistics','skip_categories','segment_category_modes','minimum_skip_length','controller_mode'];
 const NEW_TV_POLICY={skip_ads:'1',mute_ads:'1',auto_mute_mode:'normal',early_audio_restore:'0',auto_play:'1',skip_sponsorblock:'1',statistics:'0',skip_categories:join(',',VALID_CATEGORIES),minimum_skip_length:'1',controller_mode:'cooperative'};
+// Only explicit successful pairing writes this provenance. Legacy seeds stay unchanged.
+const PAIRED_TV_POLICY={...NEW_TV_POLICY,skip_categories:'sponsor'};
+const PAIR_PROFILE_SEED='balanced-v1';
 // A complete plan; never trust partial, duplicate or unknown categories.
 function parse_category_modes(raw){
     if(type(raw)!='string' || length(raw)>250)return null;
@@ -674,5 +677,5 @@ function main(argv) {
 
 export {
 	parse_uci_show, build_config, write_config, read_uci, main,
-	PACKAGE, VALID_CATEGORIES, validate_data_dir, shared_profile_state, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, initial_policy, audio_mode, sync_audio_policy, sync_category_policy, parse_category_modes, valid_policy_value, read_policy, save_policy, validate_policy, validate_stats, read_stats, save_stats
+	PACKAGE, VALID_CATEGORIES, validate_data_dir, shared_profile_state, validate_runtime_config, POLICY_KEYS, NEW_TV_POLICY, PAIRED_TV_POLICY, PAIR_PROFILE_SEED, initial_policy, audio_mode, sync_audio_policy, sync_category_policy, parse_category_modes, valid_policy_value, read_policy, save_policy, validate_policy, validate_stats, read_stats, save_stats
 };

@@ -13,10 +13,12 @@ const labels={
  developer_mode:['Developer mode','Advanced diagnostics, safe JSON export and Debug events. No extra polling or logging.'],
  debug:['Debug logging','Enable detailed logs.'],http_tracing:['HTTP tracing','Log HTTP method, status and latency. No credentials or bodies.'],
  data_dir:['Data directory','Config and data storage directory.'],join_name:['Controller name','Name visible to other connected clients.'],
- apikey:['Video data API key','Optional for whitelist channel lookup; otherwise uses public metadata.'],
+ apikey:['YouTube API key','Optional for whitelist channel lookup; otherwise uses public metadata.'],
  prefetch_video_metadata:['Prefetch video metadata','Fetch video metadata ahead of playback. May use extra data.'],
  skip_count_tracking:['Report skipped segments','Report skipped segments to the SponsorBlock API.'],use_proxy:['Use system proxy','Compatibility only; connections are direct.'],
  sponsorblock_api_url:['SponsorBlock API URL','']};
+const tabs=Object.fromEntries([...source.matchAll(/s\.taboption\('([^']+)',\s*form\.(?:Value|Flag),\s*'([^']+)'/g)].map(m=>[m[2],m[1]]));
+assert.equal(tabs.apikey,'advanced');assert.equal(tabs.skip_count_tracking,'advanced');
 const vi=JSON.parse(fs.readFileSync(path.join(root,'luci/luci-i18n-sponsorblocktv-vi/htdocs/luci-static/resources/sponsorblocktv/i18n/vi.json'),'utf8'));
 (async()=>{const browser=await pp.launch({executablePath:process.env.CHROMIUM_PATH,headless:!process.env.SBTV_HEADED,args:['--no-first-run','--disable-sync','--disable-background-networking']});
 try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [false,true])for(const width of [320,390,1024])for(const lang of ['en','vi']){
@@ -24,12 +26,17 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  const themeCss=theme==='vantage'?read(theme,'vantage.css'):(theme==='material'?read(theme,'custom.css'):'')+read(theme,'cascade.css').replace(/@import url\("custom.css"\);/,'');
  const shell=theme==='vantage'?'<main class="vt-main"><div id="view"></div></main>':theme==='material'?'<div class="main"><div class="main-left" style="display:none"></div><div class="main-right"><div id="maincontent"><div class="container"><main id="view"></main></div></div></div></div>':'<div id="maincontent" class="container"><main id="view"></main></div>';
  await page.setContent(`<!doctype html><html lang="${lang}" data-darkmode="${dark}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${themeCss}\n${css}</style><body>${shell}</body></html>`);
- const result=await page.evaluate(({factory,labels,vi,lang,theme,width})=>{
+ const result=await page.evaluate(({factory,labels,vi,lang,theme,width,tabs})=>{
  const E=(tag,attrs={},children=[])=>{const x=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null)continue;if(typeof v==='function')x.addEventListener(k,v);else x.setAttribute(k,v);}const add=y=>{if(Array.isArray(y))y.forEach(add);else if(y!=null)x.append(y instanceof Node?y:String(y));};add(children);return x;};
  const t=s=>lang==='vi'?(vi[s]||s):s;
  const app=new Function('rpc','L','E',factory)({declare:()=>()=>Promise.resolve({})},{resource:s=>s},E);
  const root=E('div',{class:'sbtv-page'},[E('div',{class:'cbi-map','data-sbtv-page':'true'},[E('section',{class:'cbi-section',id:'cbi-sponsorblocktv-sponsorblocktv'},[E('h3',{},['Settings']),E('div',{class:'cbi-tabcontainer'})])])]);
  const container=root.querySelector('.cbi-tabcontainer'),map=root.firstElementChild;
+ const panes={general:E('div',{class:'cbi-tabcontainer', 'data-tab':'general'}),advanced:E('div',{class:'cbi-tabcontainer','data-tab':'advanced'})};
+ const tabBar=E('ul',{class:'cbi-tabmenu'});
+ function selectTab(name){for(const k of Object.keys(panes)){panes[k].hidden=k!==name;tabBar.querySelector('[data-tab="'+k+'"]').className=k===name?'cbi-tab':'cbi-tab-disabled';}}
+ for(const name of Object.keys(panes))tabBar.append(E('li',{'data-tab':name},[E('a',{click:()=>selectTab(name)},[t(name==='general'?'General':'Advanced')])]));
+ container.append(tabBar,panes.general,panes.advanced);
  const switches=new Set(['_core_auto_update','developer_mode','debug','http_tracing','prefetch_video_metadata','skip_count_tracking','use_proxy']);
  const rows=[];let changes=0;
  for(const [name,[rawTitle,rawDescription]] of Object.entries(labels)){
@@ -45,7 +52,7 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
   const label=E('label',{class:'cbi-value-title',for:'widget.'+cbid,click:(ev)=>{const n=ev.currentTarget,elem=n.nextElementSibling.querySelector(`[id="${n.htmlFor}"]`)??n.nextElementSibling.querySelector(`[data-widget-id="${n.htmlFor}"]`);if(elem){elem.click();elem.focus();}}},[title]);
   const detail=description?E('div',{class:'cbi-value-description'},[description]):null;
   const field=E('div',{class:'cbi-value-field'},[widget,detail]);
-  const row=E('div',{class:'cbi-value',id:'cbi-sponsorblocktv-fixture-'+name,'data-field':cbid,'data-name':name,'data-widget':isFlag?'Flag':'Value'},[label,field]);container.append(row);rows.push({row,label,field,widget,input,detail,isFlag,feedback,name});
+  const row=E('div',{class:'cbi-value',id:'cbi-sponsorblocktv-fixture-'+name,'data-field':cbid,'data-name':name,'data-widget':isFlag?'Flag':'Value'},[label,field]);panes[tabs[name]].append(row);rows.push({row,label,field,widget,input,detail,isFlag,feedback,name});
  }
  const backup=E('div',{class:'cbi-value','data-name':'_backup_tools'},[E('label',{class:'cbi-value-title'},['TV backup']),E('div',{class:'cbi-value-field'},[E('div',{class:'sbtv-backup-panel'},['Private backup'])])]);container.append(backup);
  const unknownDescription=E('div',{class:'cbi-value-description'},[E('a',{href:'#help'},['Actual interactive help'])]);
@@ -74,6 +81,15 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  check(!unknown.hasAttribute('data-sbtv-setting')&&unknownDescription.classList.contains('cbi-value-description')&&style(unknownDescription.querySelector('a')).display!=='none','actual interactive help untouched');
  unknown.classList.add('hidden');check(style(unknown).display==='none','undecorated native dependency hidden row');unknown.classList.remove('hidden');check(style(unknown).display!=='none','undecorated native row restored');
  check(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'page fits');
+ const apiRow=rows.find(f=>f.name==='apikey'),reportRow=rows.find(f=>f.name==='skip_count_tracking'),joinRow=rows.find(f=>f.name==='join_name');
+ const apiInput=apiRow.input,apiSave=apiRow.widget.querySelector('.sbtv-field-save');
+ tabBar.querySelector('[data-tab="general"] a').click();
+ check(rect(apiRow.row).width===0&&rect(reportRow.row).width===0&&rect(joinRow.row).width>0,'API key and report are absent from General');
+ tabBar.querySelector('[data-tab="advanced"] a').click();
+ check(rect(apiRow.row).width>0&&rect(reportRow.row).width>0&&rect(joinRow.row).width===0&&apiRow.input===apiInput&&apiInput.type==='password'&&apiSave.disabled,'Advanced shows the unique masked API key and report switch with original Save controls');
+ check(apiRow.label.textContent===t('YouTube API key'),'localized renamed API label');
+ tabBar.querySelector('[data-tab="general"] a').click();check(rect(apiRow.row).width===0,'return General hides Advanced without replacing fields');
+
  // Bootstrap's unrelated native ? remains; the app does not globally hide it.
  if(theme==='bootstrap')check(getComputedStyle(unknownDescription,'::before').content!=='none','non-app/plain-unowned help pseudo unaffected');
  // Native Edit TV is also scoped: only its decorative pseudo is removed, with
@@ -84,6 +100,6 @@ try{for(const theme of ['bootstrap','material','vantage'])for(const dark of [fal
  const modal=E('div',{class:'modal'},[editRow]);document.body.append(modal);
  check(editDesc.querySelectorAll('.sbtv-function-help-icon').length===1&&getComputedStyle(editDesc,'::before').content==='none'&&style(help).display!=='none'&&editDesc.textContent.includes('pairing'),'scoped Edit text and real help stay intact');
  return rows.length;
- },{factory,labels,vi,lang,theme,width});
+ },{factory,labels,vi,lang,theme,width,tabs});
  assert.equal(result,11);console.log('PASS real themed native Main Settings layout',theme,dark?'dark':'light',width,lang);await page.close();
  }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

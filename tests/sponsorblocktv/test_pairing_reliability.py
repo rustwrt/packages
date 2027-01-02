@@ -148,12 +148,14 @@ let old="sponsorblocktv.tv=device\nsponsorblocktv.tv.screen_id='screen_old_123'\
 fs.reset(old,0,0);
 let r=store.store_device_result('', 'screen_new_123','TV');
 check(r.changed && r.activation=='reload_requested' && r.section=='tvnew','new TV');
+check(index(fs.calls,"'uci' 'set' 'sponsorblocktv.tvnew.pair_profile_seed=balanced-v1'")>=0&&index(fs.calls,"'uci' 'set' 'sponsorblocktv.tvnew.skip_categories=sponsor'")>=0,'pair-code shared Balanced seed');
 check(index(fs.calls,event)>index(fs.calls,"'uci' 'commit' 'sponsorblocktv'"),'event after commit');
 check(index(fs.calls,'lock')<index(fs.calls,"'uci' 'commit' 'sponsorblocktv'")&&index(fs.calls,'unlock')>index(fs.calls,"'uci' 'commit' 'sponsorblocktv'")&&index(fs.calls,event)>index(fs.calls,'unlock'),'guard spans commit and releases before reload');
 check(length(filter(fs.calls,(x)=>x==event))==1,'exact one package event');
 fs.reset(old,0,0);
 r=store.store_device_result('', 'screen_old_123','TV');
 check(r.changed===false && r.activation=='unchanged' && index(fs.calls,event)<0,'duplicate no reload');
+check(length(filter(fs.calls,x=>index(x,'pair_profile_seed')>=0))==0,'duplicate never rewrites seed');
 fs.reset(old,0,0);
 r=store.store_device_result('tv','screen_old_123','TV');
 check(r.changed===false && index(fs.calls,event)<0,'unchanged explicit section no reload');
@@ -183,6 +185,7 @@ function check(v,msg){if(!v)die(msg);}
 fs.reset(old,0,0);
 let saved=store.store_confirmed_device('screen_new_123','Room','custom','120');
 check(saved.changed&&index(fs.calls,commit)>=0&&index(fs.calls,"'uci' 'set' 'sponsorblocktv.tvnew.offset=120'")>=0,'scoped confirmed commit');
+check(index(fs.calls,"'uci' 'set' 'sponsorblocktv.tvnew.pair_profile_seed=balanced-v1'")>=0&&index(fs.calls,"'uci' 'set' 'sponsorblocktv.tvnew.skip_categories=sponsor'")>=0,'direct confirmation shares Balanced seed');
 for(let stage in [1,2]){
  fs.reset(old,0,0);fs.pending_at(stage);let denied=false;
  try{store.store_confirmed_device('screen_new_123','Room','custom','120');}catch(e){denied=e.message=='Pending configuration changes';}

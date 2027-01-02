@@ -6,7 +6,7 @@
 import * as fs from 'fs';
 import {writer_enter} from './restore_gate.uc';
 import * as util from './util.uc';
-import {parse_uci_show,NEW_TV_POLICY} from './config.uc';
+import {parse_uci_show,PAIRED_TV_POLICY,PAIR_PROFILE_SEED} from './config.uc';
 
 const PACKAGE = 'sponsorblocktv';
 
@@ -112,8 +112,12 @@ function store_locked(section, screen_id, name, name_source, confirmed_offset) {
 	if (name)
 		uci([ 'set', PACKAGE + '.' + section + '.name=' + name ]);
     uci(['set',PACKAGE+'.'+section+'.name_source='+name_source]);
-    if(new_device)for(let key in keys(NEW_TV_POLICY))
-        uci(['set',PACKAGE+'.'+section+'.'+key+'='+NEW_TV_POLICY[key]]);
+    if(new_device){
+        for(let key in keys(PAIRED_TV_POLICY))uci(['set',PACKAGE+'.'+section+'.'+key+'='+PAIRED_TV_POLICY[key]]);
+        // Retain pairing provenance for a later stopped bootstrap/retry.
+        // Existing authority rows always win; this is never a Core config field.
+        uci(['set',PACKAGE+'.'+section+'.pair_profile_seed='+PAIR_PROFILE_SEED]);
+    }
     if(confirmed){
         uci(['set',PACKAGE+'.'+section+'.offset='+confirmed_offset]);
         // Recheck immediately before commit. With the cooperative writer
@@ -121,7 +125,7 @@ function store_locked(section, screen_id, name, name_source, confirmed_offset) {
         // Generic external UCI writers cannot be atomically fenced here.
         let changes=filter(split(uci_output(['-X','changes',PACKAGE]),'\n'),(line)=>length(line)>0);
         let expected={};expected[PACKAGE+'.'+section]=true;
-        for(let key in ['screen_id','name','name_source','offset',...keys(NEW_TV_POLICY)])expected[PACKAGE+'.'+section+'.'+key]=true;
+        for(let key in ['screen_id','name','name_source','offset',...keys(PAIRED_TV_POLICY),'pair_profile_seed'])expected[PACKAGE+'.'+section+'.'+key]=true;
         let seen={},unrelated=false;
         for(let line in changes){
             let m=match(line,/^([A-Za-z0-9_.]+)=/),key=m?.[1];

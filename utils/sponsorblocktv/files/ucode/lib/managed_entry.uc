@@ -78,7 +78,9 @@ function bootstrap(io,ctx,raw){
  if(reg==null){if(mark!=null)die('PROFILE_REGISTRY_MISSING');
    let names=fs.lsdir(S.DATA);if(type(names)!='array')die('UNAVAILABLE');
    for(let n in names)if(match(n,/^tv-policy-[0-9a-f]{32}\.json$/))die('LEGACY_PLAN_REQUIRED');
-   reg=A.seed_registry(parsed.cfg);
+   reg=A.seed_registry(parsed.cfg,parsed.sections);
+ }else{
+   reg=A.seed_legacy_pairs(reg,parsed.cfg,parsed.sections,(k)=>{if(io.read('tv-policy-'+k+'.json')!=null)die('LEGACY_PLAN_REQUIRED');});
  }
  let r=strict_json(reg,1048576);for(let t in r.tvs){if(!match(t.id||'',/^[0-9a-f]{32}$/))die('INVALID_REGISTRY');
   push(rows,{id:t.id,raw:io.read('tv-policy-'+t.id+'.json')});}
